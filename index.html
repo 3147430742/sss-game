@@ -705,7 +705,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div style="font-size:11.5px;color:#8a839e;margin-top:10px;line-height:1.6">
 卡密验证在服务器端完成，验证密钥不会下发到浏览器。<br>
-若充值时网络中断，请使用同一张卡密重试，系统不会重复到账。
+若充值时网络中断，请使用同一张卡密重试；同一次请求不会重复到账，成功后可继续使用剩余次数。
 </div>
 </div>
 
@@ -3714,6 +3714,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261231-t3-count-card";</script>
+<script>window.SSS_BUILD="20261231-t3-http520-fix";</script>
 </body>
 </html>
