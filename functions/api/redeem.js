@@ -656,7 +656,8 @@ async function getCountRequest(db, requestId) {
   return db
     .prepare(
       `SELECT request_id, card_hash, user_id, device_hash, amount_cents, status,
-              balance_after_cents, created_at, updated_at
+              balance_after_cents, challenge_params, challenge_timestamp,
+              challenge_expires_at, created_at, updated_at
        FROM redeem_count_requests WHERE request_id = ?`,
     )
     .bind(requestId)
@@ -916,7 +917,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const contentLength = Number(request.headers.get("Content-Length") || 0);
-  if (contentLength > 4096) {
+  if (contentLength > 16384) {
     return json({ ok: false, code: "TOO_LARGE", message: "请求内容过大" }, 413);
   }
 
@@ -966,54 +967,117 @@ export async function onRequestPost({ request, env }) {
     const hashKey = config.secret + ":" + config.appKey;
     cardHash = await hmacHex(hashKey, "card:" + code);
     const deviceHash = await hmacHex(hashKey, "device:" + deviceId);
-    const claim = await claimCountCard(
-      env.DB,
-      cardHash,
-      requestId,
-      user.id,
-      deviceHash,
-      amountCents,
-      now,
-    );
+    const action = String(payload?.action || "prepare");
 
-    if (claim.alreadyRedeemed) {
-      await finalizeRedeem(env.DB, {
+    if (action === "complete") {
+      const existing = await getCountRequest(env.DB, requestId);
+      if (!existing || existing.card_hash !== cardHash || existing.user_id !== user.id) {
+        return json(
+          { ok: false, code: "REQUEST_CONFLICT", message: "充值请求已失效，请重新充值" },
+          409,
+        );
+      }
+      if (existing.status === "redeemed") {
+        return redeemResponse(env, user.id, requestId, Number(existing.amount_cents || amountCents), true);
+      }
+      if (
+        existing.status !== "pending" ||
+        !existing.challenge_params ||
+        Number(existing.challenge_expires_at || 0) < now
+      ) {
+        await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
+        return json(
+          { ok: false, code: "UPSTREAM", diagnostic: "T3_CHALLENGE_EXPIRED", message: "验证请求已超时，请重新充值（诊断码 T3_CHALLENGE_EXPIRED）" },
+          502,
+        );
+      }
+      claimed = true;
+      const relayError = String(payload?.relayError || "").replace(/[^A-Z0-9_-]/gi, "").slice(0, 80);
+      if (relayError) {
+        await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
+        claimed = false;
+        return json(
+          { ok: false, code: "UPSTREAM", diagnostic: relayError, message: `验证服务暂时不可用，请稍后再试（诊断码 ${relayError}）` },
+          502,
+        );
+      }
+      const responseText = String(payload?.responseText || "").slice(0, 8192);
+      const data = decodeT3Response(responseText, config);
+      const verified = verifyT3LoginResponse(
+        data,
+        `${existing.challenge_params}&${config.appKey}`,
+        config,
+        Number(existing.challenge_timestamp || 0),
+      );
+      if (!verified.ok) {
+        await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
+        claimed = false;
+        const diagnostic = verified.diagnostic || "T3_UNKNOWN_RESPONSE";
+        return json(
+          {
+            ok: false,
+            code: "INVALID",
+            diagnostic,
+            message: `${cleanMessage(verified.msg, "卡密验证失败")}（诊断码 ${diagnostic}）`,
+          },
+          422,
+        );
+      }
+    } else {
+      const claim = await claimCountCard(
+        env.DB,
         cardHash,
         requestId,
-        userId: user.id,
-        amountCents: claim.amountCents,
-        cardMask: maskCard(code),
-      });
-      return redeemResponse(env, user.id, requestId, claim.amountCents, true);
-    }
-    if (claim.conflict) {
-      return json(
-        { ok: false, code: "REQUEST_CONFLICT", message: "请求编号冲突，请刷新后重试" },
-        409,
+        user.id,
+        deviceHash,
+        amountCents,
+        now,
       );
-    }
-    if (claim.processing) {
-      return json(
-        { ok: false, code: "PROCESSING", message: "该卡密正在验证，请稍后再试" },
-        409,
-      );
-    }
-    claimed = true;
-
-    const verified = await verifyWithT3(code, deviceId, config);
-    if (!verified.ok) {
-      await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
+      if (claim.alreadyRedeemed) {
+        await finalizeRedeem(env.DB, {
+          cardHash,
+          requestId,
+          userId: user.id,
+          amountCents: claim.amountCents,
+          cardMask: maskCard(code),
+        });
+        return redeemResponse(env, user.id, requestId, claim.amountCents, true);
+      }
+      if (claim.conflict) {
+        return json(
+          { ok: false, code: "REQUEST_CONFLICT", message: "请求编号冲突，请刷新后重试" },
+          409,
+        );
+      }
+      if (claim.processing) {
+        return json(
+          { ok: false, code: "PROCESSING", message: "该卡密正在验证，请稍后再试" },
+          409,
+        );
+      }
+      claimed = true;
+      // Cloudflare Worker 直连 T3 全部线路返回 520；改为服务器生成加密参数、
+      // 浏览器中转到 T3、服务器再校验 T3 返回 token。密钥不下发浏览器。
+      const t3Request = buildT3LoginRequest(code, deviceId, config);
+      const challengeParams = ["kami", "imei", "t"]
+        .map((key) => `${key}=${t3Request.body.get(key)}`)
+        .join("&");
+      await env.DB
+        .prepare(
+          `UPDATE redeem_count_requests
+           SET challenge_params = ?, challenge_timestamp = ?, challenge_expires_at = ?, updated_at = ?
+           WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'pending'`,
+        )
+        .bind(challengeParams, t3Request.timestamp, now + 180000, now, requestId, cardHash, user.id)
+        .run();
       claimed = false;
-      const diagnostic = verified.diagnostic || "T3_UNKNOWN_RESPONSE";
-      return json(
-        {
-          ok: false,
-          code: verified.gotResponse ? "INVALID" : "UPSTREAM",
-          diagnostic,
-          message: `${cleanMessage(verified.msg, "卡密验证失败")}（诊断码 ${diagnostic}）`,
-        },
-        verified.gotResponse ? 422 : 502,
-      );
+      return json({
+        ok: true,
+        relay: true,
+        requestId,
+        urls: variantUrls(config.singleUrl),
+        params: Object.fromEntries(t3Request.body.entries()),
+      });
     }
 
     const finalized = await finalizeRedeem(env.DB, {
@@ -1031,7 +1095,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     claimed = false;
-    return redeemResponse(env, user.id, requestId, amountCents, false, verified.source);
+    return redeemResponse(env, user.id, requestId, amountCents, false, "T3单码验证");
   } catch {
     if (claimed && cardHash) {
       try {
