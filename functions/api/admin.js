@@ -114,6 +114,7 @@ const LEDGER_NAMES = {
   slot_spin: "老虎机结算",
   slot_free_spin: "免费旋转结算",
   slot_room_prize: "老虎机房间瓜分",
+  slot_loss_compensation: "老虎机输额补偿",
   buy_free: "购买免费旋转",
   g28: "大小单双 28 结算",
   dragonTiger: "龙虎斗结算",
@@ -130,7 +131,7 @@ const PLATFORM_GAME_SQL = `(
   OR (game = 'niuniu' AND COALESCE(result_json,'') NOT LIKE '%"room":true%')
 )`;
 const TURNOVER_DEFINITION =
-  "总流水 = 已结算局有效投注额（game_rounds.bet_cents）；不含房间带入/带出、卡密充值、兑换和管理员下发/扣减。免费旋转投注为0，购买免费旋转按购买价计入。麻将与房间牛牛庄家按系统记录的净结算额计入。平台毛利只统计平台对局，玩家间对局不计入；老虎机房间瓜分奖金作为平台派彩成本从平台毛利中扣除。";
+  "总流水 = 已结算局有效投注额（game_rounds.bet_cents）；不含房间带入/带出、卡密充值、兑换和管理员下发/扣减。免费旋转投注为0，购买免费旋转按购买价计入。麻将与房间牛牛庄家按系统记录的净结算额计入。平台毛利只统计平台对局，玩家间对局不计入；老虎机房间瓜分奖金与输额补偿作为平台派彩成本从平台毛利中扣除。";
 
 let adminIndexPromise = null;
 async function ensureAdminIndexes(db) {
@@ -217,7 +218,8 @@ async function periodStats(db, bounds) {
          COALESCE(SUM(CASE WHEN type = 'admin_deduct' THEN -amount_cents ELSE 0 END),0) AS admin_deduct_cents,
          COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
          COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents,
-         COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents
+         COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents,
+         COALESCE(SUM(CASE WHEN type = 'slot_loss_compensation' THEN amount_cents ELSE 0 END),0) AS slot_loss_compensation_cents
        FROM ledger WHERE created_at >= ? AND created_at < ?`,
     ).bind(bounds.start, bounds.end),
     db.prepare(
@@ -245,8 +247,9 @@ async function periodStats(db, bounds) {
     turnoverCents: Number(g.turnover_cents || 0),
     payoutCents: Number(g.payout_cents || 0),
     playerNetCents: Number(g.player_net_cents || 0),
-    platformGrossCents: Number(g.platform_gross_cents || 0) - Number(l.slot_room_prize_cents || 0),
+    platformGrossCents: Number(g.platform_gross_cents || 0) - Number(l.slot_room_prize_cents || 0) - Number(l.slot_loss_compensation_cents || 0),
     slotRoomPrizeCents: Number(l.slot_room_prize_cents || 0),
+    slotLossCompensationCents: Number(l.slot_loss_compensation_cents || 0),
     redeemCents: Number(l.redeem_cents || 0),
     adminGrantCents: Number(l.admin_grant_cents || 0),
     adminDeductCents: Number(l.admin_deduct_cents || 0),
@@ -364,6 +367,14 @@ async function operationsTodos(db, now, housePendingCents, pendingExchangeCount,
       level: "warn",
       title: `老虎机房间有 ${slotRoom.unaccountedRounds} 局待补记`,
       detail: "这些已结算老虎机局尚未计入共享房间周期；玩家下一次打开游戏或旋转时系统会自动补记，巡检时请留意是否持续增加。",
+      createdAt: isoTime(now),
+    });
+  }
+  if (Number(slotRoom?.compensation?.pendingCount || 0) > 0) {
+    todos.push({
+      level: "info",
+      title: `老虎机输额补偿待发放 ${slotRoom.compensation.pendingCount} 笔`,
+      detail: "玩家在共享房间周期内累计净输每满 ¥5,000 排队一次，下一次付费老虎机投注结算后系统自动发放 ¥500~¥1,500（2% 概率 ¥5,500~¥7,500）；无需后台手动处理。",
       createdAt: isoTime(now),
     });
   }
@@ -535,8 +546,10 @@ async function dashboardData(db) {
       pendingExchangeCount,
       housePendingCents,
       slotRoomPrizeCents: today.slotRoomPrizeCents,
+      slotLossCompensationCents: today.slotLossCompensationCents,
+      slotLossCompensationPendingCount: slotRoom.compensation.pendingCount,
       slotRoom: slotRoom.current,
-      text: `今日新增 ${today.newUsers} 人，活跃 ${today.activeUsers} 人，${today.rounds} 局，总流水 ¥${yuanText(today.turnoverCents)}，平台毛利 ¥${yuanText(today.platformGrossCents)}，待处理兑换 ${pendingExchangeCount} 笔，庄家待结算 ¥${yuanText(housePendingCents)}。老虎机房间第 ${slotRoom.current.cycleNo} 周期玩家累计净输 ¥${yuanText(slotRoom.current.playerNetLossCents)} / ¥${yuanText(slotRoom.current.thresholdCents)}。`,
+      text: `今日新增 ${today.newUsers} 人，活跃 ${today.activeUsers} 人，${today.rounds} 局，总流水 ¥${yuanText(today.turnoverCents)}，平台毛利 ¥${yuanText(today.platformGrossCents)}，待处理兑换 ${pendingExchangeCount} 笔，庄家待结算 ¥${yuanText(housePendingCents)}。老虎机房间第 ${slotRoom.current.cycleNo} 周期玩家累计净输 ¥${yuanText(slotRoom.current.playerNetLossCents)} / ¥${yuanText(slotRoom.current.thresholdCents)}，输额补偿待发放 ${slotRoom.compensation.pendingCount} 笔。`,
     },
     todos,
     recentUsers: (usersResult?.results || []).map(publicAdminUser),
@@ -587,8 +600,9 @@ function publicUserStats(row) {
     turnoverCents: Number(row.turnover_cents || 0),
     payoutCents: Number(row.payout_cents || 0),
     playerNetCents: Number(row.player_net_cents || 0),
-    platformGrossCents: Number(row.platform_gross_cents || 0) - Number(row.slot_room_prize_cents || 0),
+    platformGrossCents: Number(row.platform_gross_cents || 0) - Number(row.slot_room_prize_cents || 0) - Number(row.slot_loss_compensation_cents || 0),
     slotRoomPrizeCents: Number(row.slot_room_prize_cents || 0),
+    slotLossCompensationCents: Number(row.slot_loss_compensation_cents || 0),
     rounds: Number(row.rounds || 0),
     rechargeCents: Number(row.recharge_cents || 0),
     exchangePointsCents: Number(row.exchange_points_cents || 0),
@@ -624,6 +638,7 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
             COALESCE(l.room_buyin_cents,0) AS room_buyin_cents,
             COALESCE(l.room_cashout_cents,0) AS room_cashout_cents,
             COALESCE(l.slot_room_prize_cents,0) AS slot_room_prize_cents,
+            COALESCE(l.slot_loss_compensation_cents,0) AS slot_loss_compensation_cents,
             COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
             COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
      FROM users u
@@ -642,7 +657,8 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
               COALESCE(SUM(CASE WHEN type = 'redeem' THEN amount_cents ELSE 0 END),0) AS recharge_cents,
               COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
               COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents,
-              COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents
+              COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents,
+              COALESCE(SUM(CASE WHEN type = 'slot_loss_compensation' THEN amount_cents ELSE 0 END),0) AS slot_loss_compensation_cents
        FROM ledger WHERE created_at >= ? AND created_at < ?
        GROUP BY user_id
      ) l ON l.user_id = u.id
@@ -711,6 +727,7 @@ async function userDetail(env, payload) {
               COALESCE(l.room_buyin_cents,0) AS room_buyin_cents,
               COALESCE(l.room_cashout_cents,0) AS room_cashout_cents,
               COALESCE(l.slot_room_prize_cents,0) AS slot_room_prize_cents,
+              COALESCE(l.slot_loss_compensation_cents,0) AS slot_loss_compensation_cents,
               COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
               COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
        FROM users u
@@ -728,7 +745,8 @@ async function userDetail(env, payload) {
                 COALESCE(SUM(CASE WHEN type = 'redeem' THEN amount_cents ELSE 0 END),0) AS recharge_cents,
                 COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
                 COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents,
-                COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents
+                COALESCE(SUM(CASE WHEN type = 'slot_room_prize' THEN amount_cents ELSE 0 END),0) AS slot_room_prize_cents,
+                COALESCE(SUM(CASE WHEN type = 'slot_loss_compensation' THEN amount_cents ELSE 0 END),0) AS slot_loss_compensation_cents
          FROM ledger WHERE user_id = ? AND created_at >= ? AND created_at < ?
          GROUP BY user_id
        ) l ON l.user_id = u.id
@@ -831,6 +849,7 @@ async function userDetail(env, payload) {
       roomBuyinCents: userStats.roomBuyinCents,
       roomCashoutCents: userStats.roomCashoutCents,
       slotRoomPrizeCents: userStats.slotRoomPrizeCents,
+      slotLossCompensationCents: userStats.slotLossCompensationCents,
     },
     byGame,
     rounds: {

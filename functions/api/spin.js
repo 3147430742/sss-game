@@ -7,6 +7,7 @@ import {
   getUserById,
   json,
   parseJsonBody,
+  processSlotLossCompensationForRound,
   publicUser,
   requireCgBound,
   requireSameOrigin,
@@ -20,6 +21,7 @@ import { BET_LEVELS_CENTS, SLOT_CONFIG, settleSlot } from "../_lib/slot-engine.j
 
 async function responseForRound(env, userId, round) {
   const roomAccounting = await accountSlotRoomRound(env.DB, round.request_id);
+  const slotLossCompensation = await processSlotLossCompensationForRound(env.DB, round.request_id);
   let slotRoomPrize = null;
   if (roomAccounting?.distribution?.status === "completed") {
     const payout = await env.DB
@@ -50,6 +52,7 @@ async function responseForRound(env, userId, round) {
     g28History: state.g28History,
     slotRoom: state.slotRoom,
     slotRoomPrize,
+    slotLossCompensation,
   });
 }
 
