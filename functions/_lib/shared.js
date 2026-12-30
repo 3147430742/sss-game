@@ -432,9 +432,9 @@ export async function getUserById(db, userId) {
 
 export async function stateForUser(db, user) {
   if (!user) {
-    return { ok: true, authenticated: false, user: null, orders: [], g28History: [], exchangeRequests: [] };
+    return { ok: true, authenticated: false, user: null, orders: [], g28History: [], cardGameHistory: {}, exchangeRequests: [] };
   }
-  const [ordersResult, historyResult, exchangeResult] = await db.batch([
+  const [ordersResult, historyResult, exchangeResult, cardHistoryResult] = await db.batch([
     db
       .prepare(
         `SELECT amount_cents, metadata_json, created_at
@@ -456,6 +456,14 @@ export async function stateForUser(db, user) {
         `SELECT * FROM exchange_requests
          WHERE user_id = ?
          ORDER BY created_at DESC LIMIT 30`,
+      )
+      .bind(user.id),
+    db
+      .prepare(
+        `SELECT request_id, game, bet_cents, win_cents, result_json, created_at
+         FROM game_rounds
+         WHERE user_id = ? AND game IN ('dragonTiger','baccarat','niuniu','sicbo') AND applied = 1
+         ORDER BY created_at DESC LIMIT 80`,
       )
       .bind(user.id),
   ]);
@@ -488,12 +496,29 @@ export async function stateForUser(db, user) {
     };
   });
 
+  const cardGameHistory = { dragonTiger: [], baccarat: [], niuniu: [], sicbo: [] };
+  for (const row of cardHistoryResult?.results || []) {
+    if (!cardGameHistory[row.game] || cardGameHistory[row.game].length >= 16) continue;
+    let result = {};
+    try {
+      result = JSON.parse(row.result_json || "{}");
+    } catch {}
+    cardGameHistory[row.game].push({
+      ...result,
+      requestId: row.request_id,
+      betCents: Number(row.bet_cents || 0),
+      payoutCents: Number(row.win_cents || 0),
+      time: new Date(Number(row.created_at)).toISOString(),
+    });
+  }
+
   return {
     ok: true,
     authenticated: true,
     user: publicUser(user),
     orders,
     g28History,
+    cardGameHistory,
     exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
   };
 }
