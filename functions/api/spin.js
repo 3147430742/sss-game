@@ -1,0 +1,195 @@
+import {
+  apiError,
+  checkRateLimit,
+  commitRound,
+  getRound,
+  getUserById,
+  json,
+  parseJsonBody,
+  publicUser,
+  requireSameOrigin,
+  requireUser,
+  roundResult,
+  stateForUser,
+  validRequestId,
+} from "../_lib/shared.js";
+import { BET_LEVELS_CENTS, SLOT_CONFIG, settleSlot } from "../_lib/slot-engine.js";
+
+async function responseForRound(env, userId, round) {
+  const freshUser = await getUserById(env.DB, userId);
+  const state = await stateForUser(env.DB, freshUser);
+  return json({
+    ok: true,
+    result: roundResult(round),
+    user: state.user,
+    orders: state.orders,
+    g28History: state.g28History,
+  });
+}
+
+async function handleSpin(request, env, user, payload) {
+  const game = String(payload?.game || "");
+  if (!SLOT_CONFIG[game]) return apiError("BAD_GAME", "游戏类型不正确", 400);
+  if (!validRequestId(payload?.requestId)) {
+    return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  }
+
+  const existing = await getRound(env.DB, payload.requestId);
+  if (existing) {
+    if (existing.user_id !== user.id) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+    if (Number(existing.applied) === 1) return responseForRound(env, user.id, existing);
+    if (existing.status === "rejected") {
+      return apiError("STATE_CONFLICT", "上一局状态已变化，请重新点击旋转", 409);
+    }
+  }
+
+  const isFree = game === "nr" && Number(user.free_left || 0) > 0;
+  const mode = isFree ? "free" : "base";
+  const betCents = isFree ? Number(user.free_bet_cents || 0) : Number(payload?.betCents);
+  if (!BET_LEVELS_CENTS.includes(betCents)) {
+    return apiError("BAD_BET", "投注金额不正确", 400);
+  }
+  if (!isFree && Number(user.balance_cents || 0) < betCents) {
+    return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+  }
+
+  const result = settleSlot(game, betCents, mode);
+  const previousFreeLeft = Number(user.free_left || 0);
+  const previousFreeBet = Number(user.free_bet_cents || 0);
+  const previousFreeWin = Number(user.free_win_cents || 0);
+
+  let newFreeLeft;
+  let newFreeBetCents;
+  let newFreeWinCents;
+  if (isFree) {
+    newFreeLeft = Math.max(0, previousFreeLeft - 1 + result.freeSpins);
+    newFreeBetCents = newFreeLeft > 0 ? betCents : 0;
+    newFreeWinCents = previousFreeWin + result.totalCents;
+  } else if (game === "nr" && result.freeSpins > 0) {
+    newFreeLeft = result.freeSpins;
+    newFreeBetCents = betCents;
+    newFreeWinCents = 0;
+  } else {
+    // 麻将夺宝不改变 NEON 已保存的免费旋转状态。
+    newFreeLeft = previousFreeLeft;
+    newFreeBetCents = previousFreeBet;
+    newFreeWinCents = previousFreeWin;
+  }
+
+  const deltaCents = isFree ? result.totalCents : result.totalCents - betCents;
+  const committed = await commitRound(env.DB, {
+    requestId: payload.requestId,
+    user,
+    game,
+    betCents: isFree ? 0 : betCents,
+    winCents: result.totalCents,
+    deltaCents,
+    result,
+    requireBalanceCents: isFree ? 0 : betCents,
+    expectedFreeLeft: previousFreeLeft,
+    expectedFreeBetCents: previousFreeBet,
+    newFreeLeft,
+    newFreeBetCents,
+    newFreeWinCents,
+    ledgerType: isFree ? "slot_free_spin" : "slot_spin",
+    metadata: { game, mode, betCents, winCents: result.totalCents, freeSpins: result.freeSpins },
+  });
+
+  if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+  if (committed.rejected) {
+    const freshUser = await getUserById(env.DB, user.id);
+    if (!isFree && Number(freshUser?.balance_cents || 0) < betCents) {
+      return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+    }
+    return apiError("STATE_CONFLICT", "游戏状态已变化，请重新点击旋转", 409);
+  }
+  return responseForRound(env, user.id, committed.round);
+}
+
+async function handleBuyFree(request, env, user, payload) {
+  if (!validRequestId(payload?.requestId)) {
+    return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  }
+  const existing = await getRound(env.DB, payload.requestId);
+  if (existing) {
+    if (existing.user_id !== user.id) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+    if (Number(existing.applied) === 1) return responseForRound(env, user.id, existing);
+    if (existing.status === "rejected") {
+      return apiError("STATE_CONFLICT", "购买状态已变化，请重新点击", 409);
+    }
+  }
+
+  const betCents = Number(payload?.betCents);
+  if (!BET_LEVELS_CENTS.includes(betCents)) return apiError("BAD_BET", "投注金额不正确", 400);
+  if (Number(user.free_left || 0) > 0) {
+    return apiError("FREE_ACTIVE", "免费旋转进行中，不能重复购买", 409);
+  }
+  const priceCents = betCents * 16;
+  if (Number(user.balance_cents || 0) < priceCents) {
+    return apiError("INSUFFICIENT_BALANCE", "余额不足，无法购买免费旋转", 402);
+  }
+
+  const result = {
+    game: "nr",
+    mode: "buyFree",
+    betCents,
+    priceCents,
+    frames: [],
+    totalCents: 0,
+    winCents: 0,
+    freeSpins: SLOT_CONFIG.nr.baseFree,
+    event: null,
+    eventAmtCents: 0,
+    capped: false,
+  };
+  const committed = await commitRound(env.DB, {
+    requestId: payload.requestId,
+    user,
+    game: "nr-buy",
+    betCents: priceCents,
+    winCents: 0,
+    deltaCents: -priceCents,
+    result,
+    requireBalanceCents: priceCents,
+    expectedFreeLeft: 0,
+    expectedFreeBetCents: Number(user.free_bet_cents || 0),
+    newFreeLeft: SLOT_CONFIG.nr.baseFree,
+    newFreeBetCents: betCents,
+    newFreeWinCents: 0,
+    ledgerType: "buy_free",
+    metadata: { game: "nr", betCents, priceCents, freeSpins: SLOT_CONFIG.nr.baseFree },
+  });
+  if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+  if (committed.rejected) {
+    return apiError("STATE_CONFLICT", "购买状态已变化，请重新点击", 409);
+  }
+  return responseForRound(env, user.id, committed.round);
+}
+
+export async function onRequestPost({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const { user, error } = await requireUser(env, request);
+  if (error) return error;
+
+  try {
+    if (!(await checkRateLimit(env.DB, request, "spin", 900, 10 * 60 * 1000, user.id))) {
+      return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
+    }
+    const payload = await parseJsonBody(request);
+    if (payload?.action === "spin") return handleSpin(request, env, user, payload);
+    if (payload?.action === "buyFree") return handleBuyFree(request, env, user, payload);
+    return apiError("BAD_ACTION", "请求类型不正确", 400);
+  } catch (caught) {
+    if (caught?.code && caught?.status) return apiError(caught.code, caught.message, caught.status);
+    return apiError("SERVER_ERROR", "云端发牌暂时不可用，请稍后再试", 500);
+  }
+}
+
+export async function onRequestGet({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const { user, error } = await requireUser(env, request);
+  if (error) return error;
+  return json({ ok: true, service: "sss-cloud-spin", user: publicUser(user) });
+}
