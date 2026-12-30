@@ -11,6 +11,10 @@ const GAME_NAMES = {
   nr: "NEON REELS",
   mj: "麻将夺宝",
   g28: "大小单双 28",
+  dragonTiger: "龙虎斗",
+  baccarat: "百家乐",
+  niuniu: "牛牛",
+  sicbo: "骰宝",
   "nr-buy": "NEON REELS 购买免费旋转",
 };
 
@@ -24,6 +28,10 @@ const LEDGER_NAMES = {
   slot_spin: "老虎机结算",
   slot_free_spin: "免费旋转结算",
   g28: "大小单双 28 结算",
+  dragonTiger: "龙虎斗结算",
+  baccarat: "百家乐结算",
+  niuniu: "牛牛结算",
+  sicbo: "骰宝结算",
   buy_free: "购买免费旋转",
 };
 
@@ -54,6 +62,28 @@ function gameDetail(row) {
     capped: Boolean(result.capped),
     priceCents: Number(result.priceCents || 0),
   };
+  if (["dragonTiger", "baccarat", "niuniu", "sicbo"].includes(row.game)) {
+    detail.outcome = result.outcome || "";
+    detail.outcomeName = result.outcomeName || "";
+    detail.winKeys = Array.isArray(result.winKeys) ? result.winKeys : [];
+    detail.betsCents = result.betsCents || {};
+    detail.totalBetCents = Number(result.totalBetCents || row.bet_cents || 0);
+    detail.payoutCents = Number(result.payoutCents ?? row.win_cents ?? 0);
+    detail.dragonCard = result.dragonCard || null;
+    detail.tigerCard = result.tigerCard || null;
+    detail.playerCards = result.playerCards || [];
+    detail.bankerCards = result.bankerCards || [];
+    detail.playerPoint = result.playerPoint ?? null;
+    detail.bankerPoint = result.bankerPoint ?? null;
+    detail.playerPair = Boolean(result.playerPair);
+    detail.bankerPair = Boolean(result.bankerPair);
+    detail.playerHand = result.playerHand || null;
+    detail.bankerHand = result.bankerHand || null;
+    detail.multiplier = Number(result.multiplier || 0);
+    detail.dice = result.dice || [];
+    detail.sum = result.sum ?? null;
+    detail.triple = Boolean(result.triple);
+  }
   if (row.game === "g28") {
     detail.digits = Array.isArray(result.digits) ? result.digits : [];
     detail.sum = result.sum ?? null;

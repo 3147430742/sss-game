@@ -1,0 +1,151 @@
+// SSS娱乐龙虎斗、百家乐、牛牛、骰宝：服务器发牌、结算与幂等扣款。
+import {
+  apiError,
+  checkRateLimit,
+  commitRound,
+  getRound,
+  getUserById,
+  json,
+  parseJsonBody,
+  publicUser,
+  requireCgBound,
+  requireSameOrigin,
+  requireUser,
+  roundResult,
+  stateForUser,
+  validRequestId,
+} from "../_lib/shared.js";
+import { CARD_GAME_CONFIG, settleCardGame } from "../_lib/cardgames-engine.js";
+
+const MAX_TOTAL_BET_CENTS = 1000000; // 单局最多 ¥10,000
+
+async function responseForRound(env, userId, round) {
+  const freshUser = await getUserById(env.DB, userId);
+  const state = await stateForUser(env.DB, freshUser);
+  return json({
+    ok: true,
+    result: roundResult(round),
+    user: state.user,
+    orders: state.orders,
+    g28History: state.g28History,
+    cardGameHistory: state.cardGameHistory,
+    exchangeRequests: state.exchangeRequests,
+  });
+}
+
+export async function onRequestPost({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const { user, error } = await requireUser(env, request);
+  if (error) return error;
+
+  try {
+    if (!(await checkRateLimit(env.DB, request, "cardgames", 600, 10 * 60 * 1000, user.id))) {
+      return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
+    }
+    const payload = await parseJsonBody(request);
+    const game = String(payload?.game || "");
+    const config = CARD_GAME_CONFIG[game];
+    if (!config) return apiError("BAD_GAME", "游戏类型不正确", 400);
+    if (!validRequestId(payload?.requestId)) {
+      return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+    }
+
+    const existing = await getRound(env.DB, payload.requestId);
+    if (existing) {
+      if (existing.user_id !== user.id || existing.game !== game) {
+        return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+      }
+      if (Number(existing.applied) === 1) return responseForRound(env, user.id, existing);
+      if (existing.status === "rejected") {
+        return apiError("STATE_CONFLICT", "上一局状态已变化，请重新开局", 409);
+      }
+    }
+
+    const cgError = requireCgBound(user);
+    if (cgError) return cgError;
+
+    const rawBets = payload?.betsCents;
+    if (!rawBets || typeof rawBets !== "object" || Array.isArray(rawBets)) {
+      return apiError("BAD_BETS", "投注内容不正确", 400);
+    }
+    const betsCents = {};
+    let totalBetCents = 0;
+    for (const [key, value] of Object.entries(rawBets)) {
+      if (!(key in config.odds)) return apiError("BAD_BETS", "投注区域不正确", 400);
+      const amount = Number(value);
+      if (!Number.isSafeInteger(amount) || amount < 0 || amount % 100 !== 0) {
+        return apiError("BAD_BETS", "投注金额必须是整元", 400);
+      }
+      if (amount > 0) {
+        betsCents[key] = amount;
+        totalBetCents += amount;
+      }
+    }
+    if (totalBetCents <= 0) return apiError("BAD_BETS", "请先下注", 400);
+    if (totalBetCents > MAX_TOTAL_BET_CENTS) {
+      return apiError("BET_TOO_LARGE", "单局投注不能超过 ¥10,000", 400);
+    }
+    if (Number(user.balance_cents || 0) < totalBetCents) {
+      return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+    }
+
+    const settled = settleCardGame(game, betsCents);
+    const result = {
+      ...settled,
+      totalBetCents,
+      winCents: settled.payoutCents,
+    };
+    const committed = await commitRound(env.DB, {
+      requestId: payload.requestId,
+      user,
+      game,
+      betCents: totalBetCents,
+      winCents: settled.payoutCents,
+      deltaCents: settled.payoutCents - totalBetCents,
+      result,
+      requireBalanceCents: totalBetCents,
+      expectedFreeLeft: Number(user.free_left || 0),
+      expectedFreeBetCents: Number(user.free_bet_cents || 0),
+      newFreeLeft: Number(user.free_left || 0),
+      newFreeBetCents: Number(user.free_bet_cents || 0),
+      newFreeWinCents: Number(user.free_win_cents || 0),
+      ledgerType: game,
+      metadata: {
+        gameName: config.name,
+        outcome: settled.outcome,
+        outcomeName: settled.outcomeName,
+        totalBetCents,
+        payoutCents: settled.payoutCents,
+      },
+    });
+
+    if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
+    if (committed.rejected) {
+      const freshUser = await getUserById(env.DB, user.id);
+      if (Number(freshUser?.balance_cents || 0) < totalBetCents) {
+        return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+      }
+      return apiError("STATE_CONFLICT", "游戏状态已变化，请重新开局", 409);
+    }
+    return responseForRound(env, user.id, committed.round);
+  } catch (caught) {
+    if (caught?.code && caught?.status) return apiError(caught.code, caught.message, caught.status);
+    return apiError("SERVER_ERROR", "云端发牌暂时不可用，请稍后再试", 500);
+  }
+}
+
+export async function onRequestGet({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const { user, error } = await requireUser(env, request);
+  if (error) return error;
+  const freshUser = await getUserById(env.DB, user.id);
+  const state = await stateForUser(env.DB, freshUser);
+  return json({
+    ok: true,
+    service: "sss-cloud-cardgames",
+    user: publicUser(freshUser),
+    cardGameHistory: state.cardGameHistory,
+  });
+}
