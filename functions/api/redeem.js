@@ -478,15 +478,13 @@ function buildT3LoginRequest(card, deviceId, config, nowSeconds = Math.floor(Dat
 function decodeT3Response(text, config) {
   const raw = String(text || "").trim();
   if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") return parsed;
-  } catch {}
-  try {
-    const decoded = utf8Text(customB64Decode(raw, config.alphabet)).trim();
-    const parsed = JSON.parse(decoded);
-    if (parsed && typeof parsed === "object") return parsed;
-  } catch {}
+  const candidates = [raw, ...decryptAttempts(raw, config)];
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {}
+  }
   return null;
 }
 
