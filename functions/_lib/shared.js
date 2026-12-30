@@ -254,6 +254,25 @@ export async function ensureSchema(db) {
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_status_time ON exchange_requests(status, created_at DESC)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_user_time ON exchange_requests(user_id, created_at DESC)"),
+        // 平台庄家资金池（龙虎斗庄家赔付）：与机器人虚拟筹码严格分离。
+        db.prepare(`CREATE TABLE IF NOT EXISTS house_banker (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          balance_cents INTEGER NOT NULL DEFAULT 0,
+          total_income_cents INTEGER NOT NULL DEFAULT 0,
+          total_payout_cents INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL DEFAULT 0
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS house_banker_ledger (
+          id TEXT PRIMARY KEY,
+          room_id TEXT,
+          hand_no INTEGER,
+          delta_cents INTEGER NOT NULL,
+          balance_after_cents INTEGER NOT NULL,
+          detail_json TEXT,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_house_banker_ledger_time ON house_banker_ledger(created_at DESC)"),
+        db.prepare("INSERT OR IGNORE INTO house_banker (id, balance_cents, updated_at) VALUES (1, 0, 0)"),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
