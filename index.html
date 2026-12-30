@@ -66,6 +66,25 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .launch-card h3{margin:0 0 6px;font-size:18px}
 .launch-card p{margin:0;font-size:12px;opacity:.85}
 .launch-card .play{display:inline-block;margin-top:12px;background:rgba(255,255,255,.95);color:#2a1a08;font-weight:900;padding:8px 18px;border-radius:999px;font-size:12px}
+.slot-room-card{border-radius:20px;padding:16px;color:#fff;position:relative;overflow:hidden;background:radial-gradient(90% 80% at 0% 0%,rgba(124,58,237,.55),transparent 58%),radial-gradient(80% 90% at 100% 0%,rgba(236,72,153,.38),transparent 55%),linear-gradient(135deg,#2b1d48,#1d1236 58%,#2a173f);border:1px solid rgba(255,211,106,.55);box-shadow:0 14px 34px rgba(30,10,60,.28)}
+.slot-room-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.slot-room-card h3{margin:0;font-size:18px;line-height:1.25}
+.slot-room-cycle{flex:none;background:linear-gradient(180deg,#ffc44d,#f59e0b);color:#412300;font-weight:900;font-size:11.5px;padding:6px 11px;border-radius:999px;box-shadow:0 4px 12px rgba(245,158,11,.35)}
+.slot-room-rule{margin-top:8px;font-size:12.5px;line-height:1.55;color:#e9e2ff}
+.slot-room-rule b{color:#ffd873}
+.slot-room-track{height:18px;margin-top:14px;border-radius:999px;background:rgba(255,255,255,.14);box-shadow:inset 0 1px 4px rgba(0,0,0,.45);overflow:hidden}
+.slot-room-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ffb020,#ff7a45 55%,#ff5f8f);box-shadow:0 0 16px rgba(255,122,69,.65);transition:width .7s cubic-bezier(.2,.8,.25,1)}
+.slot-room-meta{display:flex;justify-content:space-between;gap:10px;margin-top:9px;font-size:12px;color:#cbb8ff}
+.slot-room-meta strong{color:#fff;font-variant-numeric:tabular-nums;text-align:right}
+.slot-room-remaining{margin-top:5px;font-size:12.5px;font-weight:900;color:#ffd873;font-variant-numeric:tabular-nums}
+.slot-room-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.slot-room-stat{min-width:0;border-radius:13px;padding:9px 7px;text-align:center;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.12)}
+.slot-room-stat small{display:block;font-size:10.5px;color:#cbb8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot-room-stat strong{display:block;margin-top:3px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot-room-comp{margin-top:10px;font-size:11.5px;line-height:1.5;color:#e9e2ff}
+.slot-room-comp b{color:#7cf7c8}
+.slot-room-mini{margin-top:9px;font-size:11.5px;font-weight:800;color:#ffe9a8;font-variant-numeric:tabular-nums}
+@media (max-width:380px){.slot-room-card{padding:14px}.slot-room-card h3{font-size:16.5px}.slot-room-stat strong{font-size:12.5px}.slot-room-meta{font-size:11.5px}}
 .fullscreen-game{position:fixed;inset:0;z-index:600;background:#120d20;display:flex;flex-direction:column}
 .fs-top{display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(20,12,36,.96);border-bottom:1px solid rgba(255,209,92,.25);flex:none}
 .fs-exit{border:1px solid rgba(255,209,92,.4);background:rgba(255,255,255,.08);color:#ffd15c;font-weight:900;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:12.5px}
@@ -555,14 +574,29 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 
 <section id="tab-game" hidden>
 <div class="game-launch">
+<div class="slot-room-card" id="slotRoomCard" aria-live="polite">
+<div class="slot-room-head"><h3>🎰 全员共享房间奖金</h3><span class="slot-room-cycle" id="slotRoomCycle">第 1 周期</span></div>
+<div class="slot-room-rule">玩家累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
+<div class="slot-room-track"><div class="slot-room-fill" id="slotRoomFill"></div></div>
+<div class="slot-room-meta"><span>当前累计净输</span><strong id="slotRoomCurrent">¥0 / ¥250,000</strong></div>
+<div class="slot-room-remaining" id="slotRoomRemaining">还差 ¥250,000 · 已完成 0.00%</div>
+<div class="slot-room-stats">
+<div class="slot-room-stat"><small>我的本周期投注</small><strong id="slotRoomMyBet">¥0</strong></div>
+<div class="slot-room-stat"><small>我的预计瓜分</small><strong id="slotRoomEstimated">¥0</strong></div>
+<div class="slot-room-stat"><small>参与玩家</small><strong id="slotRoomPlayers">0 人</strong></div>
+</div>
+<div class="slot-room-comp" id="slotRoomComp">输额补偿：累计净输每满 ¥5,000 排队一次，下一次付费投注后自动发放。</div>
+</div>
 <div class="launch-card mj" id="launchMj">
 <h3>🀄 麻将夺宝（6×6）</h3>
 <p>连锁倍率最高 ×2048 · 旧版高倍赔付 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭 · 全员共享房间奖金</p>
+<div class="slot-room-mini" data-slot-room-mini>全员共享房间奖金 · 当前进度 0.00%</div>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card nr" id="launchNr">
 <h3>🎰 NEON REELS（6×6）</h3>
 <p>6列×6行 · 旧版高倍赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发8次免费旋转 · 酒桶倍率 · 全员共享房间奖金</p>
+<div class="slot-room-mini" data-slot-room-mini>全员共享房间奖金 · 当前进度 0.00%</div>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card g28" id="launch28">
@@ -1527,6 +1561,42 @@ function setBalanceValue(){
  // 兼容旧调用：余额只能由服务器修改，这里只刷新显示。
  syncOuter();
 }
+function fmtRoomMoney(cents){
+ var value=Number(cents||0)/100;
+ var sign=value<0?"-":"";
+ var abs=Math.abs(value);
+ var text=Number.isInteger(abs)?abs.toLocaleString("zh-CN",{maximumFractionDigits:0}):abs.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});
+ return sign+"¥"+text;
+}
+function renderSlotRoom(){
+ var card=$("slotRoomCard");
+ if(!card)return;
+ var sr=ServerState.slotRoom||{};
+ var threshold=Number(sr.thresholdCents||25000000);
+ var prize=Number(sr.prizeCents||10000000);
+ var netLoss=Number(sr.playerNetLossCents||0);
+ var remaining=sr.remainingCents===undefined?Math.max(0,threshold-netLoss):Number(sr.remainingCents||0);
+ var progressBps=sr.progressBps===undefined?(threshold>0?Math.max(0,Math.min(10000,Math.floor(Math.max(0,netLoss)*10000/threshold))):0):Number(sr.progressBps||0);
+ progressBps=Math.max(0,Math.min(10000,progressBps));
+ var percent=(progressBps/100).toFixed(2)+"%";
+ $("slotRoomCycle").textContent="第 "+Number(sr.cycleNo||1)+" 周期"+(sr.status==="distributing"?" · 瓜分中":"");
+ $("slotRoomThreshold").textContent=fmtRoomMoney(threshold);
+ $("slotRoomPrize").textContent=fmtRoomMoney(prize);
+ $("slotRoomFill").style.width=percent;
+ $("slotRoomCurrent").textContent=fmtRoomMoney(netLoss)+" / "+fmtRoomMoney(threshold);
+ $("slotRoomRemaining").textContent=(sr.status==="distributing"?"正在自动瓜分奖金":"还差 "+fmtRoomMoney(remaining))+" · 已完成 "+percent;
+ $("slotRoomMyBet").textContent=fmtRoomMoney(sr.myBetCents||0);
+ $("slotRoomEstimated").textContent=fmtRoomMoney(sr.estimatedPrizeCents||0);
+ $("slotRoomPlayers").textContent=Number(sr.playerCount||0).toLocaleString("zh-CN")+" 人";
+ var comp=sr.compensation||{};
+ var pending=Number(comp.pendingCount||0);
+ $("slotRoomComp").innerHTML=pending>0
+  ?"🎁 输额补偿待发放 <b>"+pending+" 笔</b> · 下一次付费老虎机投注后自动到账"
+  :"输额补偿：累计净输每满 ¥5,000 排队一次，下一次付费投注后自动发放 ¥500～¥1,500（2% 概率 ¥5,500～¥7,500）。";
+ document.querySelectorAll("[data-slot-room-mini]").forEach(function(el){
+  el.textContent="全员共享房间奖金 · 当前进度 "+percent;
+ });
+}
 function syncOuter(){
  var user=ServerState.user;
  var name=user?user.username:"未登录";
@@ -1538,6 +1608,7 @@ function syncOuter(){
  else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
  if(window.G28&&G28.booted)g28RenderBets();
  if(window.CardGames&&CardGames.booted)CardGames.render();
+ renderSlotRoom();
  renderOrders();
  renderExchange();
 }
@@ -1705,6 +1776,7 @@ function showTab(name){
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
  var map={home:"大厅",game:"游戏入口",recharge:"充值",mine:"我的"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
+ if(name==="game"){renderSlotRoom();refreshServerState(false);}
  if(name==="mine"){renderExchange();loadHistory(true);}
 }
 function openRegister(){
@@ -3590,6 +3662,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261230-slot-room-loss-compensation";</script>
+<script>window.SSS_BUILD="20261230-slot-room-progress-bar";</script>
 </body>
 </html>
