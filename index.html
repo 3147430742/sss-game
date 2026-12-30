@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="SSS娱乐">
 <title>SSS娱乐</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>
 window.APP_ICON="data:image/svg+xml;utf8,"+encodeURIComponent(
 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'+
@@ -532,9 +533,60 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
  .anim-chip-fly,.anim-particle{display:none!important}
 }
 
+/* SSS娱乐入场动画 */
+.entrance-splash{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;overflow:hidden;color:#fff;background:radial-gradient(90% 55% at 50% 0%,rgba(124,58,237,.62),transparent 62%),radial-gradient(70% 45% at 50% 100%,rgba(245,158,11,.24),transparent 65%),linear-gradient(180deg,#1d1236,#0d0718 62%,#170b2a);cursor:pointer;transition:opacity .38s ease,visibility .38s ease}
+.entrance-splash:before{content:"";position:absolute;inset:-45%;background:repeating-conic-gradient(from 0deg at 50% 42%,rgba(255,209,92,.11) 0 5deg,transparent 5deg 14deg);animation:entranceRays 18s linear infinite}
+.entrance-splash:after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,#ffe9a8 0 1.5px,transparent 2px),radial-gradient(circle,#ff8ad4 0 1.2px,transparent 1.8px);background-size:92px 92px,137px 137px;background-position:12px 20px,44px 70px;opacity:.5;animation:entranceSparkle 2.4s ease-in-out infinite alternate}
+.entrance-splash.hide{opacity:0;visibility:hidden;pointer-events:none}
+@keyframes entranceRays{to{transform:rotate(360deg)}}
+@keyframes entranceSparkle{from{opacity:.25}to{opacity:.65}}
+.entrance-card{position:relative;z-index:2;text-align:center;padding:28px 22px;width:min(92vw,520px)}
+.entrance-badge{width:150px;height:150px;margin:0 auto 22px;border-radius:38px;display:grid;place-items:center;background:linear-gradient(145deg,#3b2168,#1d1236);border:2px solid rgba(255,211,106,.8);box-shadow:0 24px 60px rgba(0,0,0,.5),0 0 44px rgba(255,176,32,.32),inset 0 1px 0 rgba(255,255,255,.35);animation:entranceBadgeIn .85s cubic-bezier(.18,1.45,.35,1) both;position:relative;overflow:hidden}
+.entrance-badge:after{content:"";position:absolute;top:-30%;bottom:-30%;left:-70%;width:45%;transform:skewX(-22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:entranceShine 1.5s .75s ease both}
+@keyframes entranceBadgeIn{0%{opacity:0;transform:translateY(54px) scale(.55) rotate(-8deg)}65%{opacity:1;transform:translateY(-8px) scale(1.06) rotate(2deg)}100%{opacity:1;transform:none}}
+@keyframes entranceShine{to{left:125%}}
+.entrance-sss{font-size:58px;line-height:1;font-weight:1000;letter-spacing:-4px;background:linear-gradient(180deg,#fff6d8,#ffd15c 48%,#c98a1b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.entrance-title{margin:0;font-size:clamp(38px,10vw,58px);line-height:1.15;letter-spacing:.08em;text-shadow:0 5px 24px rgba(0,0,0,.65);animation:entranceRise .7s .35s cubic-bezier(.2,1.3,.35,1) both}
+.entrance-slogan{margin:18px auto 0;font-size:clamp(19px,5.2vw,27px);line-height:1.55;font-weight:900;color:#f2eaff;animation:entranceRise .7s .62s cubic-bezier(.2,1.3,.35,1) both}
+.entrance-slogan b{color:#ffd15c;font-size:1.18em;text-shadow:0 0 18px rgba(255,209,92,.75)}
+@keyframes entranceRise{from{opacity:0;transform:translateY(28px) scale(.94)}to{opacity:1;transform:none}}
+.entrance-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:34px auto 14px;width:min(78vw,360px);box-shadow:inset 0 1px 4px rgba(0,0,0,.5)}
+.entrance-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ffb020,#ff7a45,#ff5f8f);animation:entranceLoad 2.1s .25s cubic-bezier(.25,.8,.3,1) forwards}
+@keyframes entranceLoad{to{width:100%}}
+.entrance-tip{font-size:13px;color:#cbb8ff;animation:entranceRise .6s .9s both}
+@media (prefers-reduced-motion:reduce){.entrance-splash:before,.entrance-splash:after,.entrance-badge,.entrance-badge:after,.entrance-title,.entrance-slogan,.entrance-fill,.entrance-tip{animation-duration:.01ms!important;animation-delay:0ms!important}}
+
 </style>
 </head>
 <body>
+
+<div class="entrance-splash" id="entranceSplash" role="button" tabindex="0" aria-label="SSS娱乐。希望你的每一次投注都是SSS级。点击跳过入场动画">
+<section class="entrance-card">
+<div class="entrance-badge"><div class="entrance-sss">SSS</div></div>
+<h1 class="entrance-title">SSS娱乐</h1>
+<p class="entrance-slogan">希望你的每一次投注<br>都是 <b>SSS级</b>。</p>
+<div class="entrance-bar"><div class="entrance-fill"></div></div>
+<div class="entrance-tip">正在进入游戏… 点击任意位置可跳过</div>
+</section>
+</div>
+<script>
+(function(){
+ var splash=document.getElementById("entranceSplash");
+ if(!splash)return;
+ var done=false;
+ function finish(){
+  if(done)return;done=true;
+  splash.classList.add("hide");
+  setTimeout(function(){if(splash.parentNode)splash.parentNode.removeChild(splash);},420);
+ }
+ splash.addEventListener("click",finish);
+ splash.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();finish();}});
+ var params=new URLSearchParams(location.search);
+ if(params.get("skipIntro")==="1"){finish();return;}
+ var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+ setTimeout(finish,reduced?350:2350);
+})();
+</script>
 
 <div class="topbar">
 <div class="logo">SSS娱乐</div>
@@ -3662,6 +3714,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261230-slot-room-progress-bar";</script>
+<script>window.SSS_BUILD="20261230-entrance-animation";</script>
 </body>
 </html>
