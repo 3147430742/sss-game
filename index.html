@@ -297,6 +297,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .g28-hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px;font-size:13px}
 .g28-hrow .sum{font-weight:900;font-size:16px;color:#ffd873}
 .g28-hrow .win{color:#3ee6a8;font-weight:900}.g28-hrow .lose{color:#ff8a7a;font-weight:900}
+.hist-tabs{display:flex;gap:8px;margin-bottom:10px}.hist-tabs button{flex:1;border:1px solid #d8cff5;background:#fff;color:#6b3df5;border-radius:999px;padding:10px;font-weight:900;font-family:inherit}.hist-tabs button.on{background:linear-gradient(180deg,#8b5cf6,#6d28d9);color:#fff;border-color:#6d28d9}.hist-row{padding:10px 0;border-bottom:1px solid #f1ecfb;font-size:12.5px;line-height:1.65;color:#5a4a7a}.hist-row:last-child{border-bottom:0}.hist-head{display:flex;justify-content:space-between;gap:10px}.hist-title{font-weight:900;color:#2d2145}.hist-time{color:#9a8fb5;font-size:11px;white-space:nowrap}.amt-pos{color:#159a62;font-weight:900}.amt-neg{color:#d94b3d;font-weight:900}.amt-zero{color:#8a839e;font-weight:900}.exchange-status{display:inline-block;padding:2px 8px;border-radius:999px;background:#fff3d6;color:#9a6a00;font-weight:900;font-size:11px}.exchange-status.completed{background:#dcf7e8;color:#087a45}.exchange-status.rejected{background:#ffe1dc;color:#b42318}
 </style>
 </head>
 <body>
@@ -327,6 +328,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="gm" id="gmPlay"><i>🎮</i>游戏入口</button>
 <button class="gm" id="gmRecharge"><i>💳</i>卡密充值</button>
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
+<button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
 <button class="gm" id="gmCloud"><i>☁️</i>云更新</button>
 </div>
 <div class="panel">
@@ -392,6 +394,25 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="btn sec" id="logoutBtn">退出登录</button>
 <button class="btn sec" id="installApp">安装到桌面</button>
 </div>
+</div>
+<div class="panel" id="exchangePanel">
+<h3>兑换 CG 币</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px">107 分可换 100 CG 币。提交后立即扣除对应分数，申请会发送到余额后台，管理员发放后状态更新为已完成；如被拒绝，扣除分数自动退回。</p>
+<label style="font-size:12px;font-weight:900;color:#5a4a7a">兑换份数</label>
+<input class="input" id="exchangeUnits" type="number" min="1" max="1000" step="1" value="1" inputmode="numeric" style="margin-top:6px">
+<div id="exchangeSummary" style="font-size:12.5px;color:#5a4a7a;line-height:1.7;margin:10px 0">登录并绑定 19 位 CG 地址后可兑换。</div>
+<button class="btn ok" id="exchangeSubmit">提交兑换申请</button>
+<h3 style="margin-top:18px">兑换记录</h3>
+<div id="exchangeList" style="font-size:12.5px;color:#6b5d87">暂无记录</div>
+</div>
+<div class="panel" id="historyPanel">
+<h3>流水 / 明细</h3>
+<div class="hist-tabs">
+<button id="historyGameTab" class="on">流水</button>
+<button id="historyLedgerTab">明细</button>
+</div>
+<div id="historyList" style="font-size:12.5px;color:#6b5d87">登录后查看记录</div>
+<button class="btn sec" id="historyMore" style="margin-top:12px" hidden>加载更多</button>
 </div>
 <div class="panel">
 <h3>云更新</h3>
@@ -1038,7 +1059,7 @@ var SFX=(function(){
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存云更新版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[]};
+var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],exchangeRequests:[]};
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
  save:function(){try{localStorage.setItem("SSS_VERSION",this.data.version||"initial");}catch(e){}},
@@ -1095,6 +1116,7 @@ function applyServerState(data){
  ServerState.g28History=data.g28History;
  if(window.G28)G28.history=data.g28History;
  }
+ if(Array.isArray(data.exchangeRequests))ServerState.exchangeRequests=data.exchangeRequests;
  ServerState.loaded=true;
  syncOuter();
 }
@@ -1114,7 +1136,7 @@ function isLoggedIn(){return !!(ServerState.authenticated&&ServerState.user);}
 function requireLogin(){
  if(isLoggedIn()){
  if(ServerState.user.needsCg||!ServerState.user.cgAddress){
- toast("请先绑定 CG 钱包地址","老账号补绑后才能游戏或充值",2600);
+ toast("请先绑定 19 位 CG 钱包地址",ServerState.user.cgInvalid?"原 CG 地址不是 19 位，请重新绑定":"老账号补绑后才能游戏、充值或兑换",2800);
  openBindCg();
  return false;
  }
@@ -1125,10 +1147,10 @@ function requireLogin(){
  return false;
 }
 function openBindCg(){
- openSheet("绑定 CG 钱包地址",
+ openSheet(ServerState.user&&ServerState.user.cgInvalid?"重新绑定 19 位 CG 钱包地址":"绑定 CG 钱包地址",
  '<div style="display:flex;flex-direction:column;gap:8px">'+
- '<input class="input" id="bindCgInput" placeholder="CG 钱包地址（20~128 位）" autocomplete="off" autocapitalize="none" spellcheck="false">'+
- '<div style="font-size:12px;color:#7b7098;line-height:1.6">每个 CG 钱包地址只能绑定一个账号，绑定后不能自行修改。请仔细核对后再绑定。</div>'+
+ '<input class="input" id="bindCgInput" placeholder="CG 钱包地址（必须恰好 19 位）" maxlength="19" autocomplete="off" autocapitalize="none" spellcheck="false">'+
+ '<div style="font-size:12px;color:#7b7098;line-height:1.6">CG 钱包地址必须恰好 19 位；每个地址只能绑定一个账号，绑定后不能自行修改。请仔细核对后再绑定。</div>'+
  '<button class="btn" id="bindCgDo">确认绑定</button></div>');
  $("bindCgDo").onclick=async function(){
  var btn=$("bindCgDo");btn.disabled=true;btn.textContent="绑定中…";
@@ -1159,13 +1181,147 @@ function syncOuter(){
  var user=ServerState.user;
  var name=user?user.username:"未登录";
  $("homeAccount").textContent=name;$("mineAccount").textContent=name;
- if($("mineCg"))$("mineCg").textContent="CG 钱包地址："+(user&&user.cgAddress?user.cgAddress:"未绑定");
+ if($("mineCg"))$("mineCg").textContent="CG 钱包地址："+(user&&user.cgAddress?user.cgAddress+(user.cgInvalid?"（非 19 位，请重新绑定）":""):"未绑定");
  var bal=getBalanceValue();
  $("homeBalance").textContent=fmtY(bal);$("mineBalance").textContent=fmtY(bal);
  if(window.Game&&Game.syncServerState)Game.syncServerState(user);
  else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
  if(window.G28&&G28.booted)g28RenderBets();
  renderOrders();
+ renderExchange();
+}
+function exchangeStatusText(status){
+ return status==="completed"?"已完成":status==="rejected"?"已拒绝退款":"待处理";
+}
+function renderExchange(){
+ var list=$("exchangeList"),summary=$("exchangeSummary");
+ if(!list||!summary)return;
+ var units=Math.max(1,Math.min(1000,parseInt(($("exchangeUnits")||{}).value||"1",10)||1));
+ if(!isLoggedIn()){
+  summary.textContent="登录并绑定 19 位 CG 地址后可兑换。";
+  list.textContent="登录后查看兑换记录";
+  return;
+ }
+ var user=ServerState.user;
+ summary.innerHTML="用户名：<b>"+esc(user.username)+"</b><br>CG 地址：<b style=\"word-break:break-all\">"+esc(user.cgAddress||"未绑定")+"</b><br>扣除：<b>"+(107*units)+" 分</b> · 到账：<b>"+(100*units)+" CG 币</b>"+(user.needsCg?"<br><span style=\"color:#d94b3d;font-weight:900\">请先绑定 19 位 CG 地址</span>":"");
+ var arr=ServerState.exchangeRequests||[];
+ if(!arr.length){list.textContent="暂无记录";return;}
+ list.innerHTML=arr.map(function(r){
+  var time=r.createdAt?new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}):"";
+  return '<div class="hist-row"><div class="hist-head"><span class="hist-title">'+esc(r.cgAmount)+' CG 币</span><span class="exchange-status '+esc(r.status)+'">'+exchangeStatusText(r.status)+'</span></div>'+
+  '<div>扣除 '+(Number(r.pointsCents||0)/100).toFixed(2)+' 分 · '+esc(r.units)+' 份</div>'+
+  '<div style="word-break:break-all">CG：'+esc(r.cgAddress||"")+'</div>'+
+  (r.adminNote?'<div>后台备注：'+esc(r.adminNote)+'</div>':"")+
+  '<div class="hist-time">'+esc(time)+'</div></div>';
+ }).join("");
+}
+var pendingExchange=null;
+async function submitExchange(){
+ if(!requireLogin())return;
+ var units=parseInt($("exchangeUnits").value||"1",10);
+ if(!Number.isInteger(units)||units<1||units>1000){toast("兑换份数不正确","请输入 1~1000 的整数",2400);return;}
+ var user=ServerState.user;
+ if(!confirm("确认兑换？\n用户名："+user.username+"\nCG 地址："+user.cgAddress+"\n扣除："+(107*units)+" 分\n到账："+(100*units)+" CG 币\n提交后申请将发送到余额后台。"))return;
+ var key=JSON.stringify([user.username,user.cgAddress,units]);
+ if(!pendingExchange||pendingExchange.key!==key)pendingExchange={key:key,requestId:newRequestId()};
+ var btn=$("exchangeSubmit");btn.disabled=true;btn.textContent="提交中…";
+ try{
+  var data=await apiRequest("/api/exchange",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({units:units,requestId:pendingExchange.requestId})
+  });
+  pendingExchange=null;
+  applyServerState(data);
+  toast("兑换申请已提交",data.message||"等待管理员发放 CG 币",2800);
+ }catch(e){
+  toast("兑换失败",e.message||"请稍后再试",3000);
+ }finally{
+  btn.disabled=false;btn.textContent="提交兑换申请";
+ }
+}
+var HistoryState={type:"game",items:[],offset:0,hasMore:false,loading:false,loaded:false};
+function signedMoney(cents){
+ var n=Number(cents||0);
+ return (n>0?"+":n<0?"-":"")+fmtY(Math.abs(n)/100);
+}
+function amountClass(cents){return Number(cents)>0?"amt-pos":Number(cents)<0?"amt-neg":"amt-zero";}
+function gameHistoryDetail(r){
+ var d=r.detail||{},parts=[];
+ if(r.game==="g28"){
+  parts.push("开奖 "+(d.digits||[]).join("+")+"="+(d.sum==null?"":d.sum)+(d.tagName?"（"+d.tagName+"）":""));
+  var bets=d.betsCents||{},names={big:"大",small:"小",odd:"单",even:"双",bigOdd:"大单",bigEven:"大双",smallOdd:"小单",smallEven:"小双"};
+  var betText=Object.keys(bets).filter(function(k){return Number(bets[k])>0;}).map(function(k){return (names[k]||k)+" "+fmtY(Number(bets[k])/100);}).join("、");
+  if(betText)parts.push("投注区域："+betText);
+ }else{
+  if(d.mode==="free")parts.push("免费旋转");
+  if(d.mode==="buyFree")parts.push("购买免费旋转");
+  if(Number(d.freeSpins)>0)parts.push((d.mode==="buyFree"?"获得":"触发/追加")+" "+d.freeSpins+" 次免费旋转");
+  if(d.barrel)parts.push("酒桶 x"+d.barrel);
+  if(d.event==="lucky")parts.push("SSS暴富");
+  if(d.capped)parts.push("已封顶");
+ }
+ return parts.join(" · ");
+}
+function renderHistory(){
+ var list=$("historyList"),more=$("historyMore");
+ if(!list)return;
+ $("historyGameTab").classList.toggle("on",HistoryState.type==="game");
+ $("historyLedgerTab").classList.toggle("on",HistoryState.type==="ledger");
+ if(!isLoggedIn()){
+  list.textContent="登录后查看记录";
+  if(more)more.hidden=true;
+  return;
+ }
+ if(HistoryState.loading&&!HistoryState.items.length)list.textContent="加载中…";
+ else if(!HistoryState.items.length)list.textContent=HistoryState.type==="game"?"暂无游戏流水":"暂无资金明细";
+ else if(HistoryState.type==="game"){
+  list.innerHTML=HistoryState.items.map(function(r){
+   var time=r.createdAt?new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}):"";
+   var detail=gameHistoryDetail(r);
+   return '<div class="hist-row"><div class="hist-head"><span class="hist-title">'+esc(r.gameName)+'</span><span class="'+amountClass(r.deltaCents)+'">'+signedMoney(r.deltaCents)+'</span></div>'+
+   '<div>投注 '+fmtY(Number(r.betCents||0)/100)+' · 赢分/派彩 '+fmtY(Number(r.winCents||0)/100)+' · 结算后 '+(r.balanceAfterCents==null?"-":fmtY(Number(r.balanceAfterCents)/100))+'</div>'+
+   (detail?'<div>'+esc(detail)+'</div>':"")+
+   '<div class="hist-time">'+esc(time)+'</div></div>';
+  }).join("");
+ }else{
+  list.innerHTML=HistoryState.items.map(function(r){
+   var time=r.createdAt?new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}):"";
+   var note=r.note||(r.cardMask?"卡密 "+r.cardMask:"");
+   return '<div class="hist-row"><div class="hist-head"><span class="hist-title">'+esc(r.typeName)+'</span><span class="'+amountClass(r.amountCents)+'">'+signedMoney(r.amountCents)+'</span></div>'+
+   '<div>变动后余额 '+fmtY(Number(r.balanceAfterCents||0)/100)+'</div>'+
+   (note?'<div>'+esc(note)+'</div>':"")+
+   '<div class="hist-time">'+esc(time)+'</div></div>';
+  }).join("");
+ }
+ if(more){
+  more.hidden=!HistoryState.hasMore;
+  more.disabled=HistoryState.loading;
+  more.textContent=HistoryState.loading?"加载中…":"加载更多";
+ }
+}
+async function loadHistory(reset){
+ if(!isLoggedIn()){renderHistory();return;}
+ if(HistoryState.loading)return;
+ if(reset){HistoryState.items=[];HistoryState.offset=0;HistoryState.hasMore=false;}
+ HistoryState.loading=true;renderHistory();
+ try{
+  var data=await apiRequest("/api/history?type="+encodeURIComponent(HistoryState.type)+"&limit=20&offset="+HistoryState.offset,{method:"GET"});
+  HistoryState.items=HistoryState.items.concat(data.items||[]);
+  HistoryState.offset=Number(data.nextOffset||HistoryState.items.length);
+  HistoryState.hasMore=!!data.hasMore;
+  HistoryState.loaded=true;
+ }catch(e){
+  toast("记录加载失败",e.message||"请稍后再试",2600);
+ }finally{
+  HistoryState.loading=false;renderHistory();
+ }
+}
+function setHistoryType(type){
+ if(HistoryState.type!==type||!HistoryState.loaded){
+  HistoryState.type=type;
+  loadHistory(true);
+ }else renderHistory();
 }
 function renderOrders(){
  var ol=$("orderList");if(!ol)return;
@@ -1182,14 +1338,15 @@ function showTab(name){
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
  var map={home:"大厅",game:"游戏入口",recharge:"充值",mine:"我的"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
+ if(name==="mine"){renderExchange();loadHistory(true);}
 }
 function openRegister(){
  openSheet("注册 / 登录",
  '<div style="display:flex;flex-direction:column;gap:8px">'+
  '<input class="input" id="rgName" placeholder="账号名称" autocomplete="username">'+
  '<input class="input" id="rgPass" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">'+
- '<input class="input" id="rgCg" placeholder="CG 钱包地址（注册必填，20~128 位）" autocomplete="off" autocapitalize="none" spellcheck="false">'+
- '<div style="font-size:12px;color:#7b7098;line-height:1.6">注册必须填写 CG 钱包地址；用户名和 CG 地址都只能绑定一个账号，绑定后不能自行修改。登录已有账号时不用填 CG。注册赠送 ¥1000 娱乐余额。</div>'+
+ '<input class="input" id="rgCg" placeholder="CG 钱包地址（注册必填，恰好 19 位）" maxlength="19" autocomplete="off" autocapitalize="none" spellcheck="false">'+
+ '<div style="font-size:12px;color:#7b7098;line-height:1.6">注册必须填写恰好 19 位 CG 钱包地址；用户名和 CG 地址都只能绑定一个账号，绑定后不能自行修改。登录已有账号时不用填 CG。新注册账号初始余额为 0。</div>'+
  '<div class="row" style="gap:8px"><button class="btn" id="rgDo" style="flex:1">注册</button><button class="btn sec" id="lgDo" style="flex:1">登录</button></div></div>');
  async function submit(action){
  var btn=action==="register"?$("rgDo"):$("lgDo");
@@ -1846,7 +2003,7 @@ function showPaytable(){
  ?'<p>麻将夺宝：连锁倍率 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048；第一列不生成金色；无免费旋转、无胡牌符号；第2~6列可出百搭。</p>'
  :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发8次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率逐级 +1，免费旋转带酒桶倍率并双倍。</p>')+
  '<p>极低概率幸运事件：SSS 暴富（额外 20~60 倍奖励）。</p>'+
- '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×75）。</p>'+
+ '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×75）。旧版赔付倍数保持不变，但中奖、连锁、百搭和免费旋转形成概率已调低，长期返奖低于旧版。</p>'+
  '<button class="btn" style="margin-top:10px" onclick="document.getElementById(\'gModal\').hidden=true">关闭</button>';
  $n("gModal").hidden=false;
 }
@@ -2218,10 +2375,11 @@ function installApp(){
  $("enterGameBtn").onclick=function(){showTab("game");};
  $("gmRecharge").onclick=function(){showTab("recharge");};
  $("gmRegister").onclick=openRegister;
+ $("gmExchange").onclick=function(){showTab("mine");setTimeout(function(){$("exchangePanel").scrollIntoView({behavior:"smooth",block:"start"});},50);};
  $("gmCloud").onclick=function(){cloudUpdate(true);};
  $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目，不涉及任何真实交易。<br>2. 注册后赠送 ¥1000 娱乐余额。<br>3. 单次旋转全盘最多 10 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。<br>4. 百搭参与中奖会被消除；第4~6列出现同图案即可直接计入并消除。<br>5. 已恢复旧版高倍设置：投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶；波动会明显变大。<br>6. 麻将夺宝无免费旋转、无胡牌符号。<br>7. 注册必须填写唯一 CG 钱包地址，老账号需补绑后才能游戏或充值。账号、余额、老虎机发牌、28 开奖和卡密充值都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝无免费旋转、无胡牌符号；NEON REELS 可购买免费旋转（投注×75）。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
  $("launch28").onclick=open28Game;
@@ -2235,12 +2393,17 @@ function installApp(){
  $("openRegister").onclick=openRegister;
  $("logoutBtn").onclick=logoutAccount;
  $("cloudUpdateBtn").onclick=function(){cloudUpdate(true);};
+ $("exchangeUnits").addEventListener("input",renderExchange);
+ $("exchangeSubmit").onclick=submitExchange;
+ $("historyGameTab").onclick=function(){setHistoryType("game");};
+ $("historyLedgerTab").onclick=function(){setHistoryType("ledger");};
+ $("historyMore").onclick=function(){loadHistory(false);};
  $("mask").addEventListener("click",function(e){if(e.target.id==="mask")$("mask").hidden=true;});
  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
  syncOuter();showTab("home");refreshServerState(false);
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261230-cg-admin-oldmult";</script>
+<script>window.SSS_BUILD="20261230-cg19-exchange-history";</script>
 </body>
 </html>

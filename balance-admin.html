@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SSS娱乐 · 云端下发余额</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100vh;padding:18px 14px 42px}.wrap{max-width:760px;margin:0 auto}h1{font-size:25px;margin:4px 0}.sub{color:#aebcf0;font-size:13px;line-height:1.7;margin-bottom:16px}.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28)}label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}label:first-child{margin-top:0}input,select{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px}button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404}.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}.danger{background:linear-gradient(180deg,#ff9a8a,#d94b3d);color:#fff}.row{display:flex;gap:10px}.row>*{flex:1}.hidden{display:none!important}.msg{white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;color:#d9f5e3}.warn{color:#ffd0c7}.user,.record{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12);line-height:1.65;font-size:13px}.user:last-child,.record:last-child{border-bottom:0}.name{font-size:16px;font-weight:900;color:#ffd873}.muted{color:#aebcf0}.money{font-weight:900;color:#7cf7c8}.smallbtn{width:auto;padding:8px 12px;font-size:13px;margin-top:7px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.grid{grid-template-columns:1fr}.row{flex-direction:column}h1{font-size:22px}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100vh;padding:18px 14px 42px}.wrap{max-width:760px;margin:0 auto}h1{font-size:25px;margin:4px 0}.sub{color:#aebcf0;font-size:13px;line-height:1.7;margin-bottom:16px}.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28)}label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}label:first-child{margin-top:0}input,select{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px}button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404}.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}.danger{background:linear-gradient(180deg,#ff9a8a,#d94b3d);color:#fff}.row{display:flex;gap:10px}.row>*{flex:1}.hidden{display:none!important}.msg{white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;color:#d9f5e3}.warn{color:#ffd0c7}.user,.record{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12);line-height:1.65;font-size:13px}.user:last-child,.record:last-child{border-bottom:0}.name{font-size:16px;font-weight:900;color:#ffd873}.muted{color:#aebcf0}.money{font-weight:900;color:#7cf7c8}.smallbtn{width:auto;padding:8px 12px;font-size:13px;margin-top:7px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#fff3d6;color:#7a5200;font-weight:900;font-size:12px}.badge.completed{background:#dcf7e8;color:#087a45}.badge.rejected{background:#ffe1dc;color:#b42318}.exchange-actions{display:flex;gap:8px;margin-top:9px}.exchange-actions button{flex:1}@media(max-width:560px){.grid{grid-template-columns:1fr}.row{flex-direction:column}h1{font-size:22px}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <h1>💰 SSS娱乐 · 云端下发余额</h1>
-<div class="sub">管理员可按指定用户名下发或扣减服务器余额，也可按用户名 / CG 地址搜索用户。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
+<div class="sub">管理员可按指定用户名下发或扣减服务器余额，处理 107 分换 100 CG 币的兑换申请，也可按用户名 / CG 地址搜索用户。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
 <section class="card" id="loginCard">
 <label for="password">管理员密码</label>
 <input id="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码">
@@ -42,6 +42,7 @@
 <button class="subbtn" id="searchBtn" style="margin-top:12px">搜索</button>
 <div id="searchResults"></div>
 </section>
+<section class="card"><h2>兑换申请 <span class="badge" id="pendingExchangeCount">待处理 0</span></h2><div id="exchangeRequests"></div></section>
 <section class="card"><h2>最近用户</h2><div id="recentUsers"></div></section>
 <section class="card"><h2>最近下发记录</h2><div id="recentRecords"></div></section>
 </main>
@@ -63,7 +64,29 @@ function userHtml(u){
 function bindUserButtons(root){
  root.querySelectorAll("[data-user]").forEach(function(btn){btn.onclick=function(){$("targetUsername").value=btn.dataset.user;$("amount").focus();window.scrollTo({top:0,behavior:"smooth"})}});
 }
+function exchangeStatusText(status){return status==="completed"?"已完成":status==="rejected"?"已拒绝退款":"待处理"}
+function renderExchange(data){
+ if(data.pendingExchangeCount!==undefined)$("pendingExchangeCount").textContent="待处理 "+data.pendingExchangeCount;
+ if(!data.exchangeRequests)return;
+ $("exchangeRequests").innerHTML=data.exchangeRequests.length?data.exchangeRequests.map(function(r){
+  var actions=r.status==="pending"?'<div class="exchange-actions"><button class="main smallbtn" data-exchange-approve="'+esc(r.id)+'">标记已发放</button><button class="danger smallbtn" data-exchange-reject="'+esc(r.id)+'">拒绝并退款</button></div>':"";
+  return '<div class="record"><span class="name">'+esc(r.username)+'</span> · <span class="money">'+esc(r.cgAmount)+' CG 币</span> <span class="badge '+esc(r.status)+'">'+exchangeStatusText(r.status)+'</span><br><span class="muted">CG：</span>'+esc(r.cgAddress)+'<br><span class="muted">扣除：</span>'+money(r.pointsCents)+'（'+esc(r.units)+' 份）'+(r.adminNote?'<br><span class="muted">备注：</span>'+esc(r.adminNote):"")+'<br><span class="muted">申请：</span>'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+(r.processedAt?'<br><span class="muted">处理：</span>'+esc(new Date(r.processedAt).toLocaleString("zh-CN",{hour12:false})):"")+actions+'</div>';
+ }).join(""):'<div class="muted">暂无兑换申请</div>';
+ $("exchangeRequests").querySelectorAll("[data-exchange-approve]").forEach(function(btn){btn.onclick=function(){processExchange(btn.dataset.exchangeApprove,"approve",btn)}});
+ $("exchangeRequests").querySelectorAll("[data-exchange-reject]").forEach(function(btn){btn.onclick=function(){processExchange(btn.dataset.exchangeReject,"reject",btn)}});
+}
+async function processExchange(id,decision,btn){
+ var note=prompt(decision==="approve"?"标记已发放，可填写备注（可选）":"拒绝并退款，可填写备注（可选）","") ;
+ if(note===null)return;
+ if(!confirm(decision==="approve"?"确认已向玩家发放 CG 币？":"确认拒绝该兑换并退回扣除分数？"))return;
+ btn.disabled=true;
+ try{
+  var data=await api({action:"exchangeProcess",id:id,decision:decision,note:note.trim()});
+  render(data);$("msg").textContent=data.message;
+ }catch(e){$("msg").textContent=e.message;btn.disabled=false}
+}
 function render(data){
+ renderExchange(data);
  if(data.recentUsers){$("recentUsers").innerHTML=data.recentUsers.length?data.recentUsers.map(userHtml).join(""):'<div class="muted">暂无用户</div>';bindUserButtons($("recentUsers"))}
  if(data.recentRecords){$("recentRecords").innerHTML=data.recentRecords.length?data.recentRecords.map(function(r){
   return '<div class="record"><b>'+esc(r.username)+'</b> · '+(r.type==="admin_grant"?"下发":"扣减")+' <span class="money">'+money(Math.abs(r.amountCents))+'</span>，操作后 '+money(r.balanceAfterCents)+'<br><span class="muted">CG：</span>'+esc(r.cgAddress||"未绑定")+(r.note?'<br><span class="muted">备注：</span>'+esc(r.note):"")+'<br><span class="muted">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
