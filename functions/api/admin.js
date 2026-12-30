@@ -78,8 +78,366 @@ function publicAdminUser(row) {
   };
 }
 
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+const RANGE_KEYS = ["today", "yesterday", "last7", "last30", "all"];
+const RANGE_LABELS = { today: "今天", yesterday: "昨天", last7: "近7日", last30: "近30日", all: "全部" };
+const GAME_NAMES = {
+  nr: "NEON REELS",
+  "nr-buy": "NEON REELS 购买免费旋转",
+  mj: "麻将夺宝",
+  g28: "大小单双 28",
+  dragonTiger: "龙虎斗",
+  baccarat: "百家乐",
+  niuniu: "牛牛",
+  sicbo: "骰宝",
+  zhajinhua: "炸金花（多人房）",
+  holdem: "德州扑克（多人房）",
+  "mahjong-tuidaohu": "麻将 · 推倒胡",
+  "mahjong-hongzhong": "麻将 · 红中麻将",
+  "mahjong-xuezhan": "麻将 · 血战到底",
+  roomFunds: "房间带入 / 带出",
+};
+const CANONICAL_GAMES = [
+  "nr", "mj", "g28", "dragonTiger", "baccarat", "niuniu", "sicbo",
+  "zhajinhua", "holdem", "mahjong-tuidaohu", "mahjong-hongzhong", "mahjong-xuezhan",
+];
+const LEDGER_NAMES = {
+  register_gift: "注册赠送",
+  redeem: "卡密充值",
+  admin_grant: "管理员下发",
+  admin_deduct: "管理员扣减",
+  exchange_request: "兑换扣除",
+  exchange_refund: "兑换退款",
+  slot_spin: "老虎机结算",
+  slot_free_spin: "免费旋转结算",
+  buy_free: "购买免费旋转",
+  g28: "大小单双 28 结算",
+  dragonTiger: "龙虎斗结算",
+  baccarat: "百家乐结算",
+  niuniu: "牛牛结算",
+  sicbo: "骰宝结算",
+  room_buyin: "房间带入",
+  room_cashout: "房间带出",
+};
+// 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
+// 只计入总流水和玩家净输赢，不计入平台毛利，避免把玩家互赢误报为平台利润。
+const PLATFORM_GAME_SQL = `(
+  game IN ('nr','mj','nr-buy','g28','sicbo','dragonTiger','baccarat')
+  OR (game = 'niuniu' AND COALESCE(result_json,'') NOT LIKE '%"room":true%')
+)`;
+const TURNOVER_DEFINITION =
+  "总流水 = 已结算局有效投注额（game_rounds.bet_cents）；不含房间带入/带出、卡密充值、兑换和管理员下发/扣减。免费旋转投注为0，购买免费旋转按购买价计入。麻将与房间牛牛庄家按系统记录的净结算额计入。平台毛利只统计平台对局，玩家间对局不计入。";
+
+let adminIndexPromise = null;
+async function ensureAdminIndexes(db) {
+  if (!adminIndexPromise) {
+    adminIndexPromise = db.batch([
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_rounds_applied_time ON game_rounds(applied, created_at DESC)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_rounds_user_time ON game_rounds(user_id, applied, created_at DESC)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_ledger_type_time ON ledger(type, created_at DESC)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_ledger_time ON ledger(created_at DESC)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_created ON exchange_requests(created_at DESC)"),
+    ]).catch((error) => {
+      adminIndexPromise = null;
+      throw error;
+    });
+  }
+  await adminIndexPromise;
+}
+
+function shanghaiDayStart(now = Date.now(), offsetDays = 0) {
+  const shifted = Math.floor((Number(now) + SHANGHAI_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return shifted - SHANGHAI_OFFSET_MS - offsetDays * DAY_MS;
+}
+function rangeBounds(key, now = Date.now()) {
+  const todayStart = shanghaiDayStart(now, 0);
+  switch (key) {
+    case "today": return { key, label: RANGE_LABELS[key], start: todayStart, end: todayStart + DAY_MS };
+    case "yesterday": return { key, label: RANGE_LABELS[key], start: todayStart - DAY_MS, end: todayStart };
+    case "last7": return { key, label: RANGE_LABELS[key], start: todayStart - 6 * DAY_MS, end: todayStart + DAY_MS };
+    case "last30": return { key, label: RANGE_LABELS[key], start: todayStart - 29 * DAY_MS, end: todayStart + DAY_MS };
+    default: return { key: "all", label: RANGE_LABELS.all, start: 0, end: 4102444800000 };
+  }
+}
+function parseRange(value) {
+  return RANGE_KEYS.includes(value) ? value : "all";
+}
+function parsePage(payload, defaultSize = 20, maxSize = 100) {
+  const pageRaw = Number(payload?.page || 1);
+  const sizeRaw = Number(payload?.pageSize || defaultSize);
+  return {
+    page: Number.isInteger(pageRaw) ? Math.min(100000, Math.max(1, pageRaw)) : 1,
+    pageSize: Number.isInteger(sizeRaw) ? Math.min(maxSize, Math.max(1, sizeRaw)) : defaultSize,
+  };
+}
+function parseOffsetLimit(payload, prefix) {
+  const offsetRaw = Number(payload?.[`${prefix}Offset`] || 0);
+  const limitRaw = Number(payload?.[`${prefix}Limit`] || 30);
+  return {
+    offset: Number.isInteger(offsetRaw) ? Math.min(1000000, Math.max(0, offsetRaw)) : 0,
+    limit: Number.isInteger(limitRaw) ? Math.min(100, Math.max(1, limitRaw)) : 30,
+  };
+}
+function isoTime(value) {
+  const n = Number(value || 0);
+  return n > 0 ? new Date(n).toISOString() : null;
+}
+function dateKeyShanghai(value) {
+  const n = Number(value || 0);
+  return n > 0 ? new Date(n + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10) : "";
+}
+function parseJsonSafe(value) {
+  try { return JSON.parse(value || "{}"); } catch { return {}; }
+}
+function yuanText(cents) {
+  return (Number(cents || 0) / 100).toFixed(2);
+}
+
+async function periodStats(db, bounds) {
+  const [game, ledger, exchange, users] = await db.batch([
+    db.prepare(
+      `SELECT COUNT(*) AS rounds,
+              COUNT(DISTINCT user_id) AS active_users,
+              COALESCE(SUM(bet_cents),0) AS turnover_cents,
+              COALESCE(SUM(win_cents),0) AS payout_cents,
+              COALESCE(SUM(delta_cents),0) AS player_net_cents,
+              COALESCE(SUM(CASE WHEN ${PLATFORM_GAME_SQL} THEN -delta_cents ELSE 0 END),0) AS platform_gross_cents
+       FROM game_rounds
+       WHERE applied = 1 AND created_at >= ? AND created_at < ?`,
+    ).bind(bounds.start, bounds.end),
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'redeem' THEN amount_cents ELSE 0 END),0) AS redeem_cents,
+         COALESCE(SUM(CASE WHEN type = 'admin_grant' THEN amount_cents ELSE 0 END),0) AS admin_grant_cents,
+         COALESCE(SUM(CASE WHEN type = 'admin_deduct' THEN -amount_cents ELSE 0 END),0) AS admin_deduct_cents,
+         COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
+         COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents
+       FROM ledger WHERE created_at >= ? AND created_at < ?`,
+    ).bind(bounds.start, bounds.end),
+    db.prepare(
+      `SELECT COALESCE(SUM(points_cents),0) AS points_cents,
+              COALESCE(SUM(cg_amount),0) AS cg_amount,
+              COUNT(*) AS n
+       FROM exchange_requests
+       WHERE status <> 'rejected' AND created_at >= ? AND created_at < ?`,
+    ).bind(bounds.start, bounds.end),
+    db.prepare(
+      "SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND created_at < ?",
+    ).bind(bounds.start, bounds.end),
+  ]);
+  const g = game?.results?.[0] || {};
+  const l = ledger?.results?.[0] || {};
+  const e = exchange?.results?.[0] || {};
+  return {
+    key: bounds.key,
+    label: bounds.label,
+    startAt: isoTime(bounds.start),
+    endAt: isoTime(bounds.end),
+    newUsers: Number(users?.results?.[0]?.n || 0),
+    activeUsers: Number(g.active_users || 0),
+    rounds: Number(g.rounds || 0),
+    turnoverCents: Number(g.turnover_cents || 0),
+    payoutCents: Number(g.payout_cents || 0),
+    playerNetCents: Number(g.player_net_cents || 0),
+    platformGrossCents: Number(g.platform_gross_cents || 0),
+    redeemCents: Number(l.redeem_cents || 0),
+    adminGrantCents: Number(l.admin_grant_cents || 0),
+    adminDeductCents: Number(l.admin_deduct_cents || 0),
+    adminNetCents: Number(l.admin_grant_cents || 0) - Number(l.admin_deduct_cents || 0),
+    roomBuyinCents: Number(l.room_buyin_cents || 0),
+    roomCashoutCents: Number(l.room_cashout_cents || 0),
+    exchangePointsCents: Number(e.points_cents || 0),
+    exchangeCgAmount: Number(e.cg_amount || 0),
+    exchangeCount: Number(e.n || 0),
+  };
+}
+
+async function operationsTodos(db, now, housePendingCents, pendingExchangeCount) {
+  const today = rangeBounds("today", now);
+  const [oldestPending, bigWins, frequent, highBalances, largeGrants] = await db.batch([
+    db.prepare(
+      "SELECT id, username, cg_amount, points_cents, created_at FROM exchange_requests WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1",
+    ),
+    db.prepare(
+      `SELECT u.username, r.game, r.bet_cents, r.win_cents, r.delta_cents, r.created_at
+       FROM game_rounds r JOIN users u ON u.id = r.user_id
+       WHERE r.applied = 1 AND r.created_at >= ? AND r.created_at < ? AND r.delta_cents >= 1000000
+       ORDER BY r.delta_cents DESC LIMIT 5`,
+    ).bind(today.start, today.end),
+    db.prepare(
+      `SELECT u.username, COUNT(*) AS rounds,
+              COALESCE(SUM(r.bet_cents),0) AS turnover_cents,
+              COALESCE(SUM(CASE WHEN r.created_at >= ? THEN 1 ELSE 0 END),0) AS last_hour_rounds
+       FROM game_rounds r JOIN users u ON u.id = r.user_id
+       WHERE r.applied = 1 AND r.created_at >= ? AND r.created_at < ?
+       GROUP BY r.user_id, u.username
+       HAVING COUNT(*) >= 200 OR SUM(CASE WHEN r.created_at >= ? THEN 1 ELSE 0 END) >= 100
+       ORDER BY rounds DESC LIMIT 5`,
+    ).bind(now - 60 * 60 * 1000, today.start, today.end, now - 60 * 60 * 1000),
+    db.prepare(
+      `SELECT username, balance_cents, updated_at FROM users
+       WHERE balance_cents >= 5000000 ORDER BY balance_cents DESC LIMIT 5`,
+    ),
+    db.prepare(
+      `SELECT u.username, l.amount_cents, l.created_at
+       FROM ledger l JOIN users u ON u.id = l.user_id
+       WHERE l.type = 'admin_grant' AND l.amount_cents >= 1000000
+         AND l.created_at >= ? AND l.created_at < ?
+       ORDER BY l.amount_cents DESC LIMIT 5`,
+    ).bind(today.start, today.end),
+  ]);
+  const todos = [];
+  const oldest = oldestPending?.results?.[0];
+  if (pendingExchangeCount > 0 && oldest) {
+    const ageHours = Math.max(0, (now - Number(oldest.created_at || now)) / 3600000);
+    todos.push({
+      level: ageHours >= 24 ? "danger" : ageHours >= 2 ? "warn" : "info",
+      title: `待处理兑换 ${pendingExchangeCount} 笔${ageHours >= 24 ? "（已超时）" : ""}`,
+      detail: `最早一笔 ${oldest.username} 申请 ${oldest.cg_amount} CG 币，已等待 ${ageHours.toFixed(1)} 小时；发放后在下方标记已发放，未发放不要标记。`,
+      createdAt: isoTime(oldest.created_at),
+    });
+  }
+  if (housePendingCents < 0) {
+    todos.push({
+      level: "danger",
+      title: "龙虎庄家待结算为负",
+      detail: `当前待结算 ¥${yuanText(housePendingCents)}，表示平台庄家净亏、需要补足后再标记结算。`,
+      createdAt: isoTime(now),
+    });
+  } else if (housePendingCents > 0) {
+    todos.push({
+      level: "info",
+      title: "龙虎庄家有待结算净额",
+      detail: `当前待结算 ¥${yuanText(housePendingCents)}（庄家赢/应收），核对后可标记结算清零。`,
+      createdAt: isoTime(now),
+    });
+  }
+  for (const row of bigWins?.results || []) {
+    todos.push({
+      level: "warn",
+      title: `异常大额赢分：${row.username}`,
+      detail: `${GAME_NAMES[row.game] || row.game} 单局投注 ¥${yuanText(row.bet_cents)}、派彩 ¥${yuanText(row.win_cents)}、净赢 ¥${yuanText(row.delta_cents)}。只提示，请人工核对流水，不要自动扣款。`,
+      createdAt: isoTime(row.created_at),
+    });
+  }
+  for (const row of frequent?.results || []) {
+    todos.push({
+      level: "warn",
+      title: `高频下注：${row.username}`,
+      detail: `今日 ${Number(row.rounds || 0)} 局，近1小时 ${Number(row.last_hour_rounds || 0)} 局，今日流水 ¥${yuanText(row.turnover_cents)}。只提示，请人工观察。`,
+      createdAt: isoTime(now),
+    });
+  }
+  for (const row of highBalances?.results || []) {
+    todos.push({
+      level: "warn",
+      title: `高余额账户：${row.username}`,
+      detail: `当前余额 ¥${yuanText(row.balance_cents)}，请核对充值、下发和兑换记录。只提示，不自动处理。`,
+      createdAt: isoTime(row.updated_at),
+    });
+  }
+  for (const row of largeGrants?.results || []) {
+    todos.push({
+      level: "info",
+      title: `今日大额管理员下发：${row.username}`,
+      detail: `下发 ¥${yuanText(row.amount_cents)}，请确认备注和审计记录。`,
+      createdAt: isoTime(row.created_at),
+    });
+  }
+  if (!todos.length) {
+    todos.push({ level: "info", title: "暂无运营待办", detail: "兑换、庄家结算和异常提示目前均正常。", createdAt: isoTime(now) });
+  }
+  return todos;
+}
+
+function publicLedgerRow(row) {
+  const metadata = parseJsonSafe(row.metadata_json);
+  let note = String(metadata.note || "");
+  if (row.type === "redeem" && metadata.cardMask) {
+    note = [note, `卡密 ${metadata.cardMask}`].filter(Boolean).join(" · ");
+  }
+  return {
+    id: row.id,
+    type: row.type,
+    typeName: LEDGER_NAMES[row.type] || row.type,
+    username: row.username || null,
+    cgAddress: row.cg_address || null,
+    amountCents: Number(row.amount_cents || 0),
+    balanceAfterCents: row.balance_after_cents === null ? null : Number(row.balance_after_cents || 0),
+    note,
+    createdAt: isoTime(row.created_at),
+    dateKey: dateKeyShanghai(row.created_at),
+  };
+}
+
+function cardText(card) {
+  if (!card) return "";
+  if (typeof card === "string") return card;
+  return `${card.rank || ""}${card.suit || ""}`;
+}
+function roundDetailSummary(row) {
+  const result = parseJsonSafe(row.result_json);
+  const parts = [];
+  if (result.room) parts.push(result.tier ? `多人房·${result.tier}` : "多人房");
+  if (result.mode === "free") parts.push("免费旋转");
+  if (result.mode === "buyFree") parts.push(`购买免费旋转 ${Number(result.freeSpins || 0)} 次`);
+  if (result.event) parts.push(String(result.event));
+  if (Number(result.freeSpins || 0) > 0 && result.mode !== "buyFree") parts.push(`触发/追加免费旋转 ${Number(result.freeSpins)} 次`);
+  if (result.barrel !== null && result.barrel !== undefined) parts.push(`酒桶 x${result.barrel}`);
+  if (result.capped) parts.push("已封顶");
+  if (Array.isArray(result.digits) && result.digits.length) {
+    parts.push(`开奖 ${result.digits.join("+")}=${result.sum ?? ""}${result.tagName ? ` ${result.tagName}` : ""}`);
+  }
+  if (result.dragonCard || result.tigerCard) parts.push(`龙 ${cardText(result.dragonCard)} / 虎 ${cardText(result.tigerCard)}`);
+  if (result.playerPoint !== null && result.playerPoint !== undefined) {
+    parts.push(`闲 ${result.playerPoint} 点 / 庄 ${result.bankerPoint ?? "-"} 点${result.playerPair ? " · 闲对" : ""}${result.bankerPair ? " · 庄对" : ""}`);
+  }
+  if (result.playerHand?.name || result.bankerHand?.name) {
+    parts.push(`玩家 ${result.playerHand?.name || "-"} / 庄家 ${result.bankerHand?.name || "-"}`);
+  }
+  if (Array.isArray(result.dice) && result.dice.length) {
+    parts.push(`骰子 ${result.dice.join("、")}，总和 ${result.sum ?? ""}${result.triple ? "，豹子" : ""}`);
+  }
+  if (result.handName) parts.push(`牌型 ${result.handName}`);
+  if (Array.isArray(result.patterns) && result.patterns.length) parts.push(result.patterns.join("、"));
+  if (Number(result.fan || 0) > 0) parts.push(`${Number(result.fan)} 番`);
+  if (Number(result.potCents || 0) > 0) parts.push(`底池 ¥${yuanText(result.potCents)}`);
+  if (result.betsCents && typeof result.betsCents === "object") {
+    const betNames = { dragon: "龙", tiger: "虎", tie: "和", banker: "庄", player: "闲", bankerPair: "庄对", playerPair: "闲对", big: "大", small: "小", odd: "单", even: "双", triple: "豹子" };
+    const bets = Object.entries(result.betsCents)
+      .filter(([, amount]) => Number(amount || 0) > 0)
+      .map(([key, amount]) => `${betNames[key] || key} ¥${yuanText(amount)}`);
+    if (bets.length) parts.push(`下注 ${bets.join("，")}`);
+  }
+  if (result.outcomeName) parts.push(String(result.outcomeName));
+  if (result.role) parts.push(String(result.role));
+  if (result.banker === true) parts.push("坐庄结算");
+  return parts.filter(Boolean).join("；") || "已结算";
+}
+function publicRoundRow(row) {
+  return {
+    id: row.request_id,
+    game: row.game,
+    gameName: GAME_NAMES[row.game] || row.game,
+    betCents: Number(row.bet_cents || 0),
+    winCents: Number(row.win_cents || 0),
+    deltaCents: Number(row.delta_cents || 0),
+    balanceAfterCents: row.balance_after_cents === null ? null : Number(row.balance_after_cents || 0),
+    detailSummary: roundDetailSummary(row),
+    createdAt: isoTime(row.created_at),
+    dateKey: dateKeyShanghai(row.created_at),
+  };
+}
+
+
 async function dashboardData(db) {
-  const [usersResult, recordsResult, exchangeResult, pendingResult, houseResult, houseLedgerResult] = await db.batch([
+  await ensureAdminIndexes(db);
+  const now = Date.now();
+  const todayBounds = rangeBounds("today", now);
+  const [usersResult, recordsResult, ledgerResult, exchangeResult, pendingResult, houseResult, houseLedgerResult, totalsResult] = await db.batch([
     db.prepare(
       `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
        FROM users ORDER BY created_at DESC LIMIT 30`,
@@ -89,64 +447,449 @@ async function dashboardData(db) {
               u.username, u.cg_address
        FROM ledger l JOIN users u ON u.id = l.user_id
        WHERE l.type IN ('admin_grant', 'admin_deduct')
-       ORDER BY l.created_at DESC LIMIT 30`,
+       ORDER BY l.created_at DESC LIMIT 100`,
+    ),
+    db.prepare(
+      `SELECT l.id, l.type, l.amount_cents, l.balance_after_cents, l.metadata_json, l.created_at,
+              u.username, u.cg_address
+       FROM ledger l JOIN users u ON u.id = l.user_id
+       ORDER BY l.created_at DESC LIMIT 100`,
     ),
     db.prepare(
       `SELECT * FROM exchange_requests
        ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
-       LIMIT 50`,
+       LIMIT 100`,
     ),
-    db.prepare(
-      "SELECT COUNT(*) AS n FROM exchange_requests WHERE status = 'pending'",
-    ),
+    db.prepare("SELECT COUNT(*) AS n FROM exchange_requests WHERE status = 'pending'"),
     db.prepare("SELECT balance_cents, total_income_cents, total_payout_cents, updated_at FROM house_banker WHERE id = 1"),
     db.prepare(
-      "SELECT room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at FROM house_banker_ledger ORDER BY created_at DESC LIMIT 30",
+      "SELECT room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at FROM house_banker_ledger ORDER BY created_at DESC LIMIT 100",
     ),
+    db.prepare("SELECT COUNT(*) AS total_users, COALESCE(SUM(balance_cents),0) AS total_balance_cents FROM users"),
   ]);
+  const periods = [];
+  for (const key of RANGE_KEYS) periods.push(await periodStats(db, rangeBounds(key, now)));
+  const pendingExchangeCount = Number(pendingResult?.results?.[0]?.n || 0);
+  const housePendingCents = Number(houseResult?.results?.[0]?.balance_cents || 0);
+  const today = periods[0];
+  const todos = await operationsTodos(db, now, housePendingCents, pendingExchangeCount);
+  const houseRecent = (houseLedgerResult?.results || []).map((row) => {
+    const detail = parseJsonSafe(row.detail_json);
+    return {
+      roomId: row.room_id,
+      handNo: row.hand_no,
+      deltaCents: Number(row.delta_cents || 0),
+      humanDeltaCents: Number(detail.humanDeltaCents ?? row.delta_cents ?? 0),
+      botDeltaCents: Number(detail.botDeltaCents || 0),
+      settlement: Boolean(detail.settlement),
+      clearedCents: Number(detail.clearedCents || 0),
+      note: String(detail.note || ""),
+      balanceAfterCents: Number(row.balance_after_cents || 0),
+      createdAt: isoTime(row.created_at),
+      dateKey: dateKeyShanghai(row.created_at),
+    };
+  });
   return {
+    overview: {
+      generatedAt: isoTime(now),
+      timezone: "Asia/Shanghai",
+      definition: TURNOVER_DEFINITION,
+      totalUsers: Number(totalsResult?.results?.[0]?.total_users || 0),
+      totalBalanceCents: Number(totalsResult?.results?.[0]?.total_balance_cents || 0),
+      pendingExchangeCount,
+      housePendingCents,
+      periods,
+    },
+    brief: {
+      dateLabel: dateKeyShanghai(now),
+      newUsers: today.newUsers,
+      activeUsers: today.activeUsers,
+      rounds: today.rounds,
+      turnoverCents: today.turnoverCents,
+      payoutCents: today.payoutCents,
+      playerNetCents: today.playerNetCents,
+      platformGrossCents: today.platformGrossCents,
+      redeemCents: today.redeemCents,
+      pendingExchangeCount,
+      housePendingCents,
+      text: `今日新增 ${today.newUsers} 人，活跃 ${today.activeUsers} 人，${today.rounds} 局，总流水 ¥${yuanText(today.turnoverCents)}，平台毛利 ¥${yuanText(today.platformGrossCents)}，待处理兑换 ${pendingExchangeCount} 笔，庄家待结算 ¥${yuanText(housePendingCents)}。`,
+    },
+    todos,
     recentUsers: (usersResult?.results || []).map(publicAdminUser),
-    recentRecords: (recordsResult?.results || []).map((row) => {
-      let metadata = {};
-      try {
-        metadata = JSON.parse(row.metadata_json || "{}");
-      } catch {}
-      return {
-        requestId: row.id,
-        type: row.type,
-        username: row.username,
-        cgAddress: row.cg_address || null,
-        amountCents: Number(row.amount_cents || 0),
-        balanceAfterCents: Number(row.balance_after_cents || 0),
-        note: String(metadata.note || ""),
-        createdAt: new Date(Number(row.created_at)).toISOString(),
-      };
-    }),
-    exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
-    pendingExchangeCount: Number(pendingResult?.results?.[0]?.n || 0),
+    recentRecords: (recordsResult?.results || []).map((row) => ({
+      ...publicLedgerRow(row),
+      requestId: row.id,
+    })),
+    recentLedger: (ledgerResult?.results || []).map(publicLedgerRow),
+    exchangeRequests: (exchangeResult?.results || []).map((row) => ({
+      ...publicExchangeRequest(row),
+      dateKey: dateKeyShanghai(row.created_at),
+    })),
+    pendingExchangeCount,
     houseBanker: {
-      balanceCents: Number(houseResult?.results?.[0]?.balance_cents || 0),
+      balanceCents: housePendingCents,
       totalIncomeCents: Number(houseResult?.results?.[0]?.total_income_cents || 0),
       totalPayoutCents: Number(houseResult?.results?.[0]?.total_payout_cents || 0),
-      todayNetCents: (houseLedgerResult?.results || [])
-        .filter((row) => new Date(Number(row.created_at)).toDateString() === new Date().toDateString())
-        .reduce((sum, row) => sum + Number(row.delta_cents || 0), 0),
-      recent: (houseLedgerResult?.results || []).map((row) => {
-        let detail = {};
-        try { detail = JSON.parse(row.detail_json || "{}"); } catch {}
-        return {
-          roomId: row.room_id, handNo: row.hand_no, deltaCents: Number(row.delta_cents || 0),
-          humanDeltaCents: Number(detail.humanDeltaCents ?? row.delta_cents ?? 0),
-          botDeltaCents: Number(detail.botDeltaCents || 0),
-          settlement: Boolean(detail.settlement),
-          clearedCents: Number(detail.clearedCents || 0),
-          balanceAfterCents: Number(row.balance_after_cents || 0),
-          createdAt: new Date(Number(row.created_at)).toISOString(),
-        };
-      }),
+      todayNetCents: houseRecent
+        .filter((row) => !row.settlement && Date.parse(row.createdAt) >= todayBounds.start && Date.parse(row.createdAt) < todayBounds.end)
+        .reduce((sum, row) => sum + row.humanDeltaCents, 0),
+      recent: houseRecent,
     },
   };
 }
+
+function userSearchWhere(query) {
+  const text = String(query || "").trim().slice(0, 128);
+  if (!text) return { sql: "", params: [] };
+  const key = text.toLocaleLowerCase("en-US");
+  const like = `%${key.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  return {
+    sql: `WHERE u.username_key = ? OR u.cg_address_key = ?
+             OR u.username_key LIKE ? ESCAPE '\\'
+             OR u.cg_address_key LIKE ? ESCAPE '\\'`,
+    params: [key, key, like, like],
+    exactKey: key,
+  };
+}
+function publicUserStats(row) {
+  return {
+    username: row.username,
+    cgAddress: row.cg_address || null,
+    balanceCents: Number(row.balance_cents || 0),
+    freeLeft: Number(row.free_left || 0),
+    createdAt: isoTime(row.created_at),
+    updatedAt: isoTime(row.updated_at),
+    turnoverCents: Number(row.turnover_cents || 0),
+    payoutCents: Number(row.payout_cents || 0),
+    playerNetCents: Number(row.player_net_cents || 0),
+    platformGrossCents: Number(row.platform_gross_cents || 0),
+    rounds: Number(row.rounds || 0),
+    rechargeCents: Number(row.recharge_cents || 0),
+    exchangePointsCents: Number(row.exchange_points_cents || 0),
+    exchangeCgAmount: Number(row.exchange_cg_amount || 0),
+    roomBuyinCents: Number(row.room_buyin_cents || 0),
+    roomCashoutCents: Number(row.room_cashout_cents || 0),
+    lastGameAt: isoTime(row.last_game_at),
+  };
+}
+async function queryUsers(db, { query = "", sort = "turnover", range = "all", limit = 20, offset = 0 } = {}) {
+  await ensureAdminIndexes(db);
+  const bounds = rangeBounds(parseRange(range));
+  const search = userSearchWhere(query);
+  const sortSql = {
+    turnover: "turnover_cents DESC, rounds DESC, u.created_at DESC",
+    net: "player_net_cents DESC, turnover_cents DESC, u.created_at DESC",
+    balance: "u.balance_cents DESC, turnover_cents DESC, u.created_at DESC",
+    lastActive: "last_game_at DESC, u.updated_at DESC",
+    created: "u.created_at DESC",
+  }[sort] || "turnover_cents DESC, rounds DESC, u.created_at DESC";
+  const exactOrder = search.exactKey
+    ? "CASE WHEN u.username_key = ? OR u.cg_address_key = ? THEN 0 ELSE 1 END, "
+    : "";
+  const rowsPromise = db.prepare(
+    `SELECT u.username, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+            COALESCE(g.turnover_cents,0) AS turnover_cents,
+            COALESCE(g.payout_cents,0) AS payout_cents,
+            COALESCE(g.player_net_cents,0) AS player_net_cents,
+            COALESCE(g.platform_gross_cents,0) AS platform_gross_cents,
+            COALESCE(g.rounds,0) AS rounds,
+            g.last_game_at AS last_game_at,
+            COALESCE(l.recharge_cents,0) AS recharge_cents,
+            COALESCE(l.room_buyin_cents,0) AS room_buyin_cents,
+            COALESCE(l.room_cashout_cents,0) AS room_cashout_cents,
+            COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
+            COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
+     FROM users u
+     LEFT JOIN (
+       SELECT user_id, COUNT(*) AS rounds, MAX(created_at) AS last_game_at,
+              COALESCE(SUM(bet_cents),0) AS turnover_cents,
+              COALESCE(SUM(win_cents),0) AS payout_cents,
+              COALESCE(SUM(delta_cents),0) AS player_net_cents,
+              COALESCE(SUM(CASE WHEN ${PLATFORM_GAME_SQL} THEN -delta_cents ELSE 0 END),0) AS platform_gross_cents
+       FROM game_rounds
+       WHERE applied = 1 AND created_at >= ? AND created_at < ?
+       GROUP BY user_id
+     ) g ON g.user_id = u.id
+     LEFT JOIN (
+       SELECT user_id,
+              COALESCE(SUM(CASE WHEN type = 'redeem' THEN amount_cents ELSE 0 END),0) AS recharge_cents,
+              COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
+              COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents
+       FROM ledger WHERE created_at >= ? AND created_at < ?
+       GROUP BY user_id
+     ) l ON l.user_id = u.id
+     LEFT JOIN (
+       SELECT user_id, COALESCE(SUM(points_cents),0) AS exchange_points_cents,
+              COALESCE(SUM(cg_amount),0) AS exchange_cg_amount
+       FROM exchange_requests
+       WHERE status <> 'rejected' AND created_at >= ? AND created_at < ?
+       GROUP BY user_id
+     ) e ON e.user_id = u.id
+     ${search.sql}
+     ORDER BY ${exactOrder}${sortSql}
+     LIMIT ? OFFSET ?`,
+  ).bind(
+    bounds.start, bounds.end,
+    bounds.start, bounds.end,
+    bounds.start, bounds.end,
+    ...search.params,
+    ...(search.exactKey ? [search.exactKey, search.exactKey] : []),
+    limit, offset,
+  ).all();
+  const countPromise = db.prepare(
+    `SELECT COUNT(*) AS n FROM users u ${search.sql}`,
+  ).bind(...search.params).first();
+  const [rows, count] = await Promise.all([rowsPromise, countPromise]);
+  return {
+    users: (rows?.results || []).map(publicUserStats),
+    total: Number(count?.n || 0),
+    range: bounds.key,
+  };
+}
+async function listUsers(env, payload) {
+  const { page, pageSize } = parsePage(payload);
+  const result = await queryUsers(env.DB, {
+    query: payload?.query,
+    sort: String(payload?.sort || "turnover"),
+    range: parseRange(payload?.range),
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
+  return json({ ok: true, ...result, page, pageSize });
+}
+
+async function findAdminUser(db, username) {
+  const check = validateUsername(username);
+  if (!check.ok) return null;
+  return db.prepare("SELECT * FROM users WHERE username_key = ?").bind(check.usernameKey).first();
+}
+async function userDetail(env, payload) {
+  await ensureAdminIndexes(env.DB);
+  const user = await findAdminUser(env.DB, payload?.username);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名", 404);
+  const range = parseRange(payload?.range);
+  const bounds = rangeBounds(range);
+  const roundsPage = parseOffsetLimit(payload, "rounds");
+  const ledgerPage = parseOffsetLimit(payload, "ledger");
+  const [stats, byGameRows, summaryRows, rounds, roundsCount, ledger, ledgerCount, exchanges] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT u.username, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+              COALESCE(g.turnover_cents,0) AS turnover_cents,
+              COALESCE(g.payout_cents,0) AS payout_cents,
+              COALESCE(g.player_net_cents,0) AS player_net_cents,
+              COALESCE(g.platform_gross_cents,0) AS platform_gross_cents,
+              COALESCE(g.rounds,0) AS rounds, g.last_game_at,
+              COALESCE(l.recharge_cents,0) AS recharge_cents,
+              COALESCE(l.room_buyin_cents,0) AS room_buyin_cents,
+              COALESCE(l.room_cashout_cents,0) AS room_cashout_cents,
+              COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
+              COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
+       FROM users u
+       LEFT JOIN (
+         SELECT user_id, COUNT(*) AS rounds, MAX(created_at) AS last_game_at,
+                COALESCE(SUM(bet_cents),0) AS turnover_cents,
+                COALESCE(SUM(win_cents),0) AS payout_cents,
+                COALESCE(SUM(delta_cents),0) AS player_net_cents,
+                COALESCE(SUM(CASE WHEN ${PLATFORM_GAME_SQL} THEN -delta_cents ELSE 0 END),0) AS platform_gross_cents
+         FROM game_rounds WHERE applied = 1 AND user_id = ? AND created_at >= ? AND created_at < ?
+         GROUP BY user_id
+       ) g ON g.user_id = u.id
+       LEFT JOIN (
+         SELECT user_id,
+                COALESCE(SUM(CASE WHEN type = 'redeem' THEN amount_cents ELSE 0 END),0) AS recharge_cents,
+                COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
+                COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents
+         FROM ledger WHERE user_id = ? AND created_at >= ? AND created_at < ?
+         GROUP BY user_id
+       ) l ON l.user_id = u.id
+       LEFT JOIN (
+         SELECT user_id, COALESCE(SUM(points_cents),0) AS exchange_points_cents,
+                COALESCE(SUM(cg_amount),0) AS exchange_cg_amount
+         FROM exchange_requests
+         WHERE user_id = ? AND status <> 'rejected' AND created_at >= ? AND created_at < ?
+         GROUP BY user_id
+       ) e ON e.user_id = u.id
+       WHERE u.id = ?`,
+    ).bind(user.id, bounds.start, bounds.end, user.id, bounds.start, bounds.end, user.id, bounds.start, bounds.end, user.id),
+    env.DB.prepare(
+      `SELECT game, COUNT(*) AS rounds,
+              COALESCE(SUM(bet_cents),0) AS turnover_cents,
+              COALESCE(SUM(win_cents),0) AS payout_cents,
+              COALESCE(SUM(delta_cents),0) AS player_net_cents
+       FROM game_rounds
+       WHERE applied = 1 AND user_id = ? AND created_at >= ? AND created_at < ?
+       GROUP BY game`,
+    ).bind(user.id, bounds.start, bounds.end),
+    env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'room_buyin' THEN -amount_cents ELSE 0 END),0) AS room_buyin_cents,
+         COALESCE(SUM(CASE WHEN type = 'room_cashout' THEN amount_cents ELSE 0 END),0) AS room_cashout_cents,
+         COALESCE(SUM(CASE WHEN type IN ('room_buyin','room_cashout') THEN 1 ELSE 0 END),0) AS room_fund_count
+       FROM ledger WHERE user_id = ? AND created_at >= ? AND created_at < ?`,
+    ).bind(user.id, bounds.start, bounds.end),
+    env.DB.prepare(
+      `SELECT request_id, game, bet_cents, win_cents, delta_cents,
+              balance_after_cents, result_json, created_at
+       FROM game_rounds
+       WHERE applied = 1 AND user_id = ? AND created_at >= ? AND created_at < ?
+       ORDER BY created_at DESC, request_id DESC LIMIT ? OFFSET ?`,
+    ).bind(user.id, bounds.start, bounds.end, roundsPage.limit, roundsPage.offset),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM game_rounds
+       WHERE applied = 1 AND user_id = ? AND created_at >= ? AND created_at < ?`,
+    ).bind(user.id, bounds.start, bounds.end),
+    env.DB.prepare(
+      `SELECT l.id, l.type, l.amount_cents, l.balance_after_cents, l.metadata_json, l.created_at,
+              u.username, u.cg_address
+       FROM ledger l JOIN users u ON u.id = l.user_id
+       WHERE l.user_id = ? AND l.created_at >= ? AND l.created_at < ?
+       ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
+    ).bind(user.id, bounds.start, bounds.end, ledgerPage.limit, ledgerPage.offset),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM ledger
+       WHERE user_id = ? AND created_at >= ? AND created_at < ?`,
+    ).bind(user.id, bounds.start, bounds.end),
+    env.DB.prepare(
+      `SELECT * FROM exchange_requests
+       WHERE user_id = ? AND created_at >= ? AND created_at < ?
+       ORDER BY created_at DESC LIMIT 50`,
+    ).bind(user.id, bounds.start, bounds.end),
+  ]);
+  const userStats = publicUserStats(stats?.results?.[0] || user);
+  const grouped = new Map(CANONICAL_GAMES.map((game) => [game, {
+    game, gameName: GAME_NAMES[game], turnoverCents: 0, payoutCents: 0, playerNetCents: 0, rounds: 0,
+  }]));
+  for (const row of byGameRows?.results || []) {
+    const game = row.game === "nr-buy" ? "nr" : row.game;
+    if (!grouped.has(game)) {
+      grouped.set(game, { game, gameName: GAME_NAMES[game] || game, turnoverCents: 0, payoutCents: 0, playerNetCents: 0, rounds: 0 });
+    }
+    const item = grouped.get(game);
+    item.turnoverCents += Number(row.turnover_cents || 0);
+    item.payoutCents += Number(row.payout_cents || 0);
+    item.playerNetCents += Number(row.player_net_cents || 0);
+    item.rounds += Number(row.rounds || 0);
+  }
+  const roomFunds = summaryRows?.results?.[0] || {};
+  const byGame = [...grouped.values()].sort((a, b) => b.turnoverCents - a.turnoverCents || b.rounds - a.rounds);
+  byGame.push({
+    game: "roomFunds",
+    gameName: GAME_NAMES.roomFunds,
+    turnoverCents: 0,
+    payoutCents: Number(roomFunds.room_cashout_cents || 0),
+    playerNetCents: Number(roomFunds.room_cashout_cents || 0) - Number(roomFunds.room_buyin_cents || 0),
+    rounds: Number(roomFunds.room_fund_count || 0),
+    roomBuyinCents: Number(roomFunds.room_buyin_cents || 0),
+    roomCashoutCents: Number(roomFunds.room_cashout_cents || 0),
+  });
+  const roundsTotal = Number(roundsCount?.results?.[0]?.n || 0);
+  const ledgerTotal = Number(ledgerCount?.results?.[0]?.n || 0);
+  return json({
+    ok: true,
+    range,
+    definition: TURNOVER_DEFINITION,
+    user: userStats,
+    summary: {
+      turnoverCents: userStats.turnoverCents,
+      payoutCents: userStats.payoutCents,
+      playerNetCents: userStats.playerNetCents,
+      platformGrossCents: userStats.platformGrossCents,
+      rounds: userStats.rounds,
+      rechargeCents: userStats.rechargeCents,
+      exchangePointsCents: userStats.exchangePointsCents,
+      exchangeCgAmount: userStats.exchangeCgAmount,
+      roomBuyinCents: userStats.roomBuyinCents,
+      roomCashoutCents: userStats.roomCashoutCents,
+    },
+    byGame,
+    rounds: {
+      items: (rounds?.results || []).map(publicRoundRow),
+      total: roundsTotal,
+      hasMore: roundsPage.offset + (rounds?.results || []).length < roundsTotal,
+      nextOffset: roundsPage.offset + (rounds?.results || []).length,
+    },
+    ledger: {
+      items: (ledger?.results || []).map(publicLedgerRow),
+      total: ledgerTotal,
+      hasMore: ledgerPage.offset + (ledger?.results || []).length < ledgerTotal,
+      nextOffset: ledgerPage.offset + (ledger?.results || []).length,
+    },
+    exchanges: (exchanges?.results || []).map((row) => ({
+      ...publicExchangeRequest(row),
+      dateKey: dateKeyShanghai(row.created_at),
+    })),
+  });
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+function csvResponse(filename, headers, rows) {
+  const body = "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+function shanghaiDateTime(value) {
+  const n = typeof value === "number" ? value : Date.parse(value || "");
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return new Date(n + SHANGHAI_OFFSET_MS).toISOString().replace("T", " ").slice(0, 19);
+}
+async function exportCsv(request, env, payload) {
+  if (!(await checkRateLimit(env.DB, request, "admin-export", 30, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "导出过于频繁，请稍后再试", 429);
+  }
+  const range = parseRange(payload?.range);
+  if (payload?.kind === "rounds") {
+    const user = await findAdminUser(env.DB, payload?.username);
+    if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名", 404);
+    const bounds = rangeBounds(range);
+    const rows = await env.DB.prepare(
+      `SELECT request_id, game, bet_cents, win_cents, delta_cents,
+              balance_after_cents, result_json, created_at
+       FROM game_rounds
+       WHERE applied = 1 AND user_id = ? AND created_at >= ? AND created_at < ?
+       ORDER BY created_at DESC, request_id DESC LIMIT 5000`,
+    ).bind(user.id, bounds.start, bounds.end).all();
+    return csvResponse(
+      `sss-user-rounds-${range}.csv`,
+      ["用户名", "CG地址", "时间(Asia/Shanghai)", "游戏", "投注(元)", "派彩(元)", "净额(元)", "结算后余额(元)", "细节摘要"],
+      (rows?.results || []).map((row) => {
+        const item = publicRoundRow(row);
+        return [
+          user.username, user.cg_address || "", shanghaiDateTime(row.created_at), item.gameName,
+          yuanText(item.betCents), yuanText(item.winCents), yuanText(item.deltaCents),
+          item.balanceAfterCents === null ? "" : yuanText(item.balanceAfterCents), item.detailSummary,
+        ];
+      }),
+    );
+  }
+  const result = await queryUsers(env.DB, {
+    query: payload?.query,
+    sort: String(payload?.sort || "turnover"),
+    range,
+    limit: 5000,
+    offset: 0,
+  });
+  return csvResponse(
+    `sss-users-turnover-${range}.csv`,
+    ["用户名", "CG地址", "余额(元)", "注册时间(Asia/Shanghai)", "总流水(元)", "总派彩(元)", "玩家净输赢(元)", "局数", "卡密充值(元)", "兑换扣除(元)", "兑换CG币", "最后游戏时间(Asia/Shanghai)"],
+    result.users.map((user) => [
+      user.username, user.cgAddress || "", yuanText(user.balanceCents), shanghaiDateTime(user.createdAt),
+      yuanText(user.turnoverCents), yuanText(user.payoutCents), yuanText(user.playerNetCents), user.rounds,
+      yuanText(user.rechargeCents), yuanText(user.exchangePointsCents), user.exchangeCgAmount,
+      shanghaiDateTime(user.lastGameAt),
+    ]),
+  );
+}
+
 
 async function processExchange(request, env, payload) {
   const id = String(payload?.id || "").trim();
@@ -334,34 +1077,14 @@ async function logout(request, env) {
 }
 
 async function searchUsers(env, payload) {
-  const query = String(payload?.query || "").trim().slice(0, 128);
-  let rows;
-  if (!query) {
-    rows = await env.DB
-      .prepare(
-        `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
-         FROM users ORDER BY created_at DESC LIMIT 30`,
-      )
-      .all();
-  } else {
-    const key = query.toLocaleLowerCase("en-US");
-    const like = `%${key.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    rows = await env.DB
-      .prepare(
-        `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
-         FROM users
-         WHERE username_key = ? OR cg_address_key = ?
-            OR username_key LIKE ? ESCAPE '\\'
-            OR cg_address_key LIKE ? ESCAPE '\\'
-         ORDER BY
-           CASE WHEN username_key = ? OR cg_address_key = ? THEN 0 ELSE 1 END,
-           created_at DESC
-         LIMIT 30`,
-      )
-      .bind(key, key, like, like, key, key)
-      .all();
-  }
-  return json({ ok: true, users: (rows?.results || []).map(publicAdminUser) });
+  const result = await queryUsers(env.DB, {
+    query: payload?.query,
+    sort: String(payload?.sort || "turnover"),
+    range: parseRange(payload?.range),
+    limit: 30,
+    offset: 0,
+  });
+  return json({ ok: true, users: result.users, total: result.total, range: result.range });
 }
 
 function parseAmountCents(value) {
@@ -534,6 +1257,9 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, authenticated: true, ...(await dashboardData(env.DB)) });
     }
     if (payload?.action === "search") return searchUsers(env, payload);
+    if (payload?.action === "users") return listUsers(env, payload);
+    if (payload?.action === "userDetail") return userDetail(env, payload);
+    if (payload?.action === "exportCsv") return exportCsv(request, env, payload);
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
     if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
     if (payload?.action === "houseSettle") return settleHouseBanker(request, env, payload);
