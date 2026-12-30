@@ -251,6 +251,9 @@ export async function ensureSchema(db) {
           amount_cents INTEGER NOT NULL DEFAULT 0,
           status TEXT NOT NULL,
           balance_after_cents INTEGER,
+          challenge_params TEXT,
+          challenge_timestamp INTEGER,
+          challenge_expires_at INTEGER,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`),
@@ -404,6 +407,9 @@ export async function ensureSchema(db) {
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
       await addColumnIfMissing(db, "redeemed_cards", "user_id", "TEXT");
       await addColumnIfMissing(db, "redeemed_cards", "balance_after_cents", "INTEGER");
+      await addColumnIfMissing(db, "redeem_count_requests", "challenge_params", "TEXT");
+      await addColumnIfMissing(db, "redeem_count_requests", "challenge_timestamp", "INTEGER");
+      await addColumnIfMissing(db, "redeem_count_requests", "challenge_expires_at", "INTEGER");
       // CG 地址迁移：老账号先为空，登录后必须补绑；唯一索引允许多个 NULL。
       await addColumnIfMissing(db, "users", "cg_address", "TEXT");
       await addColumnIfMissing(db, "users", "cg_address_key", "TEXT");
