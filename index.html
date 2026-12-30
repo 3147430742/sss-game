@@ -1983,16 +1983,16 @@ async function rechargeCard(){
  });
  var result=prepared;
  if(prepared&&prepared.relay){
- var relayText="",relayAltText="",relayStatuses=[];
- async function relayTry(urls){
+ var relayResponses=[],relayStatuses=[];
+ async function relayTry(urls,params){
  for(var ui=0;ui<(urls||[]).length;ui++){
  try{
  var controller=window.AbortController?new AbortController():null;
- var timer=controller?setTimeout(function(){controller.abort();},7000):null;
- var relayResponse=await fetch(prepared.urls[ui],{
+ var timer=controller?setTimeout(function(){controller.abort();},5000):null;
+ var relayResponse=await fetch(urls[ui],{
  method:"POST",
  headers:{"Content-Type":"application/x-www-form-urlencoded"},
- body:new URLSearchParams(prepared.params||{}),
+ body:new URLSearchParams(params||{}),
  signal:controller?controller.signal:undefined
  });
  if(timer)clearTimeout(timer);
@@ -2003,18 +2003,19 @@ async function rechargeCard(){
  }
  return "";
  }
- relayText=await relayTry(prepared.urls);
- if((!relayText||relayText.trim().length<40)&&(prepared.altUrls||[]).length){
- relayAltText=await relayTry(prepared.altUrls);
+ var relayVariants=(prepared.variants&&prepared.variants.length)?prepared.variants:[{id:"std",urls:prepared.urls,params:prepared.params}];
+ for(var vi=0;vi<relayVariants.length;vi++){
+ var variantText=await relayTry(relayVariants[vi].urls,relayVariants[vi].params);
+ if(variantText){relayResponses.push({variantId:relayVariants[vi].id,text:variantText});}
+ if(variantText&&variantText.trim().length>=40){break;}
  }
  result=await apiRequest("/api/redeem",{
  method:"POST",
  headers:{"Content-Type":"application/json"},
  body:JSON.stringify({
  action:"complete",code:code,deviceId:redeemDeviceId(),requestId:requestId,
- responseText:relayText,
- altResponseText:relayAltText,
- relayError:(relayText||relayAltText)?"":("T3_RELAY_"+relayStatuses.join("-"))
+ responses:relayResponses,
+ relayError:relayResponses.length?"":("T3_RELAY_"+relayStatuses.join("-"))
  })
  });
  }
@@ -3751,6 +3752,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261231-t3-decode-attempts";</script>
+<script>window.SSS_BUILD="20261231-t3-variant-relay";</script>
 </body>
 </html>
