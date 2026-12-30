@@ -100,7 +100,7 @@ export async function hmacHex(keyText, value) {
   return bytesToHex(sig);
 }
 
-function timingSafeEqual(a, b) {
+export function timingSafeEqual(a, b) {
   const left = String(a || "");
   const right = String(b || "");
   let diff = left.length ^ right.length;
@@ -160,6 +160,8 @@ export async function ensureSchema(db) {
           id TEXT PRIMARY KEY,
           username TEXT NOT NULL,
           username_key TEXT NOT NULL UNIQUE,
+          cg_address TEXT,
+          cg_address_key TEXT UNIQUE,
           password_hash TEXT NOT NULL,
           balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
           free_left INTEGER NOT NULL DEFAULT 0 CHECK (free_left >= 0),
@@ -229,11 +231,24 @@ export async function ensureSchema(db) {
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
         )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
+          token_hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_seen_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at)"),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
       await addColumnIfMissing(db, "redeemed_cards", "user_id", "TEXT");
       await addColumnIfMissing(db, "redeemed_cards", "balance_after_cents", "INTEGER");
+      // CG 地址迁移：老账号先为空，登录后必须补绑；唯一索引允许多个 NULL。
+      await addColumnIfMissing(db, "users", "cg_address", "TEXT");
+      await addColumnIfMissing(db, "users", "cg_address_key", "TEXT");
+      await db
+        .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cg_address_key ON users(cg_address_key)")
+        .run();
 
       await db
         .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
@@ -280,7 +295,7 @@ export async function checkRateLimit(db, request, scope, limit, windowMs, extra 
   return Number(row?.count || 0) <= limit;
 }
 
-function parseCookies(request) {
+export function parseCookies(request) {
   const header = request.headers.get("Cookie") || "";
   const cookies = {};
   for (const part of header.split(";")) {
@@ -355,13 +370,21 @@ export async function requireUser(env, request) {
 
 export function publicUser(user) {
   if (!user) return null;
+  const cgAddress = String(user.cg_address || "").trim();
   return {
     username: user.username,
+    cgAddress: cgAddress || null,
+    needsCg: !cgAddress,
     balanceCents: Number(user.balance_cents || 0),
     freeLeft: Number(user.free_left || 0),
     freeBetCents: Number(user.free_bet_cents || 0),
     freeWinCents: Number(user.free_win_cents || 0),
   };
+}
+
+export function requireCgBound(user) {
+  if (user && String(user.cg_address || "").trim()) return null;
+  return apiError("NEEDS_CG", "请先绑定 CG 钱包地址后再游戏或充值", 403);
 }
 
 export async function getUserById(db, userId) {
@@ -589,6 +612,22 @@ export function validateUsername(value) {
     return { ok: false, message: "账号只能使用文字、字母、数字、下划线和连字符" };
   }
   return { ok: true, username, usernameKey: username.toLocaleLowerCase("en-US") };
+}
+
+export function validateCgAddress(value) {
+  const cgAddress = String(value || "").trim();
+  if (!cgAddress) return { ok: false, message: "请填写 CG 地址" };
+  if (cgAddress.length < 20 || cgAddress.length > 128) {
+    return { ok: false, message: "CG 钱包地址需为 20~128 个字符" };
+  }
+  if (!/^[A-Za-z0-9._:-]+$/.test(cgAddress)) {
+    return { ok: false, message: "CG 钱包地址只能包含字母、数字及 - _ . :，不能有空白" };
+  }
+  return {
+    ok: true,
+    cgAddress,
+    cgAddressKey: cgAddress.toLocaleLowerCase("en-US"),
+  };
 }
 
 export function validatePassword(value) {
