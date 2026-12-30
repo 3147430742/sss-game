@@ -15,6 +15,11 @@ const GAME_NAMES = {
   baccarat: "百家乐",
   niuniu: "牛牛",
   sicbo: "骰宝",
+  zhajinhua: "炸金花（多人房）",
+  holdem: "德州扑克（多人房）",
+  "mahjong-tuidaohu": "麻将 · 推倒胡",
+  "mahjong-hongzhong": "麻将 · 红中麻将",
+  "mahjong-xuezhan": "麻将 · 血战到底",
   "nr-buy": "NEON REELS 购买免费旋转",
 };
 
@@ -33,6 +38,8 @@ const LEDGER_NAMES = {
   niuniu: "牛牛结算",
   sicbo: "骰宝结算",
   buy_free: "购买免费旋转",
+  room_buyin: "房间带入",
+  room_cashout: "房间带出",
 };
 
 function parseJson(value) {
@@ -62,7 +69,14 @@ function gameDetail(row) {
     capped: Boolean(result.capped),
     priceCents: Number(result.priceCents || 0),
   };
-  if (["dragonTiger", "baccarat", "niuniu", "sicbo"].includes(row.game)) {
+  detail.room = Boolean(result.room);
+  detail.role = result.role || null;
+  detail.tier = result.tier || null;
+  detail.handName = result.handName || "";
+  detail.patterns = Array.isArray(result.patterns) ? result.patterns : [];
+  detail.fan = Number(result.fan || 0);
+  detail.potCents = Number(result.potCents || 0);
+  if (["dragonTiger", "baccarat", "niuniu", "sicbo", "zhajinhua", "holdem"].includes(row.game) || row.game.startsWith("mahjong-")) {
     detail.outcome = result.outcome || "";
     detail.outcomeName = result.outcomeName || "";
     detail.winKeys = Array.isArray(result.winKeys) ? result.winKeys : [];

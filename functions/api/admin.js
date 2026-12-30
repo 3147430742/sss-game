@@ -79,7 +79,7 @@ function publicAdminUser(row) {
 }
 
 async function dashboardData(db) {
-  const [usersResult, recordsResult, exchangeResult, pendingResult] = await db.batch([
+  const [usersResult, recordsResult, exchangeResult, pendingResult, houseResult, houseLedgerResult] = await db.batch([
     db.prepare(
       `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
        FROM users ORDER BY created_at DESC LIMIT 30`,
@@ -98,6 +98,10 @@ async function dashboardData(db) {
     ),
     db.prepare(
       "SELECT COUNT(*) AS n FROM exchange_requests WHERE status = 'pending'",
+    ),
+    db.prepare("SELECT balance_cents, total_income_cents, total_payout_cents, updated_at FROM house_banker WHERE id = 1"),
+    db.prepare(
+      "SELECT room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at FROM house_banker_ledger ORDER BY created_at DESC LIMIT 30",
     ),
   ]);
   return {
@@ -120,6 +124,27 @@ async function dashboardData(db) {
     }),
     exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
     pendingExchangeCount: Number(pendingResult?.results?.[0]?.n || 0),
+    houseBanker: {
+      balanceCents: Number(houseResult?.results?.[0]?.balance_cents || 0),
+      totalIncomeCents: Number(houseResult?.results?.[0]?.total_income_cents || 0),
+      totalPayoutCents: Number(houseResult?.results?.[0]?.total_payout_cents || 0),
+      todayNetCents: (houseLedgerResult?.results || [])
+        .filter((row) => new Date(Number(row.created_at)).toDateString() === new Date().toDateString())
+        .reduce((sum, row) => sum + Number(row.delta_cents || 0), 0),
+      recent: (houseLedgerResult?.results || []).map((row) => {
+        let detail = {};
+        try { detail = JSON.parse(row.detail_json || "{}"); } catch {}
+        return {
+          roomId: row.room_id, handNo: row.hand_no, deltaCents: Number(row.delta_cents || 0),
+          humanDeltaCents: Number(detail.humanDeltaCents ?? row.delta_cents ?? 0),
+          botDeltaCents: Number(detail.botDeltaCents || 0),
+          settlement: Boolean(detail.settlement),
+          clearedCents: Number(detail.clearedCents || 0),
+          balanceAfterCents: Number(row.balance_after_cents || 0),
+          createdAt: new Date(Number(row.created_at)).toISOString(),
+        };
+      }),
+    },
   };
 }
 
@@ -440,6 +465,39 @@ async function adjustBalance(request, env, payload) {
   });
 }
 
+async function settleHouseBanker(request, env, payload) {
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  const note = String(payload?.note || "").trim().slice(0, 120);
+  if (!(await checkRateLimit(env.DB, request, "admin-house-settle", 60, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "结算操作过于频繁，请稍后再试", 429);
+  }
+  const ledgerId = `house-settle:${requestId}`;
+  const existing = await env.DB.prepare("SELECT id FROM house_banker_ledger WHERE id = ?").bind(ledgerId).first();
+  if (existing) {
+    return json({ ok: true, duplicate: true, ...(await dashboardData(env.DB)), message: "该结算已处理，未重复清零" });
+  }
+  const house = await env.DB.prepare("SELECT balance_cents FROM house_banker WHERE id = 1").first();
+  const cleared = Number(house?.balance_cents || 0);
+  const now = Date.now();
+  // 标记已结算：待结算净额清零并写审计，不改玩家余额。
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO house_banker_ledger (id, room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at)
+       VALUES (?, NULL, NULL, ?, 0, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    ).bind(ledgerId, -cleared, JSON.stringify({ settlement: true, clearedCents: cleared, note }), now),
+    env.DB.prepare(
+      `UPDATE house_banker SET balance_cents = 0, updated_at = ?
+       WHERE id = 1 AND EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?)`,
+    ).bind(now, ledgerId),
+  ]);
+  return json({
+    ok: true, duplicate: false, clearedCents: cleared,
+    ...(await dashboardData(env.DB)),
+    message: cleared === 0 ? "待结算净额已为 0" : `已标记结算，清零待结算净额 ¥${(cleared / 100).toFixed(2)}（正数庄家应收、负数需补）`,
+  });
+}
+
 export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
@@ -478,6 +536,7 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "search") return searchUsers(env, payload);
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
     if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
+    if (payload?.action === "houseSettle") return settleHouseBanker(request, env, payload);
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);
