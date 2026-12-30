@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SSS娱乐 · 云更新</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#131c3f,#0b1026);color:#eef2ff;min-height:100vh;padding:20px 16px 40px}
+.wrap{max-width:560px;margin:0 auto}
+h1{font-size:24px;margin:6px 0 4px}
+.sub{color:#9fb4e8;font-size:13px;line-height:1.7;margin-bottom:18px}
+.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,209,92,.3);border-radius:16px;padding:18px;margin-bottom:14px}
+label{display:block;font-size:13px;font-weight:700;color:#cfe0ff;margin:14px 0 6px}
+label:first-child{margin-top:0}
+input[type=text],input[type=password]{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.3);color:#fff;font-size:16px}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:#cfe0ff;margin-top:12px}
+.drop{border:2px dashed rgba(255,209,92,.55);border-radius:16px;padding:30px 16px;text-align:center;cursor:pointer;transition:background .2s}
+.drop.over{background:rgba(255,209,92,.14)}
+.drop .big{font-size:34px}
+.drop .name{font-weight:900;color:#ffd873;margin-top:8px;word-break:break-all}
+.drop .hint{font-size:12px;color:#9fb4e8;margin-top:6px}
+button{width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:900;cursor:pointer;font-family:inherit}
+.btn-main{background:linear-gradient(180deg,#ffd873,#e0a83a);color:#3a2404;box-shadow:0 6px 18px rgba(224,168,58,.4)}
+.btn-sub{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.3);margin-top:10px;padding:13px;font-size:15px}
+button:disabled{opacity:.5;cursor:default}
+#log{background:rgba(0,0,0,.4);border-radius:12px;padding:14px;font-size:13px;line-height:1.8;white-space:pre-wrap;word-break:break-all;min-height:52px;color:#cfe8d8}
+a{color:#ffd873}
+.steps{font-size:13px;line-height:1.9;color:#cfe0ff}
+.steps b{color:#ffd873}
+.warn{font-size:12px;color:#ffb0a0;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>☁️ SSS娱乐 · 云更新</h1>
+<div class="sub">在这里上传新的游戏 HTML 文件，固定游戏链接会自动更新为新版本，玩家打开游戏时也会自动检查并刷新到最新版。</div>
+
+<div class="card">
+<label>GitHub 用户名</label>
+<input type="text" id="owner" placeholder="例如 xin123" autocomplete="off">
+<div class="row">
+<div><label>仓库名</label><input type="text" id="repo" placeholder="例如 sss-game" autocomplete="off"></div>
+<div><label>分支</label><input type="text" id="branch" value="main" autocomplete="off"></div>
+</div>
+<label>固定游戏链接（Cloudflare 部署后填，例如 https://sss-game.pages.dev/）</label>
+<input type="text" id="gameUrl" placeholder="留空则自动使用本页面所在域名" autocomplete="off">
+<label>GitHub Token（仅用于上传，不会发送到除 GitHub 外的任何地方）</label>
+<input type="password" id="token" placeholder="github_pat_..." autocomplete="off">
+<label class="check"><input type="checkbox" id="remember"> 在本机浏览器记住 Token（仅自己手机勾选）</label>
+<button class="btn-sub" id="testBtn">测试连接</button>
+</div>
+
+<div class="card">
+<div class="drop" id="drop">
+<div class="big">📄</div>
+<div class="name" id="fileName">点击选择，或把新的 HTML 文件拖到这里</div>
+<div class="hint">上传后将替换游戏主页 index.html，并自动更新版本号</div>
+</div>
+<input type="file" id="file" accept=".html,text/html" hidden>
+<button class="btn-main" id="uploadBtn" style="margin-top:16px" disabled>🚀 上传并发布更新</button>
+</div>
+
+<div class="card">
+<label>操作日志</label>
+<div id="log">等待操作…</div>
+<button class="btn-sub" id="openGameBtn">🎮 打开固定游戏链接</button>
+</div>
+
+<div class="card">
+<label>Token 怎么获取（只需设置一次）</label>
+<div class="steps">
+1. 打开 <a href="https://github.com/settings/tokens?type=beta" target="_blank">GitHub Token 设置页</a>，点 Generate new token<br>
+2. Repository access 选 <b>Only select repositories</b>，只勾选游戏仓库<br>
+3. Permissions 里把 <b>Contents</b> 设为 <b>Read and write</b><br>
+4. 生成后把 Token 粘贴到上方输入框<br>
+<span class="warn">⚠️ Token 相当于仓库钥匙，不要发给任何人；本页面公开可访问，但没有 Token 谁也上传不了。</span>
+</div>
+</div>
+</div>
+
+<script>
+var $=function(id){return document.getElementById(id);};
+var selectedFile=null;
+function log(msg){
+ var el=$("log");
+ el.textContent=(el.textContent==="等待操作…"?"":el.textContent+"\n")+msg;
+}
+function saveCfg(){
+ try{
+  localStorage.setItem("SSS_ADMIN_CFG",JSON.stringify({
+   owner:$("owner").value.trim(),repo:$("repo").value.trim(),branch:$("branch").value.trim()||"main",
+   gameUrl:$("gameUrl").value.trim(),
+   token:$("remember").checked?$("token").value.trim():"",remember:$("remember").checked
+  }));
+ }catch(e){}
+}
+function loadCfg(){
+ try{
+  var c=JSON.parse(localStorage.getItem("SSS_ADMIN_CFG")||"null");
+  if(!c)return;
+  $("owner").value=c.owner||"";$("repo").value=c.repo||"";
+  $("branch").value=c.branch||"main";
+  $("gameUrl").value=c.gameUrl||"";
+  if(c.remember){$("remember").checked=true;$("token").value=c.token||"";}
+ }catch(e){}
+}
+function cfg(){
+ return {owner:$("owner").value.trim(),repo:$("repo").value.trim(),
+  branch:$("branch").value.trim()||"main",token:$("token").value.trim()};
+}
+function gameUrl(){
+ var custom=$("gameUrl").value.trim();
+ if(custom)return custom.replace(/\/?$/,"/");
+ // 云更新页和游戏在同一站点时，直接用当前域名（Cloudflare pages.dev / GitHub Pages 都适用）
+ if(/^https?:$/.test(location.protocol)){
+  return new URL(".",location.href).href;
+ }
+ var c=cfg();
+ return "https://"+c.owner+".github.io/"+c.repo+"/";
+}
+function api(path,opts){
+ var c=cfg();
+ opts=opts||{};
+ opts.headers=Object.assign({
+  "Authorization":"Bearer "+c.token,
+  "Accept":"application/vnd.github+json",
+  "X-GitHub-Api-Version":"2022-11-28"
+ },opts.headers||{});
+ return fetch("https://api.github.com"+path,opts);
+}
+async function getSha(path){
+ var c=cfg();
+ var res=await api("/repos/"+c.owner+"/"+c.repo+"/contents/"+path+"?ref="+encodeURIComponent(c.branch));
+ if(res.status===404)return null;
+ if(!res.ok)throw new Error("读取 "+path+" 失败（HTTP "+res.status+"），请检查用户名/仓库/Token 权限");
+ var j=await res.json();
+ return j.sha;
+}
+function toBase64(str){
+ var bytes=new TextEncoder().encode(str);
+ var bin="";
+ for(var i=0;i<bytes.length;i+=8192){
+  bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+ }
+ return btoa(bin);
+}
+async function putFile(path,content,message){
+ var c=cfg();
+ var sha=await getSha(path);
+ var body={message:message,content:toBase64(content),branch:c.branch};
+ if(sha)body.sha=sha;
+ var res=await api("/repos/"+c.owner+"/"+c.repo+"/contents/"+path,{
+  method:"PUT",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify(body)
+ });
+ if(!res.ok){
+  var txt=await res.text();
+  throw new Error("上传 "+path+" 失败（HTTP "+res.status+"）"+txt.slice(0,200));
+ }
+}
+function validateCfg(){
+ var c=cfg();
+ if(!c.owner||!c.repo)throw new Error("请先填写 GitHub 用户名和仓库名");
+ if(!c.token)throw new Error("请先填写 GitHub Token");
+ return c;
+}
+$("testBtn").onclick=async function(){
+ try{
+  var c=validateCfg();saveCfg();
+  log("正在测试连接 "+c.owner+"/"+c.repo+" …");
+  var res=await api("/repos/"+c.owner+"/"+c.repo);
+  if(!res.ok)throw new Error("连接失败（HTTP "+res.status+"），请检查用户名/仓库名/Token");
+  var j=await res.json();
+  log("✅ 连接成功："+j.full_name+"（"+(j.private?"私有":"公开")+"仓库）");
+  log("🎮 固定游戏链接："+gameUrl());
+ }catch(e){log("❌ "+e.message);}
+};
+var drop=$("drop"),fileInput=$("file");
+drop.onclick=function(){fileInput.click();};
+drop.ondragover=function(e){e.preventDefault();drop.classList.add("over");};
+drop.ondragleave=function(){drop.classList.remove("over");};
+drop.ondrop=function(e){
+ e.preventDefault();drop.classList.remove("over");
+ if(e.dataTransfer.files.length)pickFile(e.dataTransfer.files[0]);
+};
+fileInput.onchange=function(){if(fileInput.files.length)pickFile(fileInput.files[0]);};
+function pickFile(f){
+ if(!/\.html?$/i.test(f.name)){log("❌ 请选择 .html 文件");return;}
+ if(f.size>20*1024*1024){log("❌ 文件过大（超过 20MB）");return;}
+ selectedFile=f;
+ $("fileName").textContent=f.name+"（"+Math.round(f.size/1024)+" KB）";
+ $("uploadBtn").disabled=false;
+ log("已选择文件："+f.name);
+}
+
+ function validateServerRedeemHtml(html){
+  var forbidden=["T3_SECRET","T3_APPKEY","T3_ALPHABET","w.t3yanzheng.com"];
+  for(var i=0;i<forbidden.length;i++){
+   if(html.indexOf(forbidden[i])>=0){
+    throw new Error("这个 HTML 含有旧版浏览器端卡密密钥，已阻止上传。请改用云端发牌版作为更新基础。");
+   }
+  }
+  var required=["/api/state","/api/auth","/api/spin","/api/g28","/api/redeem"];
+  for(var j=0;j<required.length;j++){
+   if(html.indexOf(required[j])<0){
+    throw new Error("这个 HTML 缺少服务器接口 "+required[j]+"，已阻止上传，避免覆盖后账号、余额或云端发牌失效。请改用云端发牌版作为更新基础。");
+   }
+  }
+ }
+$("uploadBtn").onclick=async function(){
+ var btn=$("uploadBtn");
+ try{
+  validateCfg();saveCfg();
+  if(!selectedFile)throw new Error("请先选择新的 HTML 文件");
+  btn.disabled=true;btn.textContent="上传中…";
+  var html=await selectedFile.text();
+  validateServerRedeemHtml(html);
+  if(!/<html|<!doctype/i.test(html))throw new Error("这个文件看起来不是完整的 HTML 页面");
+  var build=new Date().toISOString().replace(/[-:T]/g,"").slice(0,14);
+  var marker='<script>window.SSS_BUILD="'+build+'";<\/script>';
+  if(/window\.SSS_BUILD="[^"]*"/.test(html)){
+   html=html.replace(/window\.SSS_BUILD="[^"]*"/,'window.SSS_BUILD="'+build+'"');
+  }else if(/<\/body>/i.test(html)){
+   html=html.replace(/<\/body>/i,marker+"\n</body>");
+  }else{
+   html+=marker;
+  }
+  log("① 正在上传游戏文件 index.html …");
+  await putFile("index.html",html,"云更新游戏 "+build);
+  log("② 正在更新版本号 version.json …");
+  await putFile("version.json",
+   JSON.stringify({version:build,build:build,updatedAt:new Date().toISOString()},null,2),
+   "更新版本号 "+build);
+  log("✅ 发布成功！新版本号 "+build);
+  log("⏳ Cloudflare 自动部署约需 30 秒~2 分钟，之后打开固定链接即为新版：");
+  log("🎮 "+gameUrl()+"?v="+build);
+ }catch(e){
+  log("❌ "+e.message);
+ }finally{
+  btn.disabled=false;btn.textContent="🚀 上传并发布更新";
+ }
+};
+$("openGameBtn").onclick=function(){
+ window.open(gameUrl(),"_blank");
+};
+["owner","repo","branch","gameUrl","token","remember"].forEach(function(id){
+ $(id).addEventListener("change",saveCfg);
+});
+loadCfg();
+</script>
+</body>
+</html>

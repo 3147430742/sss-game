@@ -1,0 +1,2180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1c1c2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SSS娱乐">
+<title>SSS娱乐</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<script>
+window.APP_ICON="data:image/svg+xml;utf8,"+encodeURIComponent(
+'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'+
+'<defs><radialGradient id="g" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="#ffe9a0"/><stop offset=".55" stop-color="#e0a23a"/><stop offset="1" stop-color="#6b3b10"/></radialGradient></defs>'+
+'<rect width="512" height="512" rx="108" fill="#1c1c2e"/>'+
+'<rect x="96" y="96" width="320" height="320" rx="56" fill="#fff7e2" stroke="url(#g)" stroke-width="16"/>'+
+'<text x="256" y="340" font-size="220" font-family="serif" font-weight="900" text-anchor="middle" fill="#d8342b">胡</text></svg>');
+document.write('<link rel="icon" href="'+window.APP_ICON+'">');
+document.write('<link rel="apple-touch-icon" href="'+window.APP_ICON+'">');
+</script>
+<style>
+:root{--purple:#6a2be2;--text:#1d1630;--muted:#8a839e;--line:#e8e2f6;--ok:#22b573;--font:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:var(--font);background:linear-gradient(180deg,#f7f4ff,#eee9fb);color:var(--text);max-width:520px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden}
+[hidden]{display:none!important}
+button,input{font-family:inherit}
+.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:linear-gradient(90deg,#fff,#f3edff);border-bottom:1px solid var(--line);flex:none}
+.logo{font-weight:900;font-size:16px;color:#fff;background:linear-gradient(135deg,#6a2be2,#b06bff);padding:5px 10px;border-radius:10px;white-space:nowrap}
+.top-title{flex:1;text-align:center;font-weight:900;font-size:18px}
+.mini-btn{border:0;background:linear-gradient(135deg,#8b4dff,#6a2be2);color:#fff;font-weight:700;font-size:11px;padding:7px 10px;border-radius:10px;cursor:pointer}
+.mini-btn.ghost{background:#fff;color:var(--purple);border:1px solid var(--line)}
+main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:touch}
+.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:6px 0 8px;z-index:50;backdrop-filter:blur(8px)}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);border:0;background:none;font-weight:700;cursor:pointer}
+.tab i{font-style:normal;font-size:19px}
+.tab.on{color:var(--purple)}
+.panel{background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(80,40,160,.08);padding:14px;margin-bottom:12px}
+.panel h3{margin:0 0 10px;font-size:15px;font-weight:900;display:flex;align-items:center;gap:8px}
+.row{display:flex;align-items:center;gap:10px}
+.input{width:100%;border:1px solid var(--line);background:#faf8ff;border-radius:12px;padding:11px 12px;font-size:13px}
+.btn{border:0;border-radius:12px;padding:11px 16px;font-weight:800;font-size:13.5px;cursor:pointer;background:linear-gradient(135deg,#8b4dff,#6a2be2);color:#fff}
+.btn.sec{background:#fff;color:var(--purple);border:1px solid var(--line)}
+.btn.ok{background:linear-gradient(135deg,#38d39f,#22b573)}
+.btn:disabled{filter:grayscale(.45) brightness(.85)}
+.grid-menu{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
+.gm{border:0;background:#fff;border-radius:14px;padding:12px 6px;box-shadow:0 4px 14px rgba(80,40,160,.08);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#3b3355;cursor:pointer}
+.gm i{font-style:normal;font-size:20px}
+.article{border-radius:16px;padding:14px;color:#fff;background:linear-gradient(120deg,#6a2be2,#a24bff 55%,#ff8ad4)}
+.article h2{margin:0;font-size:19px}
+.article p{margin:6px 0 0;font-size:12px;opacity:.9}
+.balance-card{margin:10px 0;border-radius:16px;background:linear-gradient(135deg,#7b37ea,#b06bff);color:#fff;padding:14px}
+.bc-row{display:flex;align-items:center;justify-content:space-between}
+.bc-row strong{font-size:26px}
+.toast{position:fixed;left:50%;top:16%;transform:translate(-50%,-50%);z-index:2000;padding:11px 20px;border-radius:14px;background:rgba(25,12,45,.94);color:#fff;font-weight:800;font-size:13.5px;max-width:88%;text-align:center}
+.toast .sub{display:block;font-size:11px;opacity:.85;margin-top:3px}
+.mask{position:fixed;inset:0;z-index:1900;background:rgba(20,10,40,.55);display:grid;place-items:center;padding:16px}
+.sheet{width:100%;max-width:460px;max-height:88vh;overflow:auto;background:#fff;border-radius:20px;padding:16px}
+.sheet h4{margin:0 0 12px;font-size:16px;font-weight:900;display:flex;justify-content:space-between}
+.x{border:0;background:#f2eefc;color:#6b5d87;width:30px;height:30px;border-radius:50%;cursor:pointer}
+.game-launch{display:grid;gap:12px}
+.launch-card{border-radius:18px;overflow:hidden;box-shadow:0 12px 30px rgba(30,10,60,.18);cursor:pointer;padding:18px;color:#fff;position:relative}
+.launch-card.mj{background:linear-gradient(135deg,#7a1414,#d8342b 55%,#ffb04a)}
+.launch-card.nr{background:linear-gradient(135deg,#2a1808,#5a3a20 55%,#96681a)}
+.launch-card h3{margin:0 0 6px;font-size:18px}
+.launch-card p{margin:0;font-size:12px;opacity:.85}
+.launch-card .play{display:inline-block;margin-top:12px;background:rgba(255,255,255,.95);color:#2a1a08;font-weight:900;padding:8px 18px;border-radius:999px;font-size:12px}
+.fullscreen-game{position:fixed;inset:0;z-index:600;background:#120d20;display:flex;flex-direction:column}
+.fs-top{display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(20,12,36,.96);border-bottom:1px solid rgba(255,209,92,.25);flex:none}
+.fs-exit{border:1px solid rgba(255,209,92,.4);background:rgba(255,255,255,.08);color:#ffd15c;font-weight:900;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:12.5px}
+.fs-title{flex:1;font-weight:900;color:#fff;font-size:15px}
+.fs-body{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+.game-root{--gl:#ffd15c;--ln:rgba(255,209,92,.28);--crumb:#fff3d6;--pop-dur:1.15s;--clear-dur:.78s;color:var(--crumb);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:9px;position:relative;background:linear-gradient(180deg,#2a1a0e,#1a110a 55%,#120a06)}
+.game-root.theme-mj{background:linear-gradient(180deg,#14352a,#0e2a20 60%,#081c14)}
+.g-topbar{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px}
+.g-barrels{display:flex;gap:8px;width:100%}
+.g-barrel{flex:1;max-width:96px;aspect-ratio:1/.8;border-radius:10px;display:grid;place-items:center;font-weight:900;color:#2b1a06;background:linear-gradient(160deg,#ffb066,#d8542a 55%,#8e2f18);box-shadow:inset 0 0 0 2px rgba(255,235,205,.5);font-size:14px;filter:saturate(.55) brightness(.8);transition:transform .2s,box-shadow .2s}
+.g-barrel.hit{filter:none;transform:translateY(-4px);box-shadow:inset 0 0 0 2px #fff,0 0 18px #ffd15c}
+.g-multbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;padding:6px 8px;border-radius:12px;background:linear-gradient(180deg,#1f6f63,#0f3b36);border:1px solid rgba(255,209,92,.4)}
+.g-multbar b{font-size:10.5px;opacity:.45;padding:1px 3px;font-weight:800}
+.g-multbar b.on{opacity:1;color:#ffd15c;font-size:15px;text-shadow:0 0 8px #ffd15c}
+.g-banner{min-height:32px;border-radius:10px;display:grid;place-items:center;padding:6px 10px;font-weight:800;font-size:12.5px;background:linear-gradient(180deg,#f0c070,#b8762c);color:#3a1d06;text-align:center}
+.g-frame{position:relative;border-radius:14px;padding:8px;background:#20130a;box-shadow:inset 0 0 0 2px #96681a}
+.game-root.theme-mj .g-frame{background:#0c241c;box-shadow:inset 0 0 0 2px #b07a2a}
+.g-reels{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.g-reel{position:relative;overflow:hidden;border-radius:8px;background:rgba(0,0,0,.28);transform:translateZ(0);contain:layout paint}
+.g-cell{aspect-ratio:1/1;display:grid;place-items:center;position:relative;border-bottom:1px solid rgba(0,0,0,.35);min-width:0;min-height:0}
+.g-cell:last-child{border-bottom:0}
+.g-cell.pop{animation:gPop var(--pop-dur,1.15s) cubic-bezier(.2,.85,.3,1) both;will-change:transform}
+@keyframes gPop{0%{transform:translateY(-150%)}72%{transform:translateY(3%)}100%{transform:translateY(0)}}
+.g-cell.clearing .sym,.g-cell.clearing .mj-tile{animation:gClear var(--clear-dur,.78s) cubic-bezier(.4,0,.2,1) forwards;will-change:transform,opacity}
+@keyframes gClear{0%{transform:scale(1.04);opacity:1}60%{transform:scale(.86) rotate(6deg);opacity:.72}100%{transform:scale(.15) rotate(16deg);opacity:0}}
+.g-cell.gilding .sym,.g-cell.gilding .mj-tile{animation:gGild var(--clear-dur,.78s) ease both}
+@keyframes gGild{0%{transform:scale(1)}45%{transform:scale(1.12)}100%{transform:scale(1.02)}}
+/* NEON 西部海盗手绘风：胡桃木底牌 + 黄铜铆钉 + 绳索描边 */
+.sym{width:94%;height:94%;display:grid;place-items:center;border-radius:12%;position:relative;isolation:isolate;border:2px solid #c9973f;background:radial-gradient(circle at 11% 11%,#ffe9a8 0 2px,#96681a 2.8px,transparent 3.8px),radial-gradient(circle at 89% 11%,#ffe9a8 0 2px,#96681a 2.8px,transparent 3.8px),radial-gradient(circle at 11% 89%,#ffe9a8 0 2px,#96681a 2.8px,transparent 3.8px),radial-gradient(circle at 89% 89%,#ffe9a8 0 2px,#96681a 2.8px,transparent 3.8px),repeating-linear-gradient(90deg,rgba(0,0,0,.30) 0 2px,transparent 2px 25%),radial-gradient(ellipse at 50% 42%,rgba(255,223,158,.20),transparent 62%),linear-gradient(180deg,#5a3a20,#402812 52%,#2a1808);box-shadow:inset 0 0 0 1px #2a1808,inset 0 2px 0 rgba(255,233,168,.35),0 2px 6px rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s}
+.sym::after{content:"";position:absolute;inset:5.5%;border:1.6px dashed rgba(201,164,92,.75);border-radius:9%;pointer-events:none;z-index:2}
+.sym svg{width:100%;height:100%;display:block;overflow:visible;position:relative;z-index:1}
+.sym.tier-wild{box-shadow:inset 0 0 0 1px #2a1808,inset 0 2px 0 rgba(255,233,168,.4),0 0 14px rgba(255,209,92,.55)}
+.sym.tier-scatter{box-shadow:inset 0 0 0 1px #2a1808,inset 0 2px 0 rgba(255,233,168,.35),0 0 12px rgba(62,200,176,.45)}
+.sym.gilded{border-color:#ffd15c;box-shadow:0 0 0 2px rgba(255,209,92,.85),0 0 16px rgba(255,209,92,.9),inset 0 2px 0 rgba(255,233,168,.5)}
+.sym.win{transform:scale(1.07);border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 18px var(--gl)}
+.sym.win-transform{transform:scale(1.09);border-color:#fff;box-shadow:0 0 0 2px #fff,0 0 16px #ffe9a8}
+.sym.spin-blur{filter:blur(1.1px) saturate(1.15);opacity:.94}
+/* 麻将真牌面：象牙牌面 + 绿色竹节侧边 */
+.mj-tile{width:92%;height:92%;display:grid;place-items:center;border-radius:12%;position:relative;border:1.5px solid #b8a888;background:linear-gradient(180deg,#fffdf4,#f4ecd8 68%,#e2d4b4);box-shadow:3px 4px 0 #1e7a44,inset 0 2px 0 #fff,inset 0 -3px 6px rgba(120,90,40,.25),0 3px 7px rgba(0,0,0,.45);transition:transform .2s,box-shadow .2s}
+.mj-tile::after{content:"";position:absolute;inset:6%;border:1.4px solid rgba(216,203,176,.95);border-radius:9%;pointer-events:none;z-index:2}
+.mj-tile svg{width:100%;height:100%;display:block;position:relative;z-index:1}
+.mj-tile.gold{background:linear-gradient(180deg,#fff3c0,#ffd873 58%,#e0a83a);border-color:#fff2c8;box-shadow:3px 4px 0 #1e7a44,0 0 14px rgba(255,209,92,.9),inset 0 2px 0 #fff8dc}
+.mj-tile.wild{background:linear-gradient(180deg,#fff7d6,#ffe9a0);border-color:#e8c87a;box-shadow:3px 4px 0 #1e7a44,0 0 12px rgba(255,209,92,.75),inset 0 2px 0 #fff}
+.mj-tile.scatter{background:linear-gradient(180deg,#fffdf4,#f4ecd8 68%,#e2d4b4)}
+.mj-tile.win{transform:scale(1.07);border-color:#fff;box-shadow:3px 4px 0 #1e7a44,0 0 0 2px #fff,0 0 16px #ffd15c}
+.mj-tile.win-transform{transform:scale(1.09);border-color:#fff;box-shadow:3px 4px 0 #1e7a44,0 0 0 2px #fff,0 0 18px #ffe9a8}
+.mj-tile.spin-blur{filter:blur(1.1px) saturate(1.1);opacity:.94}
+.g-freebar{display:flex;align-items:center;justify-content:center;gap:12px;padding:7px 12px;border-radius:12px;background:linear-gradient(180deg,rgba(120,60,20,.85),rgba(60,28,10,.9));border:1px solid var(--ln)}
+.g-freebar .num{font-size:28px;font-weight:900;color:#fff;text-shadow:0 0 14px #ffd15c}
+.g-freebar .sum{font-size:12px;color:#ffd15c;font-weight:800}
+.g-console{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"w b win" "e e s";gap:7px;align-items:center;padding:9px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--ln)}
+.g-w{grid-area:w;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.4);border:1px solid var(--ln);font-size:13px;font-variant-numeric:tabular-nums;min-width:96px}
+.g-w small{display:block;font-size:9px;color:#ffd15c;opacity:.8}
+.g-bet{grid-area:b;display:flex;align-items:center;justify-content:center;gap:5px}
+.g-step{width:28px;height:28px;border-radius:50%;border:1px solid var(--ln);background:rgba(255,255,255,.08);color:#ffd15c;font-size:16px;cursor:pointer;padding:0}
+.g-betv{text-align:center;min-width:76px;font-size:13px}
+.g-betv small{display:block;font-size:9px;color:#ffd15c;opacity:.8}
+.g-win{grid-area:win;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.4);border:1px solid var(--ln);text-align:center;font-size:13px;font-variant-numeric:tabular-nums;color:#7cf7c8;min-width:76px}
+.g-win small{display:block;font-size:9px;color:#ffd15c;opacity:.8}
+.g-spincol{grid-area:s;display:flex;flex-direction:column;align-items:center;gap:5px}
+.g-spin{width:74px;height:74px;border-radius:50%;border:0;cursor:pointer;font-weight:900;font-size:15px;background:radial-gradient(circle at 38% 30%,#ffe08a,#ffd15c 40%,#c98a2b 70%,#7a4a10);color:#3a1d06;transition:transform .14s}
+.g-spin:active{transform:scale(.96)}
+.g-spin:disabled{filter:grayscale(.55) brightness(.72)}
+.g-buy{width:78px;padding:5px 4px;border-radius:9px;border:1px solid #ffd15c;cursor:pointer;font-weight:900;font-size:9px;color:#3a1d06;background:linear-gradient(180deg,#ffe08a,#e0a12a)}
+.g-buy:disabled{filter:grayscale(.5) brightness(.72)}
+.g-buy small{display:block;font-size:8.5px}
+.g-extras{grid-area:e;display:flex;gap:5px;flex-wrap:wrap}
+.g-chip{padding:5px 10px;border-radius:99px;border:1px solid var(--ln);background:rgba(255,255,255,.06);color:#fff3d6;font-size:11px;cursor:pointer}
+.g-chip.on{background:#ffd15c;color:#33190a;font-weight:800}
+.g-toast{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:20;padding:10px 18px;border-radius:13px;font-weight:900;font-size:15px;background:rgba(20,8,32,.94);border:1px solid #ffd15c;color:#ffd15c;text-align:center;max-width:90%}
+.g-toast .sub{display:block;font-size:10.5px;color:#fff3d6;opacity:.85;margin-top:3px}
+.g-paybar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.g-paybar button{border:1px solid var(--ln);background:rgba(255,255,255,.08);color:#ffd15c;padding:7px 14px;border-radius:10px;font-size:11.5px;font-weight:800;cursor:pointer}
+.g-modal{position:absolute;inset:0;z-index:60;background:rgba(10,4,20,.86);display:grid;place-items:center;padding:12px;border-radius:16px}
+.g-sheet{width:100%;max-height:86%;overflow:auto;background:#241b38;border:1px solid rgba(255,209,92,.3);border-radius:14px;padding:14px;color:#fff3d6;font-size:12.5px;line-height:1.7}
+.g-sheet h3{margin:0 0 10px;color:#ffd15c;font-size:15px}
+.g-summary{position:absolute;inset:0;z-index:70;background:rgba(10,4,20,.9);display:grid;place-items:center;padding:16px;border-radius:16px}
+.g-sum-card{width:100%;max-width:360px;background:linear-gradient(180deg,#2a1444,#170b2a);border:1px solid rgba(255,209,92,.35);border-radius:18px;padding:18px;text-align:center;color:#fff3d6}
+.g-sum-card h3{margin:0 0 8px;color:#ffd15c;font-size:18px}
+.g-sum-card .amt{font-size:30px;font-weight:900;color:#fff;margin:8px 0 14px;text-shadow:0 0 16px #ffd15c}
+.g-sum-card button{width:100%;border:0;border-radius:12px;padding:12px;font-weight:900;background:linear-gradient(135deg,#38d39f,#22b573);color:#fff;font-size:14px;cursor:pointer}
+@media (max-width:420px){.g-spin{width:66px;height:66px;font-size:14px}.g-buy{width:70px;font-size:8.5px}}
+
+
+/* ===== 游戏 UI 美化（图案不变）+ 流畅度 ===== */
+.fullscreen-game{background:radial-gradient(120% 70% at 50% 0%,#3a2410 0%,#17100a 55%,#0d0805 100%)}
+.fs-top{background:linear-gradient(180deg,rgba(58,36,16,.96),rgba(28,17,8,.96));border-bottom:1px solid rgba(255,209,92,.4);box-shadow:0 4px 18px rgba(0,0,0,.45)}
+.fs-title{font-size:16px;letter-spacing:.5px;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.fs-exit{border-radius:999px;background:linear-gradient(180deg,rgba(255,209,92,.22),rgba(255,209,92,.08));transition:transform .15s}
+.fs-exit:active{transform:scale(.94)}
+.game-root{border-radius:20px;padding:12px;gap:10px;border:1px solid rgba(255,209,92,.35);box-shadow:inset 0 1px 0 rgba(255,233,168,.25),inset 0 0 60px rgba(0,0,0,.45),0 14px 36px rgba(0,0,0,.5);background:radial-gradient(90% 46% at 50% 0%,rgba(255,176,66,.28),transparent 62%),repeating-linear-gradient(90deg,rgba(0,0,0,.16) 0 2px,transparent 2px 72px),linear-gradient(180deg,#3a2412,#241407 52%,#150c05)}
+.game-root.theme-mj{background:radial-gradient(90% 46% at 50% 0%,rgba(255,209,92,.20),transparent 62%),repeating-linear-gradient(45deg,rgba(255,209,92,.045) 0 2px,transparent 2px 26px),repeating-linear-gradient(-45deg,rgba(255,209,92,.045) 0 2px,transparent 2px 26px),linear-gradient(180deg,#17402f,#0e2a20 55%,#071a12)}
+.g-banner{min-height:38px;border-radius:999px;font-size:13.5px;letter-spacing:.4px;background:linear-gradient(180deg,#ffe1a0,#e8b45a 55%,#b8762c);box-shadow:inset 0 1px 0 #fff8dc,inset 0 -2px 5px rgba(90,50,0,.45),0 5px 14px rgba(0,0,0,.4)}
+.g-frame{border-radius:18px;padding:9px;background:linear-gradient(180deg,#2e1c0c,#1a0f05);box-shadow:inset 0 0 0 2px #c9973f,inset 0 0 0 4px #2a1808,inset 0 0 34px rgba(0,0,0,.65),0 10px 26px rgba(0,0,0,.5)}
+.game-root.theme-mj .g-frame{background:linear-gradient(180deg,#0f2e22,#081c14);box-shadow:inset 0 0 0 2px #c9973f,inset 0 0 0 4px #07231a,inset 0 0 34px rgba(0,0,0,.6),0 10px 26px rgba(0,0,0,.5)}
+.g-reels{gap:5px}
+.g-reel{border-radius:11px;background:linear-gradient(180deg,rgba(255,233,168,.07),rgba(0,0,0,.34) 18%,rgba(0,0,0,.34) 82%,rgba(255,233,168,.06));box-shadow:inset 0 0 0 1px rgba(255,209,92,.16)}
+.g-cell{contain:layout paint}
+.g-multbar{border-radius:999px;background:linear-gradient(180deg,#256f5e,#0d352d);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 5px 14px rgba(0,0,0,.35)}
+.g-multbar b{transition:all .2s}
+.g-multbar b.on{transform:scale(1.18)}
+.g-freebar{border-radius:999px;background:linear-gradient(90deg,rgba(122,31,46,.92),rgba(184,118,44,.92),rgba(122,31,46,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 16px rgba(0,0,0,.4)}
+.g-console{border-radius:18px;padding:11px;background:linear-gradient(180deg,rgba(255,233,168,.10),rgba(0,0,0,.28));box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 20px rgba(0,0,0,.35)}
+.g-w,.g-win{border-radius:13px;background:linear-gradient(180deg,rgba(0,0,0,.5),rgba(0,0,0,.32));box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.g-w span,.g-win span,.g-betv span{font-weight:900}
+.g-step{width:32px;height:32px;font-weight:900;background:linear-gradient(180deg,rgba(255,209,92,.3),rgba(255,209,92,.1));transition:transform .13s}
+.g-step:active{transform:scale(.9)}
+.g-spin{box-shadow:0 8px 22px rgba(224,168,58,.5),inset 0 3px 6px rgba(255,255,255,.65),inset 0 -7px 12px rgba(122,74,16,.65);border:3px solid rgba(255,243,208,.85)}
+.g-spin:not(:disabled){animation:gSpinGlow 2.2s ease-in-out infinite}
+@keyframes gSpinGlow{0%,100%{box-shadow:0 8px 22px rgba(224,168,58,.45),inset 0 3px 6px rgba(255,255,255,.65),inset 0 -7px 12px rgba(122,74,16,.65)}50%{box-shadow:0 8px 30px rgba(255,209,92,.85),inset 0 3px 6px rgba(255,255,255,.65),inset 0 -7px 12px rgba(122,74,16,.65)}}
+.g-buy{border-radius:11px;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.g-chip{padding:7px 13px;font-weight:800;transition:transform .13s,background .13s}
+.g-chip:active{transform:scale(.93)}
+.g-paybar button{border-radius:999px;padding:8px 18px;background:linear-gradient(180deg,rgba(255,209,92,.2),rgba(255,209,92,.06))}
+.g-toast{border-radius:16px;box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 22px rgba(255,209,92,.35)}
+.g-modal{background:rgba(8,4,2,.88)}
+.g-sheet{background:linear-gradient(180deg,#2e1e10,#1a1108);border-radius:18px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+/* 免费旋转庆祝动画 */
+.g-free-overlay{position:absolute;inset:0;z-index:80;overflow:hidden;border-radius:20px;background:radial-gradient(100% 60% at 50% 0%,#7a4a16 0%,#3a2410 48%,#140b04 100%);animation:gFreeIn .45s ease both}
+.g-free-overlay[hidden]{display:none}
+@keyframes gFreeIn{from{opacity:0}to{opacity:1}}
+.g-free-scene{position:absolute;inset:0;width:100%;height:100%}
+.g-free-rays{transform-origin:200px 150px;animation:gRays 16s linear infinite}
+@keyframes gRays{to{transform:rotate(360deg)}}
+.g-free-ship{animation:gShip 2.8s ease-in-out infinite}
+@keyframes gShip{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-9px) rotate(1.2deg)}}
+.g-free-wave1{animation:gWave 3.2s linear infinite}
+.g-free-wave2{animation:gWave 4.6s linear infinite reverse}
+@keyframes gWave{from{transform:translateX(0)}to{transform:translateX(-80px)}}
+.g-free-head{position:absolute;top:6%;left:0;right:0;text-align:center;padding:0 18px;z-index:3}
+.g-free-head h2{margin:0;font-size:clamp(24px,6.4vw,36px);font-weight:900;color:#ffd873;text-shadow:0 3px 0 #7a4a10,0 8px 26px rgba(0,0,0,.65);animation:gTitleDrop .8s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes gTitleDrop{0%{transform:translateY(-46px) scale(.7);opacity:0}100%{transform:translateY(0) scale(1);opacity:1}}
+.g-free-head p{margin:10px 0 0;font-size:clamp(16px,4.4vw,22px);font-weight:900;color:#fff3d6;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+.g-free-amt{margin-top:8px;font-size:clamp(34px,9vw,52px);font-weight:900;color:#fff;text-shadow:0 0 26px #ffd15c,0 4px 0 #7a4a10;font-variant-numeric:tabular-nums}
+.g-free-foot{position:absolute;left:0;right:0;bottom:6%;text-align:center;z-index:3;padding:0 22px}
+.g-free-btn{border:0;cursor:pointer;font-family:inherit;font-size:20px;font-weight:900;color:#3a2404;padding:17px 52px;border-radius:999px;background:linear-gradient(180deg,#ffe9a8,#ffd15c 52%,#d99a26);border:3px solid #fff3d0;box-shadow:0 12px 30px rgba(224,168,58,.55),inset 0 2px 5px rgba(255,255,255,.8);transition:transform .15s}
+.g-free-btn:active{transform:scale(.95)}
+.g-free-overlay.ready .g-free-btn{animation:gBtnPulse .85s ease-in-out infinite}
+@keyframes gBtnPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+.g-free-hint{margin-top:12px;font-size:13px;font-weight:700;color:#ffe9a8;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.g-coin{position:absolute;top:-44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6d8,#ffd873 48%,#c98a1b);border:2px solid #96681a;box-shadow:inset 0 0 0 3px rgba(150,104,26,.55);z-index:2;animation:gCoinFall linear infinite;pointer-events:none}
+@keyframes gCoinFall{0%{transform:translateY(0) rotateY(0);opacity:0}8%{opacity:1}92%{opacity:1}100%{transform:translateY(115vh) rotateY(720deg);opacity:0}}
+@media (prefers-reduced-motion:reduce){.g-free-ship,.g-free-rays,.g-coin,.g-spin:not(:disabled){animation:none}}
+
+/* ===== 大小单双 28 游戏 ===== */
+.launch-card.g28{background:linear-gradient(135deg,#0b2a3a,#0f5a6e 55%,#d9a441)}
+.g28-root{max-width:580px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:12px;color:#fff3d6}
+.g28-panel{border-radius:16px;padding:16px 14px;background:linear-gradient(180deg,#123243,#0a1f2e 70%,#071623);border:1px solid rgba(255,209,92,.35);box-shadow:inset 0 0 0 1px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35)}
+.g28-issue{display:flex;justify-content:space-between;font-size:12px;color:#9fd8e8;font-weight:700;margin-bottom:10px}
+.g28-balls{display:flex;align-items:center;justify-content:center;gap:8px}
+.g28-ball{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:900;color:#17303e;background:radial-gradient(circle at 32% 28%,#ffffff,#cfe8f2 45%,#7fb8cc);box-shadow:inset 0 -6px 12px rgba(20,70,100,.35),0 5px 12px rgba(0,0,0,.45)}
+.g28-ball.sum{width:66px;height:66px;font-size:32px;color:#3a2404;background:radial-gradient(circle at 32% 28%,#fff6d8,#ffd873 48%,#c98a1b);box-shadow:inset 0 -6px 12px rgba(120,70,0,.4),0 0 20px rgba(255,209,92,.55)}
+.g28-op{font-size:22px;font-weight:900;color:#ffd873}
+.g28-ball.rolling{animation:g28Roll .16s ease-in-out infinite alternate}
+@keyframes g28Roll{from{transform:translateY(-4px) scale(.96)}to{transform:translateY(4px) scale(1.03)}}
+.g28-ball.pop{animation:g28Pop .45s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes g28Pop{0%{transform:scale(.4)}100%{transform:scale(1)}}
+.g28-tags{display:flex;justify-content:center;gap:8px;margin-top:12px;min-height:28px}
+.g28-tag{padding:4px 14px;border-radius:999px;font-size:14px;font-weight:900;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25)}
+.g28-tag.big{background:#b23a2e}.g28-tag.small{background:#1e6fb8}.g28-tag.odd{background:#d8781e}.g28-tag.even{background:#128a72}.g28-tag.combo{background:linear-gradient(90deg,#7a3ec8,#b23a8e)}
+.g28-banner{text-align:center;font-weight:900;font-size:15px;min-height:22px;color:#ffd873}
+.g28-trend{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.g28-trend b{font-size:12px;color:#9fd8e8;margin-right:2px}
+.g28-dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:900;color:#fff}
+.g28-dot.big{background:#b23a2e}.g28-dot.small{background:#1e6fb8}
+.g28-sec{font-size:13px;font-weight:900;color:#9fd8e8;margin:2px 2px 0}
+.g28-bets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.g28-bet{position:relative;border:2px solid rgba(255,255,255,.18);border-radius:14px;padding:12px 2px 10px;cursor:pointer;color:#fff;text-align:center;transition:transform .15s,box-shadow .15s,border-color .15s;font-family:inherit}
+.g28-bet:active{transform:scale(.96)}
+.g28-bet .nm{font-size:21px;font-weight:900;line-height:1.15}
+.g28-bet .rg{font-size:10.5px;opacity:.85}
+.g28-bet .od{font-size:12px;font-weight:900;color:#ffd873;margin-top:3px}
+.g28-bet.big{background:linear-gradient(180deg,#c8452e,#8e2418)}
+.g28-bet.small{background:linear-gradient(180deg,#2e7fc8,#174e8e)}
+.g28-bet.odd{background:linear-gradient(180deg,#e08a2e,#a85a10)}
+.g28-bet.even{background:linear-gradient(180deg,#1aa88a,#0d6e5a)}
+.g28-bet.combo{background:linear-gradient(180deg,#5a3a8e,#38225e)}
+.g28-bet .stake{position:absolute;top:-9px;right:-5px;background:#ffd873;color:#3a2404;font-size:12px;font-weight:900;border-radius:999px;padding:2px 9px;box-shadow:0 3px 8px rgba(0,0,0,.4);display:none}
+.g28-bet.has{border-color:#ffd873;box-shadow:0 0 14px rgba(255,209,92,.55)}
+.g28-bet.has .stake{display:block}
+.g28-bet.win{border-color:#fff;animation:g28Win .55s ease-in-out infinite alternate}
+@keyframes g28Win{from{box-shadow:0 0 8px rgba(255,255,255,.5)}to{box-shadow:0 0 24px rgba(255,209,92,.95)}}
+.g28-bet:disabled{opacity:.75;cursor:default}
+.g28-chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.g28-chip{width:54px;height:54px;border-radius:50%;border:3px dashed rgba(255,255,255,.85);cursor:pointer;font-weight:900;font-size:15px;color:#fff;font-family:inherit;transition:transform .15s,box-shadow .15s}
+.g28-chip:active{transform:scale(.94)}
+.g28-chip.on{transform:translateY(-5px) scale(1.1);box-shadow:0 8px 18px rgba(0,0,0,.5),0 0 16px rgba(255,209,92,.8);border-color:#ffd873}
+.g28-console{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+.g28-console .box{background:rgba(255,255,255,.07);border:1px solid rgba(255,209,92,.3);border-radius:12px;padding:8px 4px}
+.g28-console small{display:block;font-size:11px;color:#9fd8e8;font-weight:700}
+.g28-console span{font-size:17px;font-weight:900;color:#fff}
+.g28-actions{display:flex;gap:10px}
+.g28-btn{flex:1;border:0;border-radius:14px;padding:15px 6px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit}
+.g28-btn.clear{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3)}
+.g28-btn.draw{flex:1.6;background:linear-gradient(180deg,#ffd873,#e0a83a);color:#3a2404;box-shadow:0 6px 18px rgba(224,168,58,.45)}
+.g28-btn:disabled{opacity:.55;cursor:default}
+.g28-rules{font-size:11.5px;line-height:1.7;color:#9fd8e8;text-align:center}
+.g28-hist{display:flex;flex-direction:column;gap:6px}
+.g28-hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px;font-size:13px}
+.g28-hrow .sum{font-weight:900;font-size:16px;color:#ffd873}
+.g28-hrow .win{color:#3ee6a8;font-weight:900}.g28-hrow .lose{color:#ff8a7a;font-weight:900}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+<div class="logo">SSS娱乐</div>
+<div class="top-title" id="topTitle">大厅</div>
+<button class="mini-btn" id="btnCloud">云更新</button>
+<button class="mini-btn ghost" id="btnNotice">公告</button>
+</div>
+
+<main id="main">
+<section id="tab-home">
+<div class="article">
+<h2>SSS娱乐 · 娱乐游戏</h2>
+<p>仅供娱乐玩耍，不涉及任何真实交易</p>
+</div>
+<div class="balance-card">
+<div class="bc-row">
+<div>
+<div style="font-size:12px;opacity:.9" id="homeAccount">未登录</div>
+<strong id="homeBalance">¥ 0.00</strong>
+</div>
+<span style="background:rgba(255,255,255,.22);padding:4px 8px;border-radius:99px;font-size:10.5px">试玩</span>
+</div>
+</div>
+<div class="grid-menu">
+<button class="gm" id="gmPlay"><i>🎮</i>游戏入口</button>
+<button class="gm" id="gmRecharge"><i>💳</i>卡密充值</button>
+<button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
+<button class="gm" id="gmCloud"><i>☁️</i>云更新</button>
+</div>
+<div class="panel">
+<h3>选择游戏</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px">三款游戏全屏游玩：两款 6 列 × 6 行老虎机 + 大小单双 28 游戏。</p>
+<button class="btn" id="enterGameBtn">进入游戏入口</button>
+</div>
+</section>
+
+<section id="tab-game" hidden>
+<div class="game-launch">
+<div class="launch-card mj" id="launchMj">
+<h3>🀄 麻将夺宝（6×6）</h3>
+<p>连锁倍率 1~6 倍 · 中奖更平稳 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭 · 百搭可消除</p>
+<span class="play">开始游戏</span>
+</div>
+<div class="launch-card nr" id="launchNr">
+<h3>🎰 NEON REELS（6×6）</h3>
+<p>6列×6行 · 平衡赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发10次免费旋转 · 百搭可消除</p>
+<span class="play">开始游戏</span>
+</div>
+<div class="launch-card g28" id="launch28">
+<h3>🎲 大小单双 · 28游戏</h3>
+<p>三个 0~9 数字相加得 0~27 · 大 14~27 / 小 0~13 · 单双 · 大单大双小单小双组合 · 可多区同时投注</p>
+<span class="play">开始游戏</span>
+</div>
+</div>
+</section>
+
+<section id="tab-recharge" hidden>
+<div class="panel">
+<h3>卡密充值</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px">请输入卡密；<b>必须通过服务器验证才会到账，每张卡只能使用一次</b>。</p>
+<input class="input" id="cardInput" placeholder="请输入卡密" autocomplete="off" autocapitalize="characters" spellcheck="false">
+<div class="row" style="margin-top:10px">
+<button class="btn ok" id="cardSubmit" style="flex:1">立即充值</button>
+<button class="btn sec" id="serverPing" style="flex:0 0 auto">检测连接</button>
+</div>
+<div style="font-size:11.5px;color:#8a839e;margin-top:10px;line-height:1.6">
+卡密验证在服务器端完成，验证密钥不会下发到浏览器。<br>
+若充值时网络中断，请使用同一张卡密重试，系统不会重复到账。
+</div>
+</div>
+
+<div class="panel">
+<h3>充值记录</h3>
+<div id="orderList" style="font-size:12.5px;color:#6b5d87">暂无记录</div>
+</div>
+</section>
+
+<section id="tab-mine" hidden>
+<div class="panel">
+<h3>账户</h3>
+<div class="row">
+<div style="flex:1">
+<strong style="font-size:24px" id="mineBalance">¥ 0.00</strong>
+<div style="font-size:12px;color:#8a839e;margin-top:4px" id="mineAccount">未登录</div>
+</div>
+</div>
+<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+<button class="btn" id="openRegister">注册 / 登录</button>
+<button class="btn sec" id="logoutBtn">退出登录</button>
+<button class="btn sec" id="installApp">安装到桌面</button>
+</div>
+</div>
+<div class="panel">
+<h3>云更新</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px">检查版本文件并更新缓存。</p>
+<button class="btn" id="cloudUpdateBtn">检查更新</button>
+</div>
+</section>
+</main>
+
+<nav class="tabbar">
+<button class="tab on" data-tab="home"><i>🏠</i>大厅</button>
+<button class="tab" data-tab="game"><i>🎮</i>游戏</button>
+<button class="tab" data-tab="recharge"><i>💳</i>充值</button>
+<button class="tab" data-tab="mine"><i>👤</i>我的</button>
+</nav>
+
+<div class="mask" id="mask" hidden><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<div class="fullscreen-game" id="fsGame" hidden>
+<div class="fs-top">
+<button class="fs-exit" id="fsExit">← 退出</button>
+<div class="fs-title" id="fsTitle">游戏</div>
+<button class="fs-exit" id="fsSfx">🔊</button>
+</div>
+<div class="fs-body">
+<div class="game-root theme-nr" id="gameRoot">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="gBrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".5" stop-color="#d9a441"/><stop offset="1" stop-color="#96681a"/></linearGradient>
+<linearGradient id="gParchGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3d0"/><stop offset=".55" stop-color="#e8c87a"/><stop offset="1" stop-color="#b8862e"/></linearGradient>
+<linearGradient id="gParch" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7e7bc"/><stop offset="1" stop-color="#dcbc78"/></linearGradient>
+<linearGradient id="gSteel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2e8f8"/><stop offset=".5" stop-color="#8a97bd"/><stop offset="1" stop-color="#3a4468"/></linearGradient>
+<linearGradient id="gWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b87c3e"/><stop offset="1" stop-color="#663c16"/></linearGradient>
+<linearGradient id="gSkin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d2ac"/><stop offset="1" stop-color="#e0a878"/></linearGradient>
+<linearGradient id="gBamboo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#57c46a"/><stop offset=".5" stop-color="#1f9e4a"/><stop offset="1" stop-color="#0d6e2e"/></linearGradient>
+<linearGradient id="gBird" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#57c46a"/><stop offset="1" stop-color="#14784a"/></linearGradient>
+</defs></svg>
+
+<div class="g-topbar">
+<div class="g-barrels" id="gBarrels"></div>
+<div class="g-multbar" id="gMultbar" hidden></div>
+</div>
+<div class="g-banner" id="gBanner">选择注额，开始旋转</div>
+<div class="g-frame"><div class="g-reels" id="gReels"></div></div>
+<div class="g-freebar" id="gFreebar" hidden>
+<span class="num" id="gFreeNum">0</span>
+<span class="sum" id="gFreeSum">免费旋转已赢 ¥ 0.00</span>
+</div>
+<div class="g-console">
+<div class="g-w"><small>余额</small><span id="gBalance">0.00</span></div>
+<div class="g-bet">
+<button class="g-step" id="gBetDown">−</button>
+<div class="g-betv"><small>总注</small><span id="gBet">1.00</span></div>
+<button class="g-step" id="gBetUp">+</button>
+</div>
+<div class="g-win"><small>本次赢分</small><span id="gWin">0.00</span></div>
+<div class="g-spincol">
+<button class="g-spin" id="gSpin">旋转</button>
+<button class="g-buy" id="gBuy">购买免费旋转<small id="gBuyPrice">¥ 75.00</small></button>
+</div>
+<div class="g-extras">
+<button class="g-chip" id="gAuto">自动 <span id="gAutoN">0</span></button>
+<button class="g-chip" id="gTurbo">加速</button>
+<button class="g-chip" id="gMax">最大注</button>
+</div>
+</div>
+<div class="g-paybar">
+<button id="gPayBtn">赔付表</button>
+<button id="gRuleBtn">规则</button>
+</div>
+<div class="g-toast" id="gToast" hidden></div>
+<div class="g-modal" id="gModal" hidden><div class="g-sheet" id="gSheet"></div></div>
+<div class="g-free-overlay" id="gFreeOverlay" hidden>
+<svg class="g-free-scene" viewBox="0 0 400 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<g class="g-free-rays" opacity=".20" fill="#ffd873">
+<path d="M200 150 L186 0 L214 0Z"/><path d="M200 150 L300 22 L326 42Z"/>
+<path d="M200 150 L400 108 L400 140Z"/><path d="M200 150 L336 268 L312 292Z"/>
+<path d="M200 150 L216 330 L184 330Z"/><path d="M200 150 L88 292 L64 268Z"/>
+<path d="M200 150 L0 140 L0 108Z"/><path d="M200 150 L74 42 L100 22Z"/>
+</g>
+<circle cx="200" cy="150" r="58" fill="#ffdf9e" opacity=".28"/>
+<circle cx="200" cy="150" r="40" fill="#ffe9a8" opacity=".35"/>
+<g class="g-free-ship">
+<path d="M196 268 L196 150" stroke="#4a2f18" stroke-width="8" stroke-linecap="round"/>
+<path d="M196 158 Q252 176 246 226 Q220 240 196 232Z" fill="#f7efdc" stroke="#c9a45c" stroke-width="3"/>
+<path d="M196 172 Q152 186 156 224 Q176 234 196 228Z" fill="#efe0c0" stroke="#c9a45c" stroke-width="3"/>
+<circle cx="220" cy="198" r="13" fill="#2a1808"/>
+<circle cx="215" cy="196" r="3.4" fill="#f7efdc"/><circle cx="225" cy="196" r="3.4" fill="#f7efdc"/>
+<path d="M212 208 h16" stroke="#f7efdc" stroke-width="3" stroke-linecap="round"/>
+<path d="M196 150 L232 160 L196 172Z" fill="#b23a2e"/>
+<path d="M108 286 L292 286 L262 340 L140 340Z" fill="#5a3a20" stroke="#2a1808" stroke-width="4" stroke-linejoin="round"/>
+<path d="M108 286 L292 286 L284 306 L116 306Z" fill="#7a4a26"/>
+<circle cx="160" cy="322" r="9" fill="#2a1808"/><circle cx="200" cy="326" r="9" fill="#2a1808"/><circle cx="240" cy="322" r="9" fill="#2a1808"/>
+<circle cx="160" cy="322" r="4" fill="#ffd873"/><circle cx="200" cy="326" r="4" fill="#ffd873"/><circle cx="240" cy="322" r="4" fill="#ffd873"/>
+<path d="M292 286 Q322 268 318 244" fill="none" stroke="#c9973f" stroke-width="7" stroke-linecap="round"/>
+</g>
+<g class="g-free-wave1" fill="none" stroke="#3ec8b0" stroke-width="7" stroke-linecap="round" opacity=".75">
+<path d="M-80 392 q20-16 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+</g>
+<g class="g-free-wave2" fill="none" stroke="#2e9e8e" stroke-width="9" stroke-linecap="round" opacity=".55">
+<path d="M-80 438 q20-18 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+</g>
+<g class="g-free-wave1" fill="none" stroke="#ffd873" stroke-width="4" stroke-linecap="round" opacity=".4">
+<path d="M-80 486 q20-13 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+</g>
+</svg>
+<div id="gFreeCoins"></div>
+<div class="g-free-head">
+<h2 id="gFreeTitle">🎉 恭喜获得免费旋转！</h2>
+<p id="gFreeSub">共 10 次免费旋转</p>
+<div class="g-free-amt" id="gFreeAmt" hidden>¥ 0.00</div>
+</div>
+<div class="g-free-foot">
+<button class="g-free-btn" id="gFreeBtn">▶ 开始免费旋转</button>
+<div class="g-free-hint" id="gFreeHint">动画播放中，可随时点击开始</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<div class="fullscreen-game" id="fs28" hidden>
+<div class="fs-top">
+<button class="fs-exit" id="fs28Exit">← 退出</button>
+<div class="fs-title">🎲 大小单双 · 28游戏</div>
+<button class="fs-exit" id="fs28Sfx">🔊</button>
+</div>
+<div class="fs-body">
+<div class="g28-root">
+<div class="g28-panel">
+<div class="g28-issue"><span id="g28Issue">第 1 期</span><span id="g28Last">上期：—</span></div>
+<div class="g28-balls">
+<div class="g28-ball" id="g28Ball0">?</div><div class="g28-op">+</div>
+<div class="g28-ball" id="g28Ball1">?</div><div class="g28-op">+</div>
+<div class="g28-ball" id="g28Ball2">?</div><div class="g28-op">=</div>
+<div class="g28-ball sum" id="g28Sum">?</div>
+</div>
+<div class="g28-tags" id="g28Tags"></div>
+<div class="g28-banner" id="g28Banner">选择筹码，点击投注区下注</div>
+</div>
+<div class="g28-panel" style="padding:12px 14px">
+<div class="g28-trend" id="g28Trend"><b>走势</b></div>
+</div>
+<div class="g28-sec">单项投注（赔率 1.95）</div>
+<div class="g28-bets" id="g28BetsSingle"></div>
+<div class="g28-sec">组合投注（大单 / 小双 4.20 · 大双 / 小单 3.60）</div>
+<div class="g28-bets" id="g28BetsCombo"></div>
+<div class="g28-sec" style="text-align:center">选择筹码（¥）</div>
+<div class="g28-chips" id="g28Chips"></div>
+<div class="g28-console">
+<div class="box"><small>余额</small><span id="g28Balance">0.00</span></div>
+<div class="box"><small>总投注</small><span id="g28Total">0.00</span></div>
+<div class="box"><small>本次派彩</small><span id="g28Payout">0.00</span></div>
+</div>
+<div class="g28-actions">
+<button class="g28-btn clear" id="g28Undo">撤销</button>
+<button class="g28-btn clear" id="g28Clear">清空</button>
+<button class="g28-btn draw" id="g28Draw">开奖</button>
+</div>
+<div class="g28-rules">玩法：随机开出三个 0~9 的数字，相加得到 0~27 的总和。<br>
+大 = 14~27，小 = 0~13，单 / 双看总和奇偶；组合需同时满足大小与单双。<br>
+赔率含本金，可同时投注多个区域，点筹码再点区域即可叠加下注。</div>
+<div class="g28-sec">开奖记录</div>
+<div class="g28-hist" id="g28Hist"></div>
+</div>
+</div>
+</div>
+
+<script>
+/* ================= 基础 ================= */
+var $=function(id){return document.getElementById(id);};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function fmtY(v){return "¥ "+(Math.round(v*100)/100).toFixed(2);}
+function toast(main,sub,ms){var t=$("toast");t.innerHTML=esc(main)+(sub?'<span class="sub">'+esc(sub)+'</span>':"");t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(function(){t.hidden=true;},ms||1600);}
+function openSheet(title,body){$("sheet").innerHTML='<h4>'+esc(title)+'<button class="x" id="sheetX">✕</button></h4><div>'+body+'</div>';$("mask").hidden=false;$("sheetX").onclick=function(){$("mask").hidden=true;};}
+
+/* ================= 音效（增强版） =================
+   纯 Web Audio 合成，无需外部音频文件：
+   主混音 + 压缩防爆音、混响/回声发送、立体声声像、
+   金币/转轴/掉落/中奖分层音效、游戏内低音量背景音乐与震动反馈。 */
+var SFX=(function(){
+ var ctx=null,on=true;
+ var master=null,sfxBus=null,musicBus=null,verb=null,verbSend=null,echo=null,echoSend=null,noiseBuf=null;
+ var lastTick=0,activeVoices=0;
+ var musicWanted=false,musicMode="nr",musicTimer=null,musicStep=0,nextNoteTime=0;
+ try{on=localStorage.getItem("SSS_SFX")!=="0";}catch(e){}
+
+ function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+ function buzz(pattern){if(on&&navigator.vibrate){try{navigator.vibrate(pattern);}catch(e){}}}
+ function param(p,v,t){try{p.setValueAtTime(v,t);}catch(e){p.value=v;}}
+ function ramp(p,v,t){try{p.exponentialRampToValueAtTime(Math.max(0.0001,v),t);}catch(e){}}
+
+ function buildGraph(c){
+  if(master)return;
+  var comp=c.createDynamicsCompressor();
+  comp.threshold.value=-14;comp.knee.value=14;comp.ratio.value=10;
+  comp.attack.value=0.003;comp.release.value=0.18;
+  master=c.createGain();master.gain.value=1.0;
+  master.connect(comp);comp.connect(c.destination);
+
+  sfxBus=c.createGain();sfxBus.gain.value=1.08;sfxBus.connect(master);
+  musicBus=c.createGain();musicBus.gain.value=0;musicBus.connect(master);
+
+  // 生成式混响：指数衰减噪声脉冲，给铃声/金币留出空间感
+  verb=c.createConvolver();
+  var len=Math.floor(c.sampleRate*1.7),imp=c.createBuffer(2,len,c.sampleRate);
+  for(var ch=0;ch<2;ch++){var d=imp.getChannelData(ch);
+   for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6);}
+  verb.buffer=imp;
+  verbSend=c.createGain();verbSend.gain.value=0.32;
+  verbSend.connect(verb);verb.connect(master);
+
+  // 轻回声：只给庆祝类音效一点拖尾
+  echo=c.createDelay(1);echo.delayTime.value=0.16;
+  var fb=c.createGain();fb.gain.value=0.26;
+  var echoOut=c.createGain();echoOut.gain.value=0.16;
+  echoSend=c.createGain();echoSend.gain.value=0.5;
+  echoSend.connect(echo);echo.connect(fb);fb.connect(echo);
+  echo.connect(echoOut);echoOut.connect(master);
+
+  noiseBuf=c.createBuffer(1,c.sampleRate*2,c.sampleRate);
+  var nd=noiseBuf.getChannelData(0);
+  for(var j=0;j<nd.length;j++)nd[j]=Math.random()*2-1;
+ }
+ function getCtx(force){
+  if(!on&&!force)return null;
+  try{
+   if(!ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;ctx=new AC();}
+   buildGraph(ctx);
+   if(ctx.state==="suspended"){var r=ctx.resume();if(r&&r.catch)r.catch(function(){});}
+   return ctx;
+  }catch(e){return null;}
+ }
+ // 带声像与效果发送的输出节点
+ function output(c,opt){
+  opt=opt||{};
+  var g=c.createGain(),dest=sfxBus;
+  if(c.createStereoPanner&&opt.pan){
+   var p=c.createStereoPanner();p.pan.value=clamp(opt.pan,-0.85,0.85);
+   g.connect(p);p.connect(dest);
+  }else g.connect(dest);
+  if(opt.verb){var vs=c.createGain();vs.gain.value=opt.verb;g.connect(vs);vs.connect(verbSend);}
+  if(opt.echo){var es=c.createGain();es.gain.value=opt.echo;g.connect(es);es.connect(echoSend);}
+  return g;
+ }
+ function envelope(g,t0,dur,vol,attack){
+  param(g.gain,0.0001,t0);
+  ramp(g.gain,Math.max(0.0002,vol),t0+(attack||0.012));
+  ramp(g.gain,0.0001,t0+dur);
+ }
+ function tone(c,opt){
+  if(activeVoices>220)return;
+  var t0=c.currentTime+(opt.t0||0),dur=opt.dur||0.2,vol=(opt.vol==null?0.1:opt.vol);
+  var out=output(c,opt),g=c.createGain();g.connect(out);
+  var node=g;
+  if(opt.filter){
+   var f=c.createBiquadFilter();f.type=opt.filterType||"lowpass";f.Q.value=opt.q||0.7;
+   param(f.frequency,opt.filter,t0);
+   if(opt.filterEnd)ramp(f.frequency,Math.max(40,opt.filterEnd),t0+dur);
+   f.connect(g);node=f;
+  }
+  envelope(g,t0,dur,vol,opt.attack);
+  function osc(freq,gainScale,type,detune){
+   var o=c.createOscillator();o.type=type||opt.type||"sine";
+   if(detune)o.detune.value=detune;
+   param(o.frequency,Math.max(20,freq),t0);
+   if(opt.f1)ramp(o.frequency,Math.max(20,opt.f1*(freq/opt.f0)),t0+dur);
+   var og=c.createGain();og.gain.value=gainScale;
+   o.connect(og);og.connect(node);
+   activeVoices++;
+   o.onended=function(){activeVoices=Math.max(0,activeVoices-1);};
+   o.start(t0);o.stop(t0+dur+0.05);
+  }
+  osc(opt.f0,1);
+  if(opt.detune)osc(opt.f0,0.45,opt.type,opt.detune);
+  if(opt.harm)osc(opt.f0*(opt.harmRatio||2),opt.harm,"sine");
+  if(opt.sub)osc(opt.f0/2,opt.sub,"sine");
+ }
+ function noise(c,opt){
+  if(activeVoices>220)return;
+  var t0=c.currentTime+(opt.t0||0),dur=opt.dur||0.2,vol=(opt.vol==null?0.1:opt.vol);
+  var src=c.createBufferSource();src.buffer=noiseBuf;src.loop=true;
+  var f=c.createBiquadFilter();f.type=opt.filterType||"bandpass";f.Q.value=opt.q||1.1;
+  param(f.frequency,opt.f0||1800,t0);
+  if(opt.f1)ramp(f.frequency,Math.max(40,opt.f1),t0+dur);
+  var g=c.createGain();envelope(g,t0,dur,vol,opt.attack||0.006);
+  src.connect(f);f.connect(g);g.connect(output(c,opt));
+  activeVoices++;src.onended=function(){activeVoices=Math.max(0,activeVoices-1);};
+  src.start(t0,Math.random()*1.4);src.stop(t0+dur+0.05);
+ }
+ function coin(c,t0,vol,pan){
+  var f=1900+Math.random()*1500;
+  tone(c,{f0:f,dur:0.16,vol:vol,t0:t0,type:"sine",pan:pan,verb:0.25,harm:0.35,harmRatio:1.5});
+  tone(c,{f0:f*1.335,dur:0.22,vol:vol*0.55,t0:t0+0.018,type:"sine",pan:pan,verb:0.3});
+  noise(c,{dur:0.035,vol:vol*0.5,t0:t0,f0:6500,f1:4200,filterType:"highpass",pan:pan});
+ }
+ function coinShower(c,count,delay,vol){
+  for(var i=0;i<count;i++)
+   coin(c,delay+Math.pow(Math.random(),1.4)*0.9,vol*(0.7+Math.random()*0.6),Math.random()*1.3-0.65);
+ }
+ function sparkle(c,count,delay,vol,base){
+  var scale=[0,4,7,12,16,19,24];
+  for(var i=0;i<count;i++){
+   var f=(base||1568)*Math.pow(2,scale[Math.floor(Math.random()*scale.length)]/12);
+   tone(c,{f0:f,dur:0.34,t0:delay+i*0.045+Math.random()*0.03,vol:vol,type:"sine",
+    pan:Math.random()*1.2-0.6,verb:0.55,echo:0.18,harm:0.22});
+  }
+ }
+ function thump(c,t0,vol,pan){
+  tone(c,{f0:132,f1:44,dur:0.22,vol:vol,t0:t0,type:"sine",pan:pan});
+  noise(c,{dur:0.09,vol:vol*0.45,t0:t0,f0:420,f1:120,filterType:"lowpass",pan:pan});
+ }
+ function whoosh(c,t0,dur,vol,up){
+  noise(c,{dur:dur,vol:vol,t0:t0,f0:up?420:2600,f1:up?2800:380,q:1.6,verb:0.12});
+ }
+ function kick(c,t0,vol){
+  tone(c,{f0:160,f1:42,dur:0.26,vol:vol,t0:t0,type:"sine"});
+  noise(c,{dur:0.04,vol:vol*0.35,t0:t0,f0:2600,f1:900,filterType:"highpass"});
+ }
+ function snare(c,t0,vol,pan){
+  noise(c,{dur:0.14,vol:vol,t0:t0,f0:1900,f1:1100,q:0.8,pan:pan||0,verb:0.2});
+  tone(c,{f0:196,f1:150,dur:0.09,vol:vol*0.5,t0:t0,type:"triangle",pan:pan||0});
+ }
+ function riser(c,t0,dur,vol){
+  noise(c,{dur:dur,vol:vol,t0:t0,f0:500,f1:5200,q:2.4,verb:0.15});
+  tone(c,{f0:262,f1:1046,dur:dur,vol:vol*0.55,t0:t0,type:"sawtooth",filter:900,filterEnd:4200});
+ }
+ function impact(c,t0,vol){
+  kick(c,t0,vol);
+  noise(c,{dur:0.5,vol:vol*0.55,t0:t0,f0:5200,f1:500,q:0.7,verb:0.5});
+  tone(c,{f0:784,dur:0.55,t0:t0,vol:vol*0.4,type:"triangle",verb:0.55,harm:0.5,harmRatio:2.76});
+ }
+ function cheer(c,t0,dur,vol){
+  // 带通噪声缓慢 swell，模拟人群欢呼的能量感
+  noise(c,{dur:dur,vol:vol,t0:t0,f0:1100,f1:1700,q:0.55,attack:dur*0.35,verb:0.6,pan:-0.3});
+  noise(c,{dur:dur,vol:vol*0.8,t0:t0+0.05,f0:1500,f1:2100,q:0.55,attack:dur*0.4,verb:0.6,pan:0.3});
+ }
+ function coinWave(delayMs,count,vol){
+  // 分波投放金币声，避免一次排程太多声部，也让庆祝持续更久；静音后自动停
+  setTimeout(function(){var c=getCtx();if(c)coinShower(c,count,0,vol);},delayMs);
+ }
+ function drumGroove(c,beats,step,vol){
+  for(var i=0;i<beats;i++){
+   if(i%2===0)kick(c,i*step,vol);
+   else snare(c,i*step,vol*0.75,i%4===1?-0.25:0.25);
+   noise(c,{dur:0.03,vol:vol*0.22,t0:i*step+step/2,f0:8200,f1:6000,filterType:"highpass",pan:i%2?0.4:-0.4});
+  }
+ }
+
+ /* ---------- 游戏事件 ---------- */
+ function spinStart(){
+  var c=getCtx();if(!c)return;
+  whoosh(c,0,0.34,0.055,true);
+  tone(c,{f0:196,f1:392,dur:0.24,vol:0.045,type:"triangle",harm:0.3});
+  for(var i=0;i<6;i++)
+   noise(c,{dur:0.03,vol:0.028,t0:0.03+i*0.045,f0:2400+i*260,f1:1500,pan:-0.5+i*0.2});
+  coin(c,0.02,0.028,-0.35);
+ }
+ function reelTick(col){
+  var now=(window.performance&&performance.now)?performance.now():Date.now();
+  if(now-lastTick<52)return;lastTick=now;
+  var c=getCtx();if(!c)return;
+  noise(c,{dur:0.028,vol:0.016,f0:3100+col*180,f1:1900,q:2.2,pan:-0.65+col*0.26});
+ }
+ function reelStop(col,total,hasScatter,scatterCount){
+  var c=getCtx();if(!c)return;
+  var pan=total>1?(-0.68+1.36*col/(total-1)):0;
+  thump(c,0,0.085,pan);
+  noise(c,{dur:0.05,vol:0.05,f0:1900+col*220,f1:700,pan:pan});
+  tone(c,{f0:520+col*72,f1:390+col*54,dur:0.11,vol:0.035,type:"triangle",pan:pan,harm:0.25});
+  buzz(8);
+  if(hasScatter){
+   // 勋章落地：钟声 + 上扬闪光；集齐 2 个起加心跳式期待感
+   tone(c,{f0:1046.5,dur:0.75,vol:0.115,type:"sine",pan:pan,verb:0.65,echo:0.25,harm:0.4,harmRatio:2.76});
+   tone(c,{f0:1568,dur:0.5,t0:0.07,vol:0.055,type:"sine",pan:pan,verb:0.65,harm:0.3});
+   sparkle(c,5,0.08,0.026,2093);
+   buzz([18,35,28]);
+   if(scatterCount>=2){
+    riser(c,0.1,0.55,0.045);
+    for(var i=0;i<4;i++)kick(c,0.14+i*0.16,0.075);
+    tone(c,{f0:392,f1:784,dur:0.55,t0:0.12,vol:0.032,type:"triangle",verb:0.4});
+   }
+  }
+ }
+ function drop(count){
+  var c=getCtx();if(!c)return;
+  whoosh(c,0,0.22,0.032,false);
+  var n=clamp(count||4,2,10);
+  for(var i=0;i<n;i++)
+   thump(c,0.1+Math.random()*0.14,0.026+Math.random()*0.02,Math.random()*1.2-0.6);
+ }
+ function winLine(win,bet,mult,step){
+  var c=getCtx();if(!c||!win)return;
+  var ratio=bet?win/bet:1;
+  var base=659.25*Math.pow(2,clamp(step||0,0,8)/12);
+  var notes=ratio>=5?[0,4,7,12,16]:ratio>=1?[0,4,7,12]:[0,7,12];
+  kick(c,0,ratio>=5?0.1:0.07);
+  for(var i=0;i<notes.length;i++)
+   tone(c,{f0:base*Math.pow(2,notes[i]/12),dur:0.36,t0:i*0.06,vol:0.06,
+    type:"triangle",verb:0.4,harm:0.35});
+  if(ratio>=2){snare(c,0.14,0.06,-0.3);coinShower(c,6,0.05,0.04);}
+  if(mult&&mult>1)sparkle(c,5,0.12,0.026,base*2);
+ }
+ function clear(step,count){
+  var c=getCtx();if(!c)return;
+  var penta=[0,2,4,7,9,12,14,16,19,21,24];
+  var base=440*Math.pow(2,penta[clamp(step||0,0,penta.length-1)]/12);
+  kick(c,0,step>=2?0.11:0.08);
+  noise(c,{dur:0.24,vol:0.09,f0:3800,f1:600,verb:0.18});
+  tone(c,{f0:base*2,f1:base*0.92,dur:0.24,vol:0.085,type:"triangle",verb:0.35,harm:0.4});
+  tone(c,{f0:base*3,dur:0.18,t0:0.015,vol:0.045,type:"sine",verb:0.45});
+  tone(c,{f0:base,dur:0.28,t0:0.02,vol:0.05,type:"sawtooth",filter:2200,filterEnd:900,verb:0.25});
+  var coins=clamp(Math.round((count||6)/2),3,10);
+  for(var i=0;i<coins;i++)coin(c,0.03+i*0.04,0.042,Math.random()*1.2-0.6);
+  if(step>=1)sparkle(c,5,0.05,0.028,base*4);
+  if(step>=3){snare(c,0.12,0.07,-0.3);snare(c,0.24,0.08,0.3);}
+  buzz(step>=3?[20,30,20,30,45]:14);
+ }
+ function winSmall(ratio){
+  var c=getCtx();if(!c)return;
+  var big=ratio>=4;
+  riser(c,0,big?0.4:0.25,big?0.05:0.032);
+  impact(c,big?0.38:0.22,big?0.13:0.1);
+  drumGroove(c,big?8:4,0.16,big?0.1:0.08);
+  var seq=big?[523.25,659.25,783.99,1046.5,1318.51]:[523.25,659.25,783.99,1046.5];
+  for(var i=0;i<seq.length;i++){
+   tone(c,{f0:seq[i],dur:0.42,t0:0.24+i*0.075,vol:0.07,type:"triangle",verb:0.45,harm:0.4});
+   tone(c,{f0:seq[i]/2,dur:0.36,t0:0.24+i*0.075,vol:0.045,type:"sawtooth",filter:1800,filterEnd:800,verb:0.3});
+  }
+  coinShower(c,big?18:11,0.25,0.05);
+  if(big)coinWave(750,14,0.046);
+  sparkle(c,big?10:6,0.45,0.032,2093);
+  if(big)cheer(c,0.35,1.1,0.045);
+  buzz(big?[30,40,30,40,70]:[20,35,45]);
+ }
+ function bigWin(level){
+  var c=getCtx();if(!c)return;
+  duckMusic(2200);
+  var lv=clamp(level||3,1,7),huge=lv>=6,root=523.25,steps=[0,4,7,12,16,19,24,28];
+  riser(c,0,huge?0.5:0.36,huge?0.065:0.05);
+  impact(c,huge?0.48:0.34,huge?0.17:0.14);
+  cheer(c,0.4,huge?1.9:1.3,huge?0.06:0.048);
+  drumGroove(c,huge?12:8,0.17,huge?0.115:0.095);
+  var t0=huge?0.5:0.36;
+  for(var i=0;i<lv;i++){
+   var f=root*Math.pow(2,steps[i]/12),tt=t0+i*0.09;
+   tone(c,{f0:f,dur:0.62,t0:tt,vol:0.082,type:"sawtooth",filter:3000,filterEnd:1200,verb:0.45,detune:7});
+   tone(c,{f0:f,dur:0.58,t0:tt,vol:0.09,type:"triangle",verb:0.45,harm:0.42});
+   tone(c,{f0:f/2,dur:0.5,t0:tt,vol:0.055,type:"sawtooth",filter:1400,filterEnd:700,verb:0.3});
+  }
+  var chordT=t0+lv*0.09+0.1;
+  impact(c,chordT,huge?0.15:0.12);
+  [261.63,329.63,392,523.25,659.25,783.99].forEach(function(f){
+   tone(c,{f0:f,dur:1.15,t0:chordT,vol:0.068,type:"triangle",verb:0.6,echo:0.25,harm:0.38,sub:0.3});
+   tone(c,{f0:f,dur:0.9,t0:chordT,vol:0.04,type:"sawtooth",filter:2600,filterEnd:1000,verb:0.5,detune:-6});
+  });
+  coinShower(c,huge?22:16,0.35,0.055);
+  coinWave(800,huge?20:12,0.052);
+  if(huge)coinWave(1500,18,0.05);
+  sparkle(c,huge?14:10,0.55,0.036,1568);
+  if(huge)setTimeout(function(){var cc=getCtx();if(cc){sparkle(cc,10,0,0.032,2093);impact(cc,0.1,0.12);}},1450);
+  buzz(huge?[45,50,45,50,45,50,110]:[35,45,35,45,85]);
+ }
+ function freeSpin(extra){
+  var c=getCtx();if(!c)return;
+  duckMusic(2000);
+  for(var d=0;d<10;d++)snare(c,d*0.045,0.035+d*0.006,(d%2?0.35:-0.35));
+  riser(c,0,0.5,0.055);
+  impact(c,0.48,0.15);
+  cheer(c,0.45,1.5,0.05);
+  drumGroove(c,8,0.17,0.1);
+  var seq=extra?[659.25,880,1174.66,1567.98,2093]:[523.25,659.25,783.99,1046.5,1318.51,1567.98];
+  for(var i=0;i<seq.length;i++){
+   tone(c,{f0:seq[i],dur:0.72,t0:0.52+i*0.1,vol:0.095,type:"triangle",verb:0.6,echo:0.25,harm:0.5,harmRatio:2.76});
+   tone(c,{f0:seq[i]*2,dur:0.42,t0:0.52+i*0.1,vol:0.038,type:"sine",verb:0.6});
+   tone(c,{f0:seq[i]/2,dur:0.5,t0:0.52+i*0.1,vol:0.045,type:"sawtooth",filter:1600,filterEnd:800,verb:0.35});
+  }
+  sparkle(c,14,0.95,0.036,2093);
+  coinShower(c,16,0.7,0.048);
+  coinWave(1250,14,0.046);
+  buzz([35,45,35,45,90]);
+ }
+ function unlucky(){
+  var c=getCtx();if(!c)return;
+  whoosh(c,0,0.9,0.075,false);
+  noise(c,{dur:1.0,vol:0.06,f0:900,f1:90,filterType:"lowpass",q:0.6,verb:0.4});
+  [392,370,311.1,233.1].forEach(function(f,i){
+   tone(c,{f0:f,f1:f*0.94,dur:0.42,t0:i*0.16,vol:0.06,type:"triangle",verb:0.45,sub:0.35});
+  });
+  thump(c,0.55,0.11,0);buzz(90);
+ }
+ function error(){
+  var c=getCtx();if(!c)return;
+  tone(c,{f0:196,dur:0.14,vol:0.055,type:"square",filter:900});
+  tone(c,{f0:155.6,dur:0.2,t0:0.13,vol:0.055,type:"square",filter:800});
+  buzz([30,35,30]);
+ }
+ function betChange(up){
+  var c=getCtx();if(!c)return;
+  coin(c,0,0.042,up?0.25:-0.25);
+  tone(c,{f0:up?740:880,f1:up?1180:587,dur:0.13,vol:0.04,type:"triangle",harm:0.3});
+ }
+ function featureToggle(state){
+  var c=getCtx();if(!c)return;
+  noise(c,{dur:0.035,vol:0.04,f0:2600,f1:1400});
+  tone(c,{f0:state?660:880,f1:state?1320:523,dur:0.16,t0:0.025,vol:0.05,type:"sine",verb:0.25,harm:0.3});
+ }
+ function buy(){
+  var c=getCtx();if(!c)return;
+  for(var i=0;i<8;i++)coin(c,i*0.05,0.045,-0.5+i*0.14);
+  tone(c,{f0:1568,dur:0.4,t0:0.34,vol:0.05,type:"sine",verb:0.5,harm:0.35,harmRatio:2.76});
+ }
+ function summary(){
+  var c=getCtx();if(!c)return;
+  duckMusic(2000);
+  riser(c,0,0.4,0.05);
+  impact(c,0.38,0.14);
+  cheer(c,0.35,1.5,0.05);
+  drumGroove(c,8,0.17,0.1);
+  [523.25,659.25,783.99,1046.5,1318.51].forEach(function(f,i){
+   tone(c,{f0:f,dur:0.85,t0:0.42+i*0.11,vol:0.082,type:"triangle",verb:0.6,echo:0.25,harm:0.42});
+   tone(c,{f0:f/2,dur:0.7,t0:0.42+i*0.11,vol:0.045,type:"sawtooth",filter:1700,filterEnd:800,verb:0.35});
+  });
+  coinShower(c,20,0.5,0.052);
+  coinWave(1100,16,0.048);
+  sparkle(c,12,0.8,0.034,2093);
+  buzz([35,45,35,45,90]);
+ }
+ function uiClick(){
+  // 操作反馈音独立于游戏音效静音开关：静音时仍保留轻微点击提示。
+  var c=getCtx(true);if(!c)return;
+  function play(){
+   noise(c,{dur:0.025,vol:0.02,f0:3400,f1:2100,q:1.8});
+   tone(c,{f0:780,f1:590,dur:0.055,vol:0.02,type:"sine"});
+  }
+  if(c.state==="running")play();
+  else{try{var p=c.resume();if(p&&p.then)p.then(function(){if(ctx===c&&c.state==="running")play();}).catch(function(){});}catch(e){}}
+ }
+
+ /* ---------- 背景音乐（生成式，低音量） ---------- */
+ function musicNote(c,f,t0,dur,vol,type,pan){
+  // 直接排程到 musicBus，不走 sfxBus，避免与事件音效互相抢音量
+  var g=c.createGain();g.connect(musicBus);
+  if(c.createStereoPanner&&pan){var p=c.createStereoPanner();p.pan.value=pan;g.disconnect();g.connect(p);p.connect(musicBus);}
+  envelope(g,t0,dur,vol,0.03);
+  var o=c.createOscillator();o.type=type||"triangle";o.frequency.value=f;
+  var og=c.createGain();og.gain.value=1;o.connect(og);og.connect(g);
+  var h=c.createOscillator();h.type="sine";h.frequency.value=f*2;
+  var hg=c.createGain();hg.gain.value=0.22;h.connect(hg);hg.connect(g);
+  o.start(t0);o.stop(t0+dur+0.05);h.start(t0);h.stop(t0+dur+0.05);
+ }
+ function scheduleMusic(){
+  if(!ctx||!on||!musicWanted||ctx.state!=="running")return;
+  var c=ctx,stepDur=musicMode==="mj"?0.46:0.40;
+  if(nextNoteTime<c.currentTime+0.05)nextNoteTime=c.currentTime+0.08;
+  // nr: A 小调霓虹氛围；mj: 五声音阶拨弦感
+  var chords=musicMode==="mj"
+   ?[[220,261.63,329.63],[196,246.94,293.66],[174.61,220,261.63],[196,261.63,329.63]]
+   :[[110,220,261.63,329.63],[87.31,174.61,220,261.63],[130.81,196,261.63,329.63],[98,196,246.94,293.66]];
+  var pluckScale=musicMode==="mj"?[440,523.25,587.33,659.25,783.99,880]
+                                 :[440,523.25,659.25,783.99,880,1046.5];
+  while(nextNoteTime<c.currentTime+0.45){
+   var bar=Math.floor(musicStep/8)%chords.length,beat=musicStep%8,ch=chords[bar];
+   if(beat===0){
+    musicNote(c,ch[0],nextNoteTime,stepDur*7.5,0.045,"sine",0);
+    for(var i=1;i<ch.length;i++)
+     musicNote(c,ch[i],nextNoteTime,stepDur*7.5,0.014,"triangle",(i-1.5)*0.3);
+   }
+   if(beat===4)musicNote(c,ch[0]*1.5,nextNoteTime,stepDur*3.5,0.026,"sine",0);
+   // 确定性伪随机拨弦，避免每小节完全重复又不至于杂乱
+   var seed=Math.sin(musicStep*12.9898)*43758.5453,frac=seed-Math.floor(seed);
+   if(frac>0.42){
+    var idx=Math.floor(frac*97)%pluckScale.length;
+    musicNote(c,pluckScale[idx],nextNoteTime,0.55,0.02,"triangle",frac*1.2-0.6);
+   }
+   musicStep++;nextNoteTime+=stepDur;
+  }
+ }
+ function fadeMusic(target,seconds){
+  if(!ctx||!musicBus)return;
+  var t=ctx.currentTime;
+  try{
+   musicBus.gain.cancelScheduledValues(t);
+   musicBus.gain.setValueAtTime(musicBus.gain.value,t);
+   musicBus.gain.linearRampToValueAtTime(target,t+seconds);
+  }catch(e){musicBus.gain.value=target;}
+ }
+ function duckMusic(ms){
+  // 庆祝音效期间压低背景音乐，结束后自动恢复
+  if(!musicWanted||!on)return;
+  fadeMusic(0.22,0.12);
+  setTimeout(function(){if(musicWanted&&on)fadeMusic(0.85,0.7);},ms||1800);
+ }
+ function startMusic(mode){
+  musicWanted=true;if(mode)musicMode=mode;
+  if(!on)return;
+  var c=getCtx();if(!c)return;
+  fadeMusic(0.85,1.2);
+  if(!musicTimer){musicStep=0;nextNoteTime=0;musicTimer=setInterval(scheduleMusic,140);scheduleMusic();}
+ }
+ function stopMusic(){
+  musicWanted=false;
+  fadeMusic(0,0.45);
+  if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
+ }
+ function toggle(){
+  on=!on;try{localStorage.setItem("SSS_SFX",on?"1":"0");}catch(e){}
+  if(on){
+   var c=getCtx(true);
+   if(c){
+    var play=function(){tone(c,{f0:880,f1:1320,dur:0.16,vol:0.06,type:"sine",verb:0.3,harm:0.3});};
+    if(c.state==="running")play();
+    else{try{var p=c.resume();if(p&&p.then)p.then(function(){if(ctx===c&&c.state==="running")play();}).catch(function(){});}catch(e){}}
+   }
+   if(musicWanted)startMusic(musicMode);
+  }else{
+   // 静音立即停掉背景音乐排程；musicWanted 保留，重新打开时在游戏内自动恢复
+   fadeMusic(0,0.2);
+   if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
+   if(navigator.vibrate){try{navigator.vibrate(0);}catch(e){}}
+  }
+  return on;
+ }
+ function isOn(){return on;}
+ function unlock(){getCtx(true);}
+ return {clear:clear,bigWin:bigWin,freeSpin:freeSpin,uiClick:uiClick,toggle:toggle,isOn:isOn,unlock:unlock,
+  spinStart:spinStart,reelTick:reelTick,reelStop:reelStop,drop:drop,winLine:winLine,winSmall:winSmall,
+  unlucky:unlucky,error:error,betChange:betChange,featureToggle:featureToggle,buy:buy,summary:summary,
+  startMusic:startMusic,stopMusic:stopMusic};
+})();
+
+// 界面点击反馈；已有专属音效的游戏按钮不叠加普通点击音。
+(function(){
+ var ownSound={gSpin:1,gBetUp:1,gBetDown:1,gMax:1,gAuto:1,gTurbo:1,gBuy:1,fsSfx:1};
+ document.addEventListener("click",function(e){
+   var target=e.target;
+   var control=target&&target.closest?target.closest("button,[role=button],.tab"):null;
+   if(!control||control.disabled||control.getAttribute("data-no-ui-sfx")==="true")return;
+   if(control.id&&ownSound[control.id])return;
+   SFX.uiClick();
+ },true);
+})();
+
+/* ================= 服务器账号与余额 =================
+   账号、余额、免费旋转状态和充值记录都以服务器返回为准；
+   浏览器本地只保存云更新版本号和未完成请求的幂等编号。 */
+var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[]};
+var App={
+ data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
+ save:function(){try{localStorage.setItem("SSS_VERSION",this.data.version||"initial");}catch(e){}},
+ user:function(){return ServerState.user;}
+};
+function fetchTimeout(url,opts,ms){
+ return new Promise(function(resolve,reject){
+ var done=false;
+ var timer=setTimeout(function(){
+ if(!done){done=true;var err=new Error("请求超时");err.code="TIMEOUT";reject(err);}
+ },ms);
+ fetch(url,opts).then(function(r){
+ if(!done){done=true;clearTimeout(timer);resolve(r);}
+ },function(e){
+ if(!done){done=true;clearTimeout(timer);e.code=e.code||"NETWORK";reject(e);}
+ });
+ });
+}
+async function apiRequest(path,opts){
+ if(location.protocol==="file:"){
+ var localErr=new Error("本地文件无法连接服务器，请打开固定游戏链接游玩");
+ localErr.code="LOCAL_FILE";
+ throw localErr;
+ }
+ opts=opts||{};
+ var headers=Object.assign({"X-SSS-Request":"1"},opts.headers||{});
+ var res=await fetchTimeout(path,Object.assign({},opts,{
+ cache:"no-store",
+ credentials:"same-origin",
+ headers:headers
+ }),45000);
+ var data=null;
+ try{data=await res.json();}catch(e){}
+ if(!res.ok||!data||data.ok!==true){
+ var err=new Error((data&&data.message)||"服务器暂时不可用，请稍后再试");
+ err.code=(data&&data.code)||("HTTP_"+res.status);
+ err.status=res.status;
+ throw err;
+ }
+ return data;
+}
+function applyServerState(data){
+ if(!data)return;
+ if(Object.prototype.hasOwnProperty.call(data,"authenticated")){
+ ServerState.authenticated=!!data.authenticated;
+ ServerState.user=data.user||null;
+ }
+ if(data.user){
+ ServerState.authenticated=true;
+ ServerState.user=data.user;
+ }
+ if(Array.isArray(data.orders))ServerState.orders=data.orders;
+ if(Array.isArray(data.g28History)){
+ ServerState.g28History=data.g28History;
+ if(window.G28)G28.history=data.g28History;
+ }
+ ServerState.loaded=true;
+ syncOuter();
+}
+async function refreshServerState(showError){
+ try{
+ var data=await apiRequest("/api/state",{method:"GET"});
+ applyServerState(data);
+ return data;
+ }catch(e){
+ ServerState.loaded=true;
+ syncOuter();
+ if(showError)toast("连接服务器失败",e.message||"请稍后再试",2800);
+ return null;
+ }
+}
+function isLoggedIn(){return !!(ServerState.authenticated&&ServerState.user);}
+function requireLogin(){
+ if(isLoggedIn())return true;
+ toast("请先登录","登录后余额和游戏结果会保存在服务器账号里",2400);
+ openRegister();
+ return false;
+}
+function getBalanceValue(){
+ return ServerState.user?Number(ServerState.user.balanceCents||0)/100:0;
+}
+function setBalanceValue(){
+ // 兼容旧调用：余额只能由服务器修改，这里只刷新显示。
+ syncOuter();
+}
+function syncOuter(){
+ var user=ServerState.user;
+ var name=user?user.username:"未登录";
+ $("homeAccount").textContent=name;$("mineAccount").textContent=name;
+ var bal=getBalanceValue();
+ $("homeBalance").textContent=fmtY(bal);$("mineBalance").textContent=fmtY(bal);
+ if(window.Game&&Game.syncServerState)Game.syncServerState(user);
+ else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
+ if(window.G28&&G28.booted)g28RenderBets();
+ renderOrders();
+}
+function renderOrders(){
+ var ol=$("orderList");if(!ol)return;
+ var arr=ServerState.orders||[];
+ if(!arr.length){ol.textContent=isLoggedIn()?"暂无记录":"登录后查看充值记录";return;}
+ ol.innerHTML=arr.slice(0,30).map(function(o){
+ var time=o.time?new Date(o.time).toLocaleString("zh-CN",{hour12:false}):"";
+ var amount=Number(o.amountCents||0)/100;
+ return '<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1ecfb"><span>'+esc(maskCard(o.card))+'</span><span style="font-weight:800;color:#22b573">+'+fmtY(amount)+'</span><span style="color:#93a;font-size:11px">'+esc(time)+'</span></div>';
+ }).join("");
+}
+function showTab(name){
+ ["home","game","recharge","mine"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
+ var map={home:"大厅",game:"游戏入口",recharge:"充值",mine:"我的"};
+ $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
+}
+function openRegister(){
+ openSheet("注册 / 登录",
+ '<div style="display:flex;flex-direction:column;gap:8px">'+
+ '<input class="input" id="rgName" placeholder="账号名称" autocomplete="username">'+
+ '<input class="input" id="rgPass" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">'+
+ '<div style="font-size:12px;color:#7b7098;line-height:1.6">账号和余额保存在服务器，换手机登录同一账号也能继续玩。注册赠送 ¥1000 娱乐余额。</div>'+
+ '<div class="row" style="gap:8px"><button class="btn" id="rgDo" style="flex:1">注册</button><button class="btn sec" id="lgDo" style="flex:1">登录</button></div></div>');
+ async function submit(action){
+ var btn=action==="register"?$("rgDo"):$("lgDo");
+ var old=btn.textContent;
+ btn.disabled=true;btn.textContent=action==="register"?"注册中…":"登录中…";
+ try{
+ var data=await apiRequest("/api/auth",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({action:action,username:$("rgName").value.trim(),password:$("rgPass").value})
+ });
+ applyServerState(data);
+ $("mask").hidden=true;
+ toast(action==="register"?"注册成功":"登录成功",data.message||"");
+ }catch(e){
+ toast(action==="register"?"注册失败":"登录失败",e.message||"请稍后再试",2800);
+ }finally{
+ btn.disabled=false;btn.textContent=old;
+ }
+ }
+ $("rgDo").onclick=function(){submit("register");};
+ $("lgDo").onclick=function(){submit("login");};
+}
+async function logoutAccount(){
+ try{
+ var data=await apiRequest("/api/auth",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({action:"logout"})
+ });
+ applyServerState(data);
+ toast("已退出登录");
+ }catch(e){
+ toast("退出失败",e.message||"请稍后再试",2400);
+ }
+}
+/* 云更新：打开游戏自动检查 version.json，有新版自动刷新到最新 */
+async function cloudUpdate(manual){
+ if(manual)toast("正在检查更新…");
+ try{
+ var res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+ if(res.ok){
+  var j=await res.json();
+  var latest=j.build||j.version;
+  var current=window.SSS_BUILD||App.data.version;
+  if(latest&&latest!==current){
+   var guard="SSS_UPDATED_"+latest;
+   if(sessionStorage.getItem(guard)){
+    if(manual)toast("新版本部署中","请稍等片刻再打开");
+    return;
+   }
+   sessionStorage.setItem(guard,"1");
+   App.data.version=latest;App.save();
+   toast("发现新版本","正在自动更新…");
+   if(window.caches){var ks=await caches.keys();for(var i=0;i<ks.length;i++)await caches.delete(ks[i]);}
+   if(navigator.serviceWorker){
+    var regs=await navigator.serviceWorker.getRegistrations();
+    for(var r=0;r<regs.length;r++)await regs[r].unregister();
+   }
+   setTimeout(function(){
+    var u=new URL(location.href);u.searchParams.set("v",latest);location.replace(u.toString());
+   },700);
+   return;
+  }
+ }
+ }catch(e){}
+ if(manual)toast("当前已是最新版本");
+}
+
+/* ================= 服务器端卡密验证 =================
+   浏览器只把卡密发给同站 /api/redeem；T3 密钥只存在 Cloudflare Secret 中。
+   验证成功后金额直接进入服务器账号余额。 */
+function maskCard(code){
+ code=String(code||"").trim();
+ if(code.indexOf("****")>=0)return code;
+ if(code.length<=8)return code.slice(0,2)+"****";
+ return code.slice(0,4)+"****"+code.slice(-4);
+}
+function redeemDeviceId(){
+ var id="";
+ try{id=localStorage.getItem("SSS_DEVICE_ID")||"";}catch(e){}
+ if(!id){
+ id="web-"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);
+ try{localStorage.setItem("SSS_DEVICE_ID",id);}catch(e){}
+ }
+ return id;
+}
+function newRequestId(){
+ try{
+ if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();
+ }catch(e){}
+ return "req-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,14)+Math.random().toString(36).slice(2,10);
+}
+async function cardLocalKey(code){
+ var text=String(code||"").replace(/\s+/g,"");
+ try{
+ if(window.crypto&&crypto.subtle&&window.TextEncoder){
+ var digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+ return "sha256:"+Array.from(new Uint8Array(digest)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
+ }
+ }catch(e){}
+ var h1=0x811c9dc5,h2=0x01000193;
+ for(var i=0;i<text.length;i++){h1=Math.imul(h1^text.charCodeAt(i),0x01000193);h2=Math.imul(h2+text.charCodeAt(i),0x85ebca6b);}
+ return "local:"+(h1>>>0).toString(16)+":"+(h2>>>0).toString(16)+":"+text.length;
+}
+function pendingRedeems(){
+ try{return JSON.parse(localStorage.getItem("SSS_PENDING_REDEEMS")||"{}")||{};}catch(e){return{};}
+}
+function savePendingRedeems(map){
+ try{localStorage.setItem("SSS_PENDING_REDEEMS",JSON.stringify(map));}catch(e){}
+}
+async function serverPing(){
+ var btn=$("serverPing"),old=btn.textContent;
+ btn.disabled=true;btn.textContent="检测中…";
+ try{
+ var data=await apiRequest("/api/redeem",{method:"GET"});
+ await refreshServerState(false);
+ toast("连接正常",data.message||"卡密验证服务已就绪",2200);
+ }catch(e){
+ toast("连接异常",e.message||"卡密验证服务尚未就绪",2800);
+ }finally{
+ btn.disabled=false;btn.textContent=old;
+ }
+}
+async function rechargeCard(){
+ if(!requireLogin())return;
+ var code=$("cardInput").value.replace(/\s+/g,"");
+ if(!code){toast("请输入卡密");return;}
+ var localKey=await cardLocalKey(code);
+ var pending=pendingRedeems();
+ var requestId=pending[localKey]||newRequestId();
+ pending[localKey]=requestId;
+ savePendingRedeems(pending);
+
+ var btn=$("cardSubmit"),old=btn.textContent;
+ btn.disabled=true;btn.textContent="服务器验证中…";
+ try{
+ var result=await apiRequest("/api/redeem",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({code:code,deviceId:redeemDeviceId(),requestId:requestId})
+ });
+ delete pending[localKey];savePendingRedeems(pending);
+ applyServerState(result);
+ $("cardInput").value="";
+ toast("充值成功","到账 "+fmtY(Number(result.amountCents||0)/100)+" · 已进入服务器余额",2600);
+ }catch(e){
+ if(e.code==="USED"||e.code==="BAD_CARD"){
+ delete pending[localKey];savePendingRedeems(pending);
+ }
+ if(e.code==="UNAUTHORIZED"){
+ ServerState.authenticated=false;ServerState.user=null;syncOuter();openRegister();
+ }
+ var hint=(e.code==="NETWORK"||e.code==="TIMEOUT")?"。可用同一张卡密重试，不会重复到账":"";
+ toast("充值失败",(e.message||"未通过服务器验证")+hint,3200);
+ }finally{
+ btn.disabled=false;btn.textContent=old;
+ }
+}
+
+/* ================= 通用游戏 ================= */
+(function(root){
+"use strict";
+var $n=function(id){return document.getElementById(id);};
+
+var SYMBOLS={
+ J:{label:"J",tier:"low",weight:14,pay:[0.06,0.12,0.35,1]},
+ Q:{label:"Q",tier:"low",weight:13,pay:[0.06,0.14,0.4,1.2]},
+ K:{label:"K",tier:"low",weight:12,pay:[0.08,0.16,0.5,1.5]},
+ A:{label:"A",tier:"low",weight:11,pay:[0.08,0.2,0.6,2]},
+ pistol:{label:"手枪",tier:"mid",weight:9,pay:[0.1,0.25,0.8,2.5]},
+ compass:{label:"罗盘",tier:"mid",weight:8,pay:[0.12,0.3,1,3.5]},
+ map:{label:"藏宝图",tier:"mid",weight:7,pay:[0.15,0.4,1.4,5]},
+ cannon:{label:"加农炮",tier:"mid",weight:6,pay:[0.2,0.5,1.8,6]},
+ wench:{label:"女船长",tier:"top",weight:4,pay:[0.3,0.8,3,10]},
+ captain:{label:"船长",tier:"top",weight:3,pay:[0.4,1.2,5,18]},
+ wild:{label:"百搭",tier:"wild",weight:1,pay:[0.5,2,8,30]},
+ scatter:{label:"勋章",tier:"scatter",weight:1,pay:[1,3,10,30]}
+};
+var NAMES=Object.keys(SYMBOLS);
+var WEIGHTS=NAMES.map(function(k){return SYMBOLS[k].weight;});
+var WIN_SYMBOLS=NAMES.filter(function(k){return k!=="scatter";});
+var MAX_WILDS=5;
+
+var MJ_LABELS={J:"一索",Q:"二筒",K:"三筒",A:"五筒",pistol:"三索",compass:"五索",map:"八萬",cannon:"中",wench:"發",captain:"九萬",wild:"百搭",scatter:"胡"};
+var MJ_COLORS={J:"#128a2a",Q:"#1e4fa8",K:"#1e4fa8",A:"#1e4fa8",pistol:"#128a2a",compass:"#128a2a",map:"#1e4fa8",cannon:"#c11f1f",wench:"#128a2a",captain:"#1e4fa8",wild:"#8a2a00",scatter:"#b22016"};
+
+var MJ_LADDER=[1,1.5,2,2.5,3,4,5,6];
+var CONFIG={
+ nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:10,perExtra:4,maxFree:50,buyFree:true,barrel:false,freeDouble:false,multLadder:null,payScale:0.66,theme:"theme-nr"},
+ mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[],freeEnabled:false,scatterEnabled:false,baseFree:0,perExtra:0,maxFree:0,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,payScale:0.75,theme:"theme-mj"}
+};
+var REELS=6;
+var GILD_RATE=0.07,FREE_GILD_RATE=0.16;
+var BET_LEVELS=[100,200,500,1000,2000,5000,10000];
+var S={mode:"nr",cfg:CONFIG.nr,bet:100,busy:false,turbo:false,auto:0,autoTimer:null,freeLeft:0,balance:0,freeWinAcc:0,barrel:2,booted:false,lastMode:null};
+
+/* 图案权重仅用于转动动画的视觉随机，最终图案由服务器返回。 */
+
+function pick(weights){
+ var t=0,i;for(i=0;i<weights.length;i++)t+=weights[i];
+ if(t<=0)return 0;
+ var r=Math.random()*t,acc=0;
+ for(i=0;i<weights.length;i++){acc+=weights[i];if(r<acc)return i;}
+ return weights.length-1;
+}
+
+function weightsForCol(c,allowWild){
+ var w=WEIGHTS.slice();
+ var wi=NAMES.indexOf("wild"),si=NAMES.indexOf("scatter");
+ if(S.cfg.noWildCols.indexOf(c)>=0)w[wi]=0;
+ if(!allowWild)w[wi]=0;
+ if(!S.cfg.scatterEnabled)w[si]=0;
+ return w;
+}
+function gildChance(c,mode){
+ if((S.cfg.noGildCols||[]).indexOf(c)>=0)return 0;
+ if(mode==="free"&&S.cfg.freeGildForceCols.indexOf(c)>=0)return 1;
+ return mode==="free"?FREE_GILD_RATE:GILD_RATE;
+}
+/* 发牌、连锁消除、免费旋转次数和中奖金额全部由服务器计算。 */
+var ART={},MJ_ART={},SYM_CACHE={},CELLS=[];
+var TIER_GEM={low:"#7ab8d8",mid:"#b48ae0",top:"#e06a7a",wild:"#ffd15c",scatter:"#3ec8b0"};
+function symHTML(key,gold){
+ var ck=S.mode+"|"+key+"|"+(gold?1:0);
+ if(SYM_CACHE[ck])return SYM_CACHE[ck];
+ var html;
+ if(S.mode==="mj"){
+ var cls="mj-tile";if(gold)cls+=" gold";if(key==="wild")cls+=" wild";if(key==="scatter")cls+=" scatter";
+ html='<div class="'+cls+'"><svg viewBox="0 0 100 100"><g transform="translate(4 4) scale(0.92)">'+(MJ_ART[key]||"")+'</g></svg></div>';
+ }else{
+ var tier=SYMBOLS[key].tier;
+ html='<div class="sym tier-'+tier+(gold?" gilded":"")+'"><svg viewBox="0 0 100 100"><g transform="translate(5 1) scale(0.9)">'+(ART[key]||"")+'</g><path d="M50 89 l7.5 7.5 -7.5 7.5 -7.5-7.5Z" fill="'+(TIER_GEM[tier]||"#ffd15c")+'" stroke="#2a1808" stroke-width="1.6"/></svg></div>';
+ }
+ SYM_CACHE[ck]=html;
+ return html;
+}
+function spinSymHTML(key,gold){
+ // 转动时也显示图案，配合 spin-blur 动态模糊
+ return symHTML(key,gold);
+}
+function buildReels(){
+ var host=$n("gReels");host.innerHTML="";CELLS=[];
+ for(var c=0;c<REELS;c++){
+ var col=document.createElement("div");col.className="g-reel";
+ var colCells=[];
+ for(var r=0;r<S.cfg.rows;r++){
+ var cell=document.createElement("div");cell.className="g-cell";
+ cell.innerHTML=symHTML("J",false);
+ col.appendChild(cell);colCells.push(cell);
+ }
+ host.appendChild(col);CELLS.push(colCells);
+ }
+}
+function renderGrid(g,gold,popped){
+ for(var c=0;c<REELS;c++)for(var r=0;r<S.cfg.rows;r++){
+ var cell=CELLS[c][r];
+ cell.classList.remove("pop","clearing","gilding");
+ cell.innerHTML=symHTML(g[c][r],gold[c][r]);
+ }
+ if(popped&&popped.length){popped.forEach(function(p){CELLS[p[0]][p[1]].classList.add("pop");});}
+}
+function clearAnimClasses(){for(var c=0;c<REELS;c++)for(var r=0;r<S.cfg.rows;r++)CELLS[c][r].classList.remove("clearing","gilding","pop");}
+function highlight(wins){
+ for(var c=0;c<REELS;c++)for(var r=0;r<S.cfg.rows;r++){var el=CELLS[c][r].firstChild;if(el){el.classList.remove("win");el.classList.remove("win-transform");}}
+ wins.forEach(function(w){
+ w.cells.forEach(function(p){var el=CELLS[p[0]][p[1]].firstChild;if(el)el.classList.add("win");});
+ w.transform.forEach(function(p){var el=CELLS[p[0]][p[1]].firstChild;if(el)el.classList.add("win-transform");});
+ });
+}
+function updateMultBar(mult){
+ if(S.mode!=="mj")return;
+ var bs=$n("gMultbar").children;for(var i=0;i<bs.length;i++)bs[i].classList.toggle("on",Number(bs[i].dataset.m)===mult);
+}
+function updateBarrels(){
+ var host=$n("gBarrels");host.innerHTML="";
+ if(S.mode==="nr"&&S.cfg.barrel){[2,6,12,40].forEach(function(v){var d=document.createElement("div");d.className="g-barrel";if(S.freeLeft>0&&S.barrel===v)d.classList.add("hit");d.textContent="x"+v;host.appendChild(d);});}
+}
+function paint(){
+ if(ServerState.user)S.balance=Number(ServerState.user.balanceCents||0);
+ $n("gBalance").textContent=(S.balance/100).toFixed(2);
+ $n("gBet").textContent=(S.bet/100).toFixed(2);
+ $n("gWin").textContent="0.00";
+ updateBuy();
+}
+function updateBuy(){
+ var btn=$n("gBuy"),price=S.bet*16;
+ if(!S.cfg.buyFree){btn.hidden=true;return;}
+ btn.hidden=false;
+ $n("gBuyPrice").textContent="¥ "+(price/100).toFixed(2);
+ btn.disabled=S.busy||!isLoggedIn()||S.freeLeft>0||S.balance<price;
+}
+function updateFreeBar(){
+ var fb=$n("gFreebar");
+ if(S.cfg.freeEnabled&&S.freeLeft>0){fb.hidden=false;$n("gFreeNum").textContent=S.freeLeft;$n("gFreeSum").textContent="免费旋转已赢 ¥ "+(S.freeWinAcc/100).toFixed(2);}
+ else fb.hidden=true;
+}
+function gToast(main,sub,ms){var t=$n("gToast");t.innerHTML=esc(main)+(sub?'<span class="sub">'+esc(sub)+'</span>':"");t.hidden=false;clearTimeout(gToast._t);gToast._t=setTimeout(function(){t.hidden=true;},ms||1600);}
+function updateAnimSpeed(){
+ var root=$n("gameRoot");
+ if(S.turbo){root.style.setProperty("--pop-dur",".5s");root.style.setProperty("--clear-dur",".34s");}
+ else{root.style.setProperty("--pop-dur",".85s");root.style.setProperty("--clear-dur",".55s");}
+}
+
+function spinReels(finalGrid,finalGold,done){
+ var perCol=S.turbo?150:300,base=S.turbo?380:850,tickMs=S.turbo?50:95;
+ var weights=[];
+ for(var c0=0;c0<REELS;c0++)weights.push(weightsForCol(c0,true));
+ var scCum=[],scRun=0;
+ for(var c1=0;c1<REELS;c1++){
+ var scHere=0;
+ for(var r1=0;r1<S.cfg.rows;r1++)if(finalGrid[c1][r1]==="scatter")scHere++;
+ scRun+=scHere;scCum.push({here:scHere,soFar:scRun});
+ }
+ var start=performance.now(),lastTick=[0,0,0,0,0,0],stopped=[false,false,false,false,false,false];
+ function frame(now){
+ var elapsed=now-start,allDone=true;
+ for(var c=0;c<REELS;c++){
+ if(stopped[c])continue;
+ if(elapsed>=base+c*perCol){
+ stopped[c]=true;
+ for(var r=0;r<S.cfg.rows;r++)CELLS[c][r].innerHTML=symHTML(finalGrid[c][r],finalGold[c][r]);
+ if(window.SFX)SFX.reelStop(c,REELS,scCum[c].here>0,scCum[c].soFar);
+ if(c===REELS-1){setTimeout(done,S.turbo?70:180);return;}
+ }else{
+ allDone=false;
+ if(elapsed-lastTick[c]>=tickMs){
+ lastTick[c]=elapsed;
+ if(window.SFX)SFX.reelTick(c);
+ for(var r2=0;r2<S.cfg.rows;r2++){
+ var sym=NAMES[pick(weights[c])];
+ var gold=Math.random()<gildChance(c,"base");
+ CELLS[c][r2].innerHTML=spinSymHTML(sym,gold);
+ var fc=CELLS[c][r2].firstChild;
+ if(fc)fc.classList.add("spin-blur");
+ }
+ }
+ }
+ }
+ if(!allDone)requestAnimationFrame(frame);
+ }
+ requestAnimationFrame(frame);
+}
+function playFrames(frames,done){
+ var i=0;
+ function step(){
+ if(i>=frames.length){done();return;}
+ var f=frames[i];
+ var hasPop=f.popped&&f.popped.length;
+ renderGrid(f.grid,f.gold,f.popped);
+ if(hasPop&&window.SFX)SFX.drop(f.popped.length);
+ if(hasPop){
+ $n("gBanner").textContent="掉落中…";
+ setTimeout(afterDrop,S.turbo?420:850);
+ } else afterDrop();
+ function afterDrop(){
+ highlight(f.wins);
+ if(f.wins.length&&window.SFX)SFX.winLine(f.winCents,S.bet,f.mult,i);
+ $n("gBanner").textContent=f.wins.length?("中奖 ¥ "+(f.winCents/100).toFixed(2)+" · 倍率 x"+f.mult):("未中奖 · 倍率 x"+f.mult);
+ updateMultBar(f.mult);
+ if(S.mode==="nr")updateBarrels();
+ var delay=(f.wins&&f.wins.length)?(S.turbo?200:480):(S.turbo?80:180);
+ setTimeout(function(){
+ if(i<frames.length-1){
+ for(var c=0;c<REELS;c++)for(var r=0;r<S.cfg.rows;r++){var el=CELLS[c][r].firstChild;if(el&&el.classList.contains("win"))CELLS[c][r].classList.add("clearing");}
+ if(window.SFX){var clearCells=0;f.wins.forEach(function(w){clearCells+=w.cells.length;});SFX.clear(i,clearCells);}
+ setTimeout(function(){clearAnimClasses();i++;step();},S.turbo?280:560);
+ } else {i++;step();}
+ },delay);
+ }
+ }
+ step();
+}
+function stopAuto(){S.auto=0;clearTimeout(S.autoTimer);$n("gAutoN").textContent="0";$n("gAuto").classList.remove("on");}
+function cycleAuto(){var seq=[0,10,25,50,100];var i=seq.indexOf(S.auto);var n=seq[(i+1)%seq.length];if(n===0){stopAuto();return;}S.auto=n;$n("gAutoN").textContent=n;$n("gAuto").classList.add("on");if(!S.busy)doSpin();}
+function scheduleNext(delayMs){
+ // delayMs：大奖庆祝期间传入，自动/免费旋转等庆祝播完再继续
+ var wait=Math.max(S.turbo?200:650,delayMs||0);
+ if(S.cfg.freeEnabled&&S.freeLeft>0){S.autoTimer=setTimeout(doSpin,wait);return;}
+ if(S.auto>0){S.auto--;$n("gAutoN").textContent=S.auto;S.autoTimer=setTimeout(doSpin,wait);}
+}
+var freeOverlayTimer=null,freeOverlayMode=null;
+function spawnFreeCoins(){
+ var host=$n("gFreeCoins");host.innerHTML="";
+ for(var i=0;i<26;i++){
+ var s=document.createElement("span");s.className="g-coin";
+ var size=14+Math.random()*20;
+ s.style.left=(Math.random()*96)+"%";
+ s.style.width=size+"px";s.style.height=size+"px";
+ s.style.animationDelay=(Math.random()*2.6)+"s";
+ s.style.animationDuration=(2.4+Math.random()*1.8)+"s";
+ host.appendChild(s);
+ }
+}
+function showFreeOverlay(){
+ var ov=$n("gFreeOverlay");
+ ov.hidden=false;ov.classList.remove("ready");
+ spawnFreeCoins();
+ clearTimeout(freeOverlayTimer);
+ freeOverlayTimer=setTimeout(function(){
+ ov.classList.add("ready");
+ $n("gFreeHint").textContent=freeOverlayMode==="intro"?"准备好了，点击开始！":"点击领奖，继续游戏";
+ },5000);
+}
+function hideFreeOverlay(){
+ clearTimeout(freeOverlayTimer);
+ var ov=$n("gFreeOverlay");ov.hidden=true;ov.classList.remove("ready");
+}
+function showFreeIntro(count){
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ freeOverlayMode="intro";
+ $n("gFreeTitle").textContent="🎉 恭喜获得免费旋转！";
+ $n("gFreeSub").textContent="共 "+count+" 次免费旋转";
+ $n("gFreeAmt").hidden=true;
+ $n("gFreeBtn").textContent="▶ 开始免费旋转";
+ $n("gFreeHint").textContent="动画播放中，可随时点击开始";
+ showFreeOverlay();
+}
+function showSummary(amount){
+ if(window.SFX)SFX.summary();
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ freeOverlayMode="claim";
+ $n("gFreeTitle").textContent="🏆 免费旋转结束";
+ $n("gFreeSub").textContent="本次免费旋转共赢";
+ var amtEl=$n("gFreeAmt");amtEl.hidden=false;
+ $n("gFreeBtn").textContent="🎁 领奖";
+ $n("gFreeHint").textContent="动画播放中，可随时点击领奖";
+ showFreeOverlay();
+ var start=performance.now(),dur=1600;
+ function countUp(now){
+ var k=Math.min(1,(now-start)/dur);
+ var eased=1-Math.pow(1-k,3);
+ amtEl.textContent=fmtY(amount*eased/100);
+ if(k<1&&freeOverlayMode==="claim")requestAnimationFrame(countUp);
+ }
+ requestAnimationFrame(countUp);
+}
+function countUpWin(cents){
+ var el=$n("gWin");
+ if(cents<=0){el.textContent="0.00";return;}
+ var start=performance.now(),dur=S.turbo?350:750;
+ function tick(now){
+ var k=Math.min(1,(now-start)/dur);
+ var eased=1-Math.pow(1-k,3);
+ el.textContent=(cents*eased/100).toFixed(2);
+ if(k<1)requestAnimationFrame(tick);
+ }
+ requestAnimationFrame(tick);
+}
+function pendingSlotRequest(){
+ try{return JSON.parse(sessionStorage.getItem("SSS_PENDING_SLOT")||"null");}catch(e){return null;}
+}
+function savePendingSlotRequest(value){
+ try{
+ if(value)sessionStorage.setItem("SSS_PENDING_SLOT",JSON.stringify(value));
+ else sessionStorage.removeItem("SSS_PENDING_SLOT");
+ }catch(e){}
+}
+function slotRequestId(action,betCents){
+ var pending=pendingSlotRequest();
+ if(pending&&pending.requestId){
+ if(pending.action===action&&pending.game===S.mode&&pending.betCents===betCents){
+ return pending.requestId;
+ }
+ gToast("上一局结果待确认","请先按原游戏和原投注再点一次确认结果，不会重复扣款",3200);
+ return null;
+ }
+ var requestId=newRequestId();
+ savePendingSlotRequest({requestId:requestId,action:action,game:S.mode,betCents:betCents});
+ return requestId;
+}
+function clearPendingSlotOnDefiniteError(error){
+ var definite={
+ BAD_GAME:1,BAD_REQUEST:1,BAD_BET:1,BAD_ACTION:1,
+ INSUFFICIENT_BALANCE:1,STATE_CONFLICT:1,REQUEST_CONFLICT:1,
+ FREE_ACTIVE:1,UNAUTHORIZED:1,FORBIDDEN:1
+ };
+ if(error&&definite[error.code])savePendingSlotRequest(null);
+}
+function startWaitingReels(){
+ var weights=[];
+ for(var c=0;c<REELS;c++)weights.push(weightsForCol(c,true));
+ function tick(){
+ for(var col=0;col<REELS;col++){
+ for(var row=0;row<S.cfg.rows;row++){
+ var sym=NAMES[pick(weights[col])];
+ var gold=Math.random()<gildChance(col,"base");
+ CELLS[col][row].innerHTML=spinSymHTML(sym,gold);
+ var fc=CELLS[col][row].firstChild;
+ if(fc)fc.classList.add("spin-blur");
+ }
+ }
+ }
+ tick();
+ return setInterval(tick,S.turbo?55:90);
+}
+async function doSpin(){
+ if(S.busy)return;
+ if(window.SFX)SFX.unlock();
+ if(!requireLogin()){stopAuto();return;}
+ var serverUser=ServerState.user;
+ var mode=(S.mode==="nr"&&Number(serverUser.freeLeft||0)>0)?"free":"base";
+ var betCents=mode==="free"?Number(serverUser.freeBetCents||0):S.bet;
+ if(mode==="base"&&S.balance<betCents){
+ var aff=BET_LEVELS.filter(function(v){return v<=S.balance;});
+ if(aff.length){S.bet=aff[aff.length-1];paint();setTimeout(doSpin,180);return;}
+ stopAuto();gToast("余额不足","请先充值");if(window.SFX)SFX.error();return;
+ }
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ $n("gBanner").textContent="☁️ 云端发牌中…";
+ $n("gWin").textContent="0.00";
+ var requestId=slotRequestId("spin",betCents);
+ if(!requestId){S.busy=false;$n("gSpin").disabled=false;updateBuy();stopAuto();return;}
+ var waiting=startWaitingReels();
+ if(window.SFX)SFX.spinStart();
+ var response;
+ try{
+ response=await apiRequest("/api/spin",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({action:"spin",game:S.mode,betCents:betCents,requestId:requestId})
+ });
+ }catch(e){
+ clearInterval(waiting);
+ clearPendingSlotOnDefiniteError(e);
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();stopAuto();
+ if(e.code==="UNAUTHORIZED"){
+ ServerState.authenticated=false;ServerState.user=null;syncOuter();openRegister();
+ }
+ var hint=(e.code==="NETWORK"||e.code==="TIMEOUT"||e.code==="SERVER_ERROR")?"。再次点击旋转会用同一请求重试，不会重复扣款":"";
+ gToast("云端发牌失败",(e.message||"请稍后再试")+hint,3200);
+ if(window.SFX)SFX.error();
+ return;
+ }
+ clearInterval(waiting);
+ savePendingSlotRequest(null);
+ var res=response.result;
+ if(!res||!Array.isArray(res.frames)||!res.frames.length){
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();stopAuto();
+ gToast("云端结果异常","请刷新页面后查看服务器余额",3000);
+ return;
+ }
+ applyServerState(response);
+ S.bet=Number(res.betCents||betCents);
+ mode=res.mode||mode;
+ paint();updateFreeBar();
+ var pendingFree=null;
+ if(mode==="base"&&res.freeSpins>0){
+ gToast("获得 "+res.freeSpins+" 次免费旋转！",S.cfg.title,1800);
+ pendingFree=false;
+ }else if(mode==="free"&&res.freeSpins>0){
+ gToast("免费旋转追加 +"+res.freeSpins,"剩余 "+S.freeLeft+" 次",1800);
+ pendingFree=true;
+ }
+ S.lastMode=mode;
+ spinReels(res.frames[0].grid,res.frames[0].gold,function(){
+ playFrames(res.frames,function(){
+ var totalCents=Number(res.totalCents||0);
+ countUpWin(totalCents);
+ var ratio=totalCents/Math.max(1,S.bet);
+ if(res.capped){gToast("已达赢分上限","本注额封顶 ¥ "+(Number(res.capCents||0)/100).toFixed(2),2200);if(window.SFX)SFX.bigWin(6);}
+ else if(res.event==="lucky"){gToast("SSS暴富！","额外获得 ¥ "+(Number(res.eventAmtCents||0)/100).toFixed(2),2600);if(window.SFX)SFX.bigWin(6);}
+ else if(ratio>=20){gToast("BIG WIN","¥ "+(totalCents/100).toFixed(2),1600);if(window.SFX)SFX.bigWin(6);}
+ else if(ratio>=8){gToast("高倍中奖","¥ "+(totalCents/100).toFixed(2),1500);if(window.SFX)SFX.bigWin(3);}
+ else if(totalCents>0&&window.SFX)SFX.winSmall(ratio);
+ if(pendingFree!==null&&window.SFX){var pf=pendingFree;setTimeout(function(){SFX.freeSpin(pf);},ratio>=8?800:220);}
+ var celebrateMs=0;
+ if(window.SFX&&SFX.isOn()){
+ if(res.capped||res.event==="lucky"||ratio>=20)celebrateMs=2500;
+ else if(ratio>=8)celebrateMs=1950;
+ else if(ratio>=4&&totalCents>0)celebrateMs=1700;
+ if(pendingFree!==null)celebrateMs=Math.max(celebrateMs,(ratio>=8?800:220)+2200);
+ }
+ var summaryNext=(mode==="free"&&S.freeLeft<=0&&S.cfg.freeEnabled);
+ var introFree=(mode==="base"&&pendingFree!==null);
+ var willContinue=!summaryNext&&!introFree&&((S.cfg.freeEnabled&&S.freeLeft>0)||S.auto>0);
+ if(celebrateMs>0&&willContinue){
+ $n("gSpin").disabled=true;updateBuy();
+ if(celebrateMs>=1950)$n("gBanner").textContent="🎉 大奖庆祝中…";
+ setTimeout(function(){
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();
+ if((S.cfg.freeEnabled&&S.freeLeft>0)||S.auto>0)$n("gBanner").textContent="继续旋转…";
+ },celebrateMs);
+ }else{
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();
+ }
+ if(summaryNext){
+ var acc=ServerState.user?Number(ServerState.user.freeWinCents||0):S.freeWinAcc;
+ updateFreeBar();
+ showSummary(acc);
+ }else if(introFree){
+ updateFreeBar();
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ setTimeout(function(){showFreeIntro(res.freeSpins);},ratio>=8?1400:820);
+ }else{
+ updateFreeBar();scheduleNext(celebrateMs>0?celebrateMs+60:0);
+ }
+ });
+ });
+}
+async function buyFree(){
+ if(!S.cfg.buyFree||S.busy)return;
+ if(window.SFX)SFX.unlock();
+ if(!requireLogin())return;
+ if(S.freeLeft>0){gToast("免费旋转进行中");return;}
+ var price=S.bet*16;
+ if(S.balance<price){gToast("余额不足","购买需要 "+fmtY(price/100));if(window.SFX)SFX.error();return;}
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ $n("gBanner").textContent="☁️ 服务器处理购买中…";
+ var requestId=slotRequestId("buyFree",S.bet);
+ if(!requestId){S.busy=false;$n("gSpin").disabled=false;updateBuy();return;}
+ var response;
+ try{
+ response=await apiRequest("/api/spin",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({action:"buyFree",betCents:S.bet,requestId:requestId})
+ });
+ }catch(e){
+ clearPendingSlotOnDefiniteError(e);
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();
+ if(e.code==="UNAUTHORIZED"){
+ ServerState.authenticated=false;ServerState.user=null;syncOuter();openRegister();
+ }
+ gToast("购买失败",e.message||"请稍后再试",3000);
+ if(window.SFX)SFX.error();
+ return;
+ }
+ savePendingSlotRequest(null);
+ applyServerState(response);
+ paint();updateFreeBar();
+ var count=Number(response.result&&response.result.freeSpins||S.cfg.baseFree);
+ gToast("购买成功","获得 "+count+" 次免费旋转");
+ if(window.SFX){SFX.buy();setTimeout(function(){SFX.freeSpin(false);},380);}
+ S.busy=true;$n("gSpin").disabled=true;updateBuy();
+ setTimeout(function(){showFreeIntro(count);},900);
+}
+function fmtPay(p){return String(Math.round(p*1000000)/1000000);}
+function showPaytable(){
+ var host=$n("gSheet");
+ var scale=S.cfg.payScale||1;
+ var list=NAMES.filter(function(k){return S.cfg.scatterEnabled||k!=="scatter";});
+ var cards=list.map(function(k){
+ var lab=S.mode==="mj"?(MJ_LABELS[k]||SYMBOLS[k].label):SYMBOLS[k].label;
+ var p=SYMBOLS[k].pay;
+ return '<div style="display:inline-block;width:46%;margin:2%;background:rgba(255,255,255,.06);border-radius:10px;padding:8px;text-align:center"><div style="width:58px;height:58px;margin:0 auto 5px">'+symHTML(k,false)+'</div><b>'+esc(lab)+'</b><br><small>3连 ×'+fmtPay(p[0]*scale)+' · 4连 ×'+fmtPay(p[1]*scale)+' · 5连 ×'+fmtPay(p[2]*scale)+' · 6连 ×'+fmtPay(p[3]*scale)+'</small></div>';
+ }).join("");
+ host.innerHTML='<h3>赔付表</h3><div>'+cards+'</div>'+
+ '<p>规则：前三列任意位置出现相同图案即中奖；第4~6列出现与前面列相同的图案即可直接升级 4/5/6 连，无额外条件；满足时消除该图案在所有列的全部相同图案（百搭参与中奖同样被消除），多个中奖图案赔付叠加。百搭替代除勋章外任意图案。单次旋转全盘最多 5 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。</p>'+
+ '<p>赢分上限：单局最高赢得投注的 250 倍，避免大起大落。</p>'+
+ (S.mode==="mj"
+ ?'<p>麻将夺宝：连锁倍率 1 / 1.5 / 2 / 2.5 / 3 / 4 / 5 / 6；第一列不生成金色；无免费旋转、无胡牌符号；第2~6列可出百搭。</p>'
+ :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发10次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率最高 ×4。</p>')+
+ '<p>极低概率幸运事件：SSS 暴富（额外 20~60 倍奖励）。</p>'+
+ '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×16）。</p>'+
+ '<button class="btn" style="margin-top:10px" onclick="document.getElementById(\'gModal\').hidden=true">关闭</button>';
+ $n("gModal").hidden=false;
+}
+function bind(){
+ $n("gSpin").onclick=function(){stopAuto();doSpin();};
+ $n("gBuy").onclick=buyFree;
+ $n("gBetUp").onclick=function(){var i=BET_LEVELS.indexOf(S.bet);S.bet=BET_LEVELS[Math.min(BET_LEVELS.length-1,i+1)];paint();if(window.SFX)SFX.betChange(true);};
+ $n("gBetDown").onclick=function(){var i=BET_LEVELS.indexOf(S.bet);S.bet=BET_LEVELS[Math.max(0,i-1)];paint();if(window.SFX)SFX.betChange(false);};
+ $n("gMax").onclick=function(){S.bet=BET_LEVELS[BET_LEVELS.length-1];paint();if(window.SFX){SFX.betChange(true);SFX.winSmall(2);}};
+ $n("gAuto").onclick=function(){cycleAuto();if(window.SFX)SFX.featureToggle(S.auto>0);};
+ $n("gTurbo").onclick=function(){S.turbo=!S.turbo;this.classList.toggle("on",S.turbo);updateAnimSpeed();if(window.SFX)SFX.featureToggle(S.turbo);};
+ $n("gFreeBtn").onclick=function(){
+ var mode=freeOverlayMode;freeOverlayMode=null;
+ hideFreeOverlay();
+ S.busy=false;$n("gSpin").disabled=false;updateBuy();
+ if(mode==="intro"){
+ if(window.SFX)SFX.featureToggle(true);
+ doSpin();
+ }else if(mode==="claim"){
+ if(window.SFX)SFX.buy();
+ if(S.auto>0)scheduleNext();
+ }
+ };
+ $n("gPayBtn").onclick=showPaytable;
+ $n("gRuleBtn").onclick=showPaytable;
+ $n("gModal").addEventListener("click",function(e){if(e.target===$n("gModal"))$n("gModal").hidden=true;});
+}
+function buildMultbar(){
+ var mb=$n("gMultbar");mb.innerHTML="";
+ if(S.mode==="mj"){
+ MJ_LADDER.forEach(function(m){var b=document.createElement("b");b.dataset.m=m;b.textContent="x"+m;mb.appendChild(b);});
+ }
+}
+function boot(mode){
+ if(!S.booted){bind();S.booted=true;}
+ stopAuto();
+ S.mode=mode;S.cfg=CONFIG[mode];
+ var root=$n("gameRoot");root.className="game-root "+S.cfg.theme;
+ $n("fsTitle").textContent=S.cfg.title;
+ $n("gBarrels").hidden=!(mode==="nr"&&S.cfg.barrel);
+ S.busy=false;$n("gSpin").disabled=false;hideFreeOverlay();freeOverlayMode=null;
+ $n("gMultbar").hidden=(mode!=="mj");
+ $n("gBuy").hidden=!S.cfg.buyFree;
+ if(ServerState.user){
+ S.balance=Number(ServerState.user.balanceCents||0);
+ S.freeLeft=Number(ServerState.user.freeLeft||0);
+ S.freeWinAcc=Number(ServerState.user.freeWinCents||0);
+ if(mode==="nr"&&S.freeLeft>0&&ServerState.user.freeBetCents)S.bet=Number(ServerState.user.freeBetCents);
+ }
+ buildMultbar();
+ buildReels();
+ var pattern=["J","Q","K","A","pistol","compass","map","cannon","wench","captain","wild","scatter"];
+ var grid=[],gold=[];
+ for(var c=0;c<REELS;c++){
+ var col=[],goldCol=[];
+ for(var r=0;r<S.cfg.rows;r++){
+ var sym=pattern[(c*2+r)%pattern.length];
+ if(mode==="mj"&&sym==="scatter")sym="J";
+ col.push(sym);goldCol.push(false);
+ }
+ grid.push(col);gold.push(goldCol);
+ }
+ renderGrid(grid,gold,[]);
+ $n("gBanner").textContent="☁️ 云端发牌 · 服务器余额";
+ paint();updateFreeBar();updateBarrels();updateAnimSpeed();
+}
+root.Game={
+ boot:boot,
+ syncBalance:function(cents){S.balance=cents;if(S.booted)paint();},
+ syncServerState:function(user){
+ if(user){
+ S.balance=Number(user.balanceCents||0);
+ S.freeLeft=Number(user.freeLeft||0);
+ S.freeWinAcc=Number(user.freeWinCents||0);
+ if(S.mode==="nr"&&S.freeLeft>0&&user.freeBetCents)S.bet=Number(user.freeBetCents);
+ }else{
+ S.balance=0;S.freeLeft=0;S.freeWinAcc=0;
+ }
+ if(S.booted){paint();updateFreeBar();}
+ },
+ stopAuto:stopAuto,
+ state:S
+};
+
+/* NEON 西部海盗手绘图案 + 麻将真牌面图案（与预览稿一致） */
+ART={"J": "\n    <path d=\"M36 20 h30 M51 20 v36 q0 17-17 17 q-14 0-16-12\" fill=\"none\" stroke=\"#1c0f04\" stroke-width=\"14\" stroke-linecap=\"round\" opacity=\".5\" transform=\"translate(2 2)\"/>\n    <path d=\"M36 20 h30 M51 20 v36 q0 17-17 17 q-14 0-16-12\" fill=\"none\" stroke=\"url(#gParchGold)\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n    <path d=\"M22 82 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M39 92 a11 9 0 1 1 22 0\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"4.6\" stroke-linecap=\"round\"/>\n    <circle cx=\"38\" cy=\"86\" r=\"1.7\" fill=\"#2a1808\"/><circle cx=\"50\" cy=\"82.5\" r=\"1.7\" fill=\"#2a1808\"/><circle cx=\"62\" cy=\"86\" r=\"1.7\" fill=\"#2a1808\"/>", "Q": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">Q</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">Q</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M35 21.25 L37.25 5.5 L45.2 13 L50 1.0 L54.8 13 L62.75 5.5 L65 21.25 Z\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"42.5\" cy=\"17.5\" r=\"2.1\" fill=\"#b23a2e\"/><circle cx=\"50\" cy=\"17.5\" r=\"2.4\" fill=\"#2e7a72\"/><circle cx=\"57.5\" cy=\"17.5\" r=\"2.1\" fill=\"#b23a2e\"/>\n    <circle cx=\"76\" cy=\"80\" r=\"6\" fill=\"#b23a2e\" stroke=\"#5f1a12\" stroke-width=\"1.6\"/>\n    <path d=\"M72 76 q4-4 8 0 q-4 3-8 0Z\" fill=\"#d86a5e\"/>\n    <path d=\"M76 86 q-2 6-8 8\" fill=\"none\" stroke=\"#2e7a3e\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>", "K": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">K</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">K</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M34 21.8 L36.4 5.0 L44.88 13 L50 0.1999999999999993 L55.12 13 L63.6 5.0 L66 21.8 Z\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"42.0\" cy=\"17.8\" r=\"2.24\" fill=\"#b23a2e\"/><circle cx=\"50\" cy=\"17.8\" r=\"2.56\" fill=\"#2e7a72\"/><circle cx=\"58.0\" cy=\"17.8\" r=\"2.24\" fill=\"#b23a2e\"/>\n    <path d=\"M76 64 h14 v10 q0 10-7 14 q-7-4-7-14Z\" fill=\"#7a1f2e\" stroke=\"#c9a45c\" stroke-width=\"2.2\"/>\n    <path d=\"M83 68 v14 M77 72 h12\" stroke=\"#ffd873\" stroke-width=\"2.4\"/>", "A": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">A</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">A</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <polygon points=\"50.0,76.0 52.6,82.4 59.5,82.9 54.3,87.4 55.9,94.1 50.0,90.5 44.1,94.1 45.7,87.4 40.5,82.9 47.4,82.4\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/><circle cx=\"50\" cy=\"86\" r=\"3\" fill=\"#7a5210\"/>", "pistol": "\n    <g transform=\"rotate(-13 52 52)\">\n      <path d=\"M88 22 q10-8 14-2 q-6 2-8 8Z\" fill=\"#e8e2d2\" opacity=\".75\"/>\n      <path d=\"M92 30 q12-4 14 3 q-8 0-12 4Z\" fill=\"#e8e2d2\" opacity=\".5\"/>\n      <rect x=\"34\" y=\"27\" width=\"56\" height=\"13\" rx=\"5\" fill=\"url(#gSteel)\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <path d=\"M40 31 h44 M40 36 h44\" stroke=\"#39436b\" stroke-width=\"1.4\" opacity=\".7\"/>\n      <rect x=\"82\" y=\"24\" width=\"11\" height=\"19\" rx=\"3\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <rect x=\"38\" y=\"21\" width=\"36\" height=\"6\" rx=\"3\" fill=\"#39436b\"/>\n      <path d=\"M86 21 l3-8 7 2 -3 7Z\" fill=\"#d7def5\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <path d=\"M29 33 h19 v17 h-19Z\" fill=\"#39436b\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"15.5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"10.5\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"1.6\" stroke-dasharray=\"3 3\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"4.6\" fill=\"#4a3208\"/>\n      <circle cx=\"43\" cy=\"46\" r=\"2.8\" fill=\"#4a3208\"/><circle cx=\"52\" cy=\"61\" r=\"2.8\" fill=\"#4a3208\"/>\n      <circle cx=\"34\" cy=\"61\" r=\"2.8\" fill=\"#4a3208\"/>\n      <path d=\"M35 66 L21 92 q-3 9 7 9.5 l11-.5 q7-.5 6-10 L40 68Z\" fill=\"url(#gWood)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M31 74 q6 8 4 18 M38 72 q5 8 3 18\" fill=\"none\" stroke=\"#4a2a10\" stroke-width=\"1.6\" opacity=\".8\"/>\n      <path d=\"M55 64 q12 1 11 13\" fill=\"none\" stroke=\"#d7def5\" stroke-width=\"3.8\" stroke-linecap=\"round\"/>\n      <path d=\"M33 33 l3-11 9 3 -4 9Z\" fill=\"#d7def5\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n    </g>", "compass": "\n    <path d=\"M50 4 v8\" stroke=\"#c9a45c\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>\n    <circle cx=\"50\" cy=\"6\" r=\"4.5\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"3\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"40\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.6\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"40\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"5\" stroke-dasharray=\"2.5 4.2\" opacity=\".65\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"32\" fill=\"url(#gParch)\" stroke=\"#7a5210\" stroke-width=\"2\"/>\n    <g stroke=\"#8a6a34\" stroke-width=\"1.6\">\n      <path d=\"M50 25 v6 M50 77 v6 M21 54 h6 M73 54 h6 M30 34 l4 4 M66 70 l4 4 M70 34 l-4 4 M34 70 l-4 4\"/>\n    </g>\n    <path d=\"M50 27 L57 54 L50 47 L43 54Z\" fill=\"#b23a2e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    <path d=\"M50 81 L57 54 L50 61 L43 54Z\" fill=\"#3a4a6e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    <path d=\"M23 54 L50 47 L43 54 L50 61Z\" fill=\"#c9a45c\" stroke=\"#2a1808\" stroke-width=\"1.2\"/>\n    <path d=\"M77 54 L50 47 L57 54 L50 61Z\" fill=\"#c9a45c\" stroke=\"#2a1808\" stroke-width=\"1.2\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"7\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"2.6\" fill=\"#b23a2e\"/>\n    <path d=\"M30 36 a26 26 0 0 1 14-10\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\".5\"/>\n    <text x=\"50\" y=\"21\" font-size=\"12\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#5f3c08\" font-family=\"Georgia,serif\">N</text>", "map": "\n    <g transform=\"rotate(-5 50 52)\">\n      <path d=\"M14 22 q10-5 20-1 q16-5 32 0 q12-4 20 2 l-3 52 q-12 6-24 1 q-18 5-32-1 q-10 3-16-3Z\"\n        fill=\"url(#gParch)\" stroke=\"#7a5210\" stroke-width=\"2.6\" stroke-linejoin=\"round\"/>\n      <path d=\"M20 30 q14 4 28 0 M20 70 q16-4 30 0\" fill=\"none\" stroke=\"#b8934e\" stroke-width=\"1.4\" opacity=\".8\"/>\n      <ellipse cx=\"36\" cy=\"44\" rx=\"15\" ry=\"10\" fill=\"#8aa85e\" stroke=\"#5f7a3a\" stroke-width=\"1.8\"/>\n      <path d=\"M36 44 q1-12 7-16 M43 28 q-8-4-13 1 M43 28 q2-8 10-8 M43 28 q9-3 12 4\" fill=\"none\" stroke=\"#2e7a3e\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M22 72 q4-4 8 0 q4 4 8 0 M58 76 q4-4 8 0 q4 4 8 0\" fill=\"none\" stroke=\"#2e7a9e\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>\n      <path d=\"M24 68 q16-14 28-10 t20-16\" fill=\"none\" stroke=\"#7a3c1e\" stroke-width=\"2.8\" stroke-dasharray=\"5 4.5\" stroke-linecap=\"round\"/>\n      <path d=\"M66 34 l13 13 M79 34 L66 47\" stroke=\"#b23a2e\" stroke-width=\"5.5\" stroke-linecap=\"round\"/>\n      <g transform=\"translate(70 62)\">\n        <path d=\"M-10 8 h22 l-4 6 h-14Z\" fill=\"#5f3c1e\"/>\n        <path d=\"M1 8 V-10 M1-10 l10 12 H1 M1-6 l-8 10 h8\" fill=\"none\" stroke=\"#3a2410\" stroke-width=\"2\"/>\n        <path d=\"M1-10 l10 12 H1Z\" fill=\"#f0e2c0\" stroke=\"#8a6a34\"/>\n      </g>\n      <circle cx=\"24\" cy=\"68\" r=\"4\" fill=\"#b23a2e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    </g>", "cannon": "\n    <g>\n      <path d=\"M14 36 L72 18 q11-3 12 7 l1 9 q1 10-10 12 L24 56Z\" fill=\"url(#gSteel)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M30 32 l5 21 M48 27 l5 21 M64 22 l5 21\" stroke=\"url(#gBrass)\" stroke-width=\"5\"/>\n      <rect x=\"76\" y=\"14\" width=\"12\" height=\"26\" rx=\"4\" transform=\"rotate(13 82 27)\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"15\" cy=\"45\" r=\"7\" fill=\"#39436b\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <path d=\"M20 34 q-6-8-2-14 M18 20 l-3-5 M20 19 l1-6 M23 21 l5-4\" stroke=\"#ffb84d\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M28 56 L66 48 l8 18 H34Z\" fill=\"url(#gWood)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M34 58 h34 M36 64 h32\" stroke=\"#4a2a10\" stroke-width=\"1.8\" opacity=\".8\"/>\n      <circle cx=\"46\" cy=\"74\" r=\"20\" fill=\"#4a2f18\" stroke=\"url(#gBrass)\" stroke-width=\"5.5\"/>\n      <g stroke=\"#d9b96e\" stroke-width=\"3.6\">\n        <path d=\"M46 57 v34 M29 74 h34 M34 62 l24 24 M58 62 L34 86\"/>\n      </g>\n      <circle cx=\"46\" cy=\"74\" r=\"6.5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"79\" cy=\"80\" r=\"11\" fill=\"#232a45\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <circle cx=\"68\" cy=\"88\" r=\"9\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <ellipse cx=\"75\" cy=\"75\" rx=\"4\" ry=\"2.6\" fill=\"#c8d2f2\" opacity=\".85\"/>\n    </g>", "wench": "\n    <g>\n      <path d=\"M22 94 q-8-38 6-58 q10-16 22-16 q12 0 22 16 q14 20 6 58 l-13 0 q5-30-1-44 l-28 0 q-6 14-1 44Z\" fill=\"#6e2a1a\"/>\n      <path d=\"M28 44 q-4 24 2 44 M72 44 q4 24-2 44 M34 36 q-6 20-3 38 M66 36 q6 20 3 38\"\n        fill=\"none\" stroke=\"#a85a34\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"50\" cy=\"55\" rx=\"17.5\" ry=\"20.5\" fill=\"url(#gSkin)\"/>\n      <ellipse cx=\"40\" cy=\"62\" rx=\"4.5\" ry=\"3\" fill=\"#e88a7a\" opacity=\".55\"/>\n      <ellipse cx=\"60\" cy=\"62\" rx=\"4.5\" ry=\"3\" fill=\"#e88a7a\" opacity=\".55\"/>\n      <path d=\"M14 40 q36-26 72 0 q5 5-4 8 q-32-11-64 0 q-9-3-4-8Z\" fill=\"#241430\" stroke=\"#c9a45c\" stroke-width=\"2.6\"/>\n      <path d=\"M31 34 q19-19 38 0 l-4 9 q-15-7-30 0Z\" fill=\"#3a2050\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n      <path d=\"M66 26 q14-16 24-14 q-4 12-16 18 q-6 3-10 0Z\" fill=\"#2e9e8e\" stroke=\"#14665c\" stroke-width=\"1.8\"/>\n      <path d=\"M68 28 q10-8 18-11\" fill=\"none\" stroke=\"#14665c\" stroke-width=\"1.8\"/>\n      <circle cx=\"50\" cy=\"28\" r=\"5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <path d=\"M38 49 q5-3 10-1 M52 48 q5-2 10 1\" fill=\"none\" stroke=\"#3a1c14\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"43\" cy=\"54\" rx=\"3\" ry=\"3.6\" fill=\"#1e4a3a\"/><ellipse cx=\"57\" cy=\"54\" rx=\"3\" ry=\"3.6\" fill=\"#1e4a3a\"/>\n      <circle cx=\"44\" cy=\"52.6\" r=\"1.1\" fill=\"#fff\"/><circle cx=\"58\" cy=\"52.6\" r=\"1.1\" fill=\"#fff\"/>\n      <path d=\"M50 56 q2 5-1 7\" fill=\"none\" stroke=\"#c98a5e\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n      <path d=\"M43 69 q7 5 14 0 q-3 6-7 6 q-4 0-7-6Z\" fill=\"#b23a4e\"/>\n      <circle cx=\"31\" cy=\"68\" r=\"4.6\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"3\"/>\n      <path d=\"M28 98 q22-14 44 0 l0 4 H28Z\" fill=\"#7a1f2e\"/>\n      <path d=\"M38 88 q12 9 24 0\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"2.8\"/>\n      <path d=\"M50 94 l4 6 -4 5 -4-5Z\" fill=\"#2ee6c8\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    </g>", "captain": "\n    <g>\n      <ellipse cx=\"50\" cy=\"53\" rx=\"18.5\" ry=\"21.5\" fill=\"url(#gSkin)\"/>\n      <path d=\"M31 56 q-1 32 19 36 q20-4 19-36 q-9 11-19 11 q-10 0-19-11Z\" fill=\"#4a3826\"/>\n      <path d=\"M38 72 q2 12 6 17 M50 76 v15 M62 72 q-2 12-6 17\" fill=\"none\" stroke=\"#7a6248\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <circle cx=\"42\" cy=\"88\" r=\"2.6\" fill=\"url(#gBrass)\"/><circle cx=\"58\" cy=\"88\" r=\"2.6\" fill=\"url(#gBrass)\"/>\n      <path d=\"M41 68 q9 5 18 0 q-3 7-9 7 q-6 0-9-7Z\" fill=\"#5f4a34\"/>\n      <path d=\"M12 38 q38-28 76 0 q6 6-4 9 q-34-12-68 0 q-10-3-4-9Z\" fill=\"#171020\" stroke=\"#c9a45c\" stroke-width=\"2.8\"/>\n      <path d=\"M30 32 q20-20 40 0 l-4 10 q-16-8-32 0Z\" fill=\"#2a1c3e\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n      <circle cx=\"50\" cy=\"24\" r=\"7\" fill=\"#f2ead8\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <circle cx=\"47.2\" cy=\"23.4\" r=\"2\" fill=\"#171020\"/><circle cx=\"52.8\" cy=\"23.4\" r=\"2\" fill=\"#171020\"/>\n      <path d=\"M47 28 h6 M48.5 28 v3 M51.5 28 v3\" stroke=\"#171020\" stroke-width=\"1.6\"/>\n      <path d=\"M41 33 l18 7 M59 33 L41 40\" stroke=\"#f2ead8\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n      <path d=\"M28 44 L72 59\" stroke=\"#171020\" stroke-width=\"3.6\"/>\n      <circle cx=\"59\" cy=\"53\" r=\"7.5\" fill=\"#171020\" stroke=\"#c9a45c\" stroke-width=\"2\"/>\n      <path d=\"M35 47 q6-3 11-1\" fill=\"none\" stroke=\"#2a1c10\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"41\" cy=\"52\" rx=\"2.8\" ry=\"3.4\" fill=\"#241428\"/>\n      <circle cx=\"42\" cy=\"50.6\" r=\"1\" fill=\"#fff\"/>\n      <path d=\"M34 60 l6 5\" stroke=\"#c98a5e\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n      <path d=\"M24 100 q26-15 52 0 l0 3 H24Z\" fill=\"#1e2a4a\"/>\n      <path d=\"M24 96 l14-6 M76 96 L62 90\" stroke=\"url(#gBrass)\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n      <path d=\"M42 90 l8 8 8-8\" fill=\"none\" stroke=\"#f2ead8\" stroke-width=\"3\"/>\n    </g>", "wild": "\n    <g>\n      <circle cx=\"50\" cy=\"46\" r=\"38\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"46\" r=\"38\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"6\" stroke-dasharray=\"3 4.5\" opacity=\".7\"/>\n      <circle cx=\"50\" cy=\"46\" r=\"30\" fill=\"none\" stroke=\"#8a5a10\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"42\" r=\"15\" fill=\"#f7efdc\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <circle cx=\"44\" cy=\"41\" r=\"4.4\" fill=\"#241806\"/><circle cx=\"56\" cy=\"41\" r=\"4.4\" fill=\"#241806\"/>\n      <path d=\"M50 46 l3.4 6 h-6.8Z\" fill=\"#241806\"/>\n      <path d=\"M42 56 h16 M45 56 v6 M50 56 v7 M55 56 v6\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <path d=\"M34 66 l32 12 M66 66 L34 78\" stroke=\"#f7efdc\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n      <path d=\"M18 78 q32-10 64 0 l-4 16 q-28-8-56 0Z\" fill=\"#7a1f2e\" stroke=\"#2a1808\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n      <text x=\"50\" y=\"93\" font-size=\"16\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#ffd873\"\n        font-family=\"Georgia,serif\" letter-spacing=\"2\">WILD</text>\n    </g>", "scatter": "\n    <g>\n      <path d=\"M36 64 L26 96 L43 86 L50 98 L57 86 L74 96 L64 64Z\" fill=\"#7a1f2e\" stroke=\"#2a1808\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n      <path d=\"M50 6 L60 26 L82 20 L68 38 L88 50 L68 58 L80 76 L59 68 L50 88 L41 68 L20 76 L32 58 L12 50 L32 38 L18 20 L40 26Z\"\n        fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/>\n      <circle cx=\"50\" cy=\"48\" r=\"21\" fill=\"#173a3e\" stroke=\"#ffe9a8\" stroke-width=\"2.4\"/>\n      <circle cx=\"50\" cy=\"48\" r=\"21\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"4\" stroke-dasharray=\"2.5 4\" opacity=\".6\"/>\n      <g stroke=\"#ffd873\" stroke-width=\"3.6\" fill=\"none\" stroke-linecap=\"round\">\n        <circle cx=\"50\" cy=\"36\" r=\"4\"/>\n        <path d=\"M50 40 v20 M38 50 q1.5 11 12 11 q10.5 0 12-11 M38 50 l-3.4 1.4 M62 50 l3.4 1.4 M42 45 h16\"/>\n      </g>\n    </g>"};
+MJ_ART={"J": "<g>\n    <path d=\"M30 78 q-4-26 14-40 q16-12 30-4 q-4 4-10 5 q10 2 12 10 q-12 2-18-4 q2 14-8 24 q-10 9-20 9Z\" fill=\"url(#gBird)\"/>\n    <circle cx=\"68\" cy=\"34\" r=\"9\" fill=\"#2e9e5b\"/>\n    <path d=\"M76 32 l12 3 -11 6Z\" fill=\"#f2a03d\"/>\n    <circle cx=\"70\" cy=\"32\" r=\"2.4\" fill=\"#10241a\"/>\n    <path d=\"M38 52 q12-8 22 0 q-8 12-20 10Z\" fill=\"#1e6fb8\" opacity=\".9\"/>\n    <path d=\"M28 80 q22 8 44 0\" fill=\"none\" stroke=\"#8a5a2a\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n    <path d=\"M44 82 l-3 10 M58 84 l2 10\" stroke=\"#8a5a2a\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n  </g>", "Q": "<g>\n      <circle cx=\"50\" cy=\"30\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"2.24\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"70\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"2.24\" fill=\"#fff\"/>\n    </g>", "K": "<g>\n      <circle cx=\"30\" cy=\"28\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"70\" cy=\"76\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g>", "A": "<g>\n      <circle cx=\"28\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"15\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"10.200000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.3999999999999995\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"2.1\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"28\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g>", "pistol": "<g>\n      <rect x=\"42.5\" y=\"11.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 21.0 h15 M42.5 31.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"26\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"22.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M22.5 62.333333333333336 h15 M22.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"30\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"62.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M62.5 62.333333333333336 h15 M62.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"70\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "compass": "<g>\n      <rect x=\"20.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 22.666666666666668 h15 M20.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 22.666666666666668 h15 M64.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"42.5\" y=\"39.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 49.0 h15 M42.5 59.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"54\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"20.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 75.66666666666667 h15 M20.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 75.66666666666667 h15 M64.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "map": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">八</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "cannon": "<text x=\"50\" y=\"74\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">中</text>", "wench": "<text x=\"50\" y=\"72\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"58\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#128a2a\">發</text>", "captain": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">九</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "wild": "<path d=\"M33 31.35 L36.06 14.35 L44.9 22.85 L50 9.25 L55.1 22.85 L63.94 14.35 L67 31.35 Z\" fill=\"#ffd15c\" stroke=\"#8a5a10\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/><circle cx=\"50\" cy=\"26.76\" r=\"2.72\" fill=\"#ff5d8f\"/><text x=\"50\" y=\"78\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"36\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#8a4a00\">百搭</text>", "scatter": "<rect x=\"24\" y=\"22\" width=\"52\" height=\"56\" rx=\"8\" fill=\"#c11f1f\"/>\n    <rect x=\"29\" y=\"27\" width=\"42\" height=\"46\" rx=\"5\" fill=\"none\" stroke=\"#ffd9d2\" stroke-width=\"2\"/>\n    <text x=\"50\" y=\"70\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"42\" font-weight=\"900\"\n      text-anchor=\"middle\" fill=\"#fff\">胡</text>"};
+})(window);
+
+function openGame(mode){
+ if(!requireLogin())return;
+ $("fsGame").hidden=false;
+ if(window.SFX){SFX.unlock();SFX.startMusic(mode);}
+ if(window.Game) Game.boot(mode);
+ syncOuter();
+ refreshServerState(false).then(function(){if(!$("fsGame").hidden&&window.Game)Game.boot(mode);});
+ setTimeout(function(){window.dispatchEvent(new Event("resize"));},50);
+}
+function exitGame(){
+ if(window.SFX)SFX.stopMusic();
+ var ov=document.getElementById("gFreeOverlay");if(ov)ov.hidden=true;
+ $("fsGame").hidden=true;
+ if(window.Game) Game.stopAuto();
+ syncOuter();
+}
+
+/* ================= 大小单双 28 游戏 ================= */
+var G28_TYPES=[
+ {key:"big",name:"大",range:"14 ~ 27",odds:1.95,cls:"big",group:"single"},
+ {key:"small",name:"小",range:"0 ~ 13",odds:1.95,cls:"small",group:"single"},
+ {key:"odd",name:"单",range:"奇数",odds:1.95,cls:"odd",group:"single"},
+ {key:"even",name:"双",range:"偶数",odds:1.95,cls:"even",group:"single"},
+ {key:"bigOdd",name:"大单",range:"大 + 单",odds:4.20,cls:"combo",group:"combo"},
+ {key:"bigEven",name:"大双",range:"大 + 双",odds:3.60,cls:"combo",group:"combo"},
+ {key:"smallOdd",name:"小单",range:"小 + 单",odds:3.60,cls:"combo",group:"combo"},
+ {key:"smallEven",name:"小双",range:"小 + 双",odds:4.20,cls:"combo",group:"combo"}
+];
+var G28_CHIPS=[{v:1,c:"#2e7fc8"},{v:5,c:"#128a72"},{v:10,c:"#b23a2e"},{v:20,c:"#7a3ec8"},{v:50,c:"#d8781e"},{v:100,c:"#8e6a10"}];
+var G28={chip:10,bets:{},stack:[],busy:false,settled:false,history:[],booted:false};
+function g28Total(){var s=0;for(var k in G28.bets)s+=G28.bets[k];return Math.round(s*100)/100;}
+function g28RenderBets(){
+ G28_TYPES.forEach(function(tp){
+  var btn=$("g28Bet-"+tp.key);if(!btn)return;
+  var stake=G28.bets[tp.key]||0;
+  btn.classList.toggle("has",stake>0);
+  btn.querySelector(".stake").textContent="¥"+stake;
+  btn.disabled=G28.busy;
+ });
+ $("g28Total").textContent=g28Total().toFixed(2);
+ $("g28Balance").textContent=getBalanceValue().toFixed(2);
+ $("g28Draw").disabled=G28.busy;
+ $("g28Clear").disabled=G28.busy;
+ $("g28Undo").disabled=G28.busy||!G28.stack.length;
+ $("g28Draw").textContent=G28.busy?"云端开奖中…":(G28.settled?"再来一局（同注）":"开奖");
+}
+function g28RenderTrend(){
+ var host=$("g28Trend");host.innerHTML="<b>走势</b>";
+ if(!G28.history.length){host.innerHTML+='<span style="font-size:12px;color:#9fd8e8">暂无记录</span>';return;}
+ G28.history.slice(0,16).forEach(function(h){
+  var d=document.createElement("div");
+  d.className="g28-dot "+(h.sum>=14?"big":"small");
+  d.textContent=h.sum;d.title=(h.digits||[]).join("+")+"="+h.sum;
+  host.appendChild(d);
+ });
+}
+function g28RenderHist(){
+ var host=$("g28Hist");host.innerHTML="";
+ if(!G28.history.length){host.innerHTML='<div class="g28-hrow"><span>暂无开奖记录</span></div>';return;}
+ G28.history.slice(0,8).forEach(function(h){
+  var row=document.createElement("div");row.className="g28-hrow";
+  var bet=Number(h.betCents||0)/100;
+  var payout=Number(h.payoutCents||0)/100;
+  var profit=Math.round((payout-bet)*100)/100;
+  var time=h.time?new Date(h.time).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"}):"云端";
+  row.innerHTML="<span>"+esc(time)+" "+(h.digits||[]).join(" + ")+'</span><span class="sum">'+h.sum+"</span>"+
+   "<span>"+esc(h.tags||"")+"</span>"+
+   '<span class="'+(profit>0?"win":(profit<0?"lose":""))+'">'+(profit>0?"+":"")+profit.toFixed(2)+"</span>";
+  host.appendChild(row);
+ });
+}
+function g28SetBanner(txt){$("g28Banner").textContent=txt;}
+function g28ClearBets(){
+ G28.bets={};G28.stack=[];G28.settled=false;
+ G28_TYPES.forEach(function(tp){var b=$("g28Bet-"+tp.key);if(b)b.classList.remove("win");});
+ $("g28Payout").textContent="0.00";
+ g28RenderBets();
+}
+function g28AddBet(key){
+ if(G28.busy)return;
+ if(!requireLogin())return;
+ if(G28.settled)g28ClearBets();
+ if(g28Total()+G28.chip>getBalanceValue()){
+  toast("余额不足","请先充值或减小筹码");
+  if(window.SFX)SFX.error();
+  return;
+ }
+ G28.bets[key]=Math.round(((G28.bets[key]||0)+G28.chip)*100)/100;
+ G28.stack.push({key:key,amt:G28.chip});
+ if(window.SFX)SFX.betChange(true);
+ g28SetBanner("已投注 ¥"+g28Total().toFixed(2)+"，点「开奖」由服务器开奖");
+ g28RenderBets();
+}
+function pendingG28Request(){
+ try{return JSON.parse(sessionStorage.getItem("SSS_PENDING_G28")||"null");}catch(e){return null;}
+}
+function savePendingG28Request(value){
+ try{
+ if(value)sessionStorage.setItem("SSS_PENDING_G28",JSON.stringify(value));
+ else sessionStorage.removeItem("SSS_PENDING_G28");
+ }catch(e){}
+}
+async function g28Draw(){
+ if(G28.busy)return;
+ if(!requireLogin())return;
+ var total=g28Total();
+ if(total<=0){toast("请先下注","选择筹码后点击投注区");if(window.SFX)SFX.error();return;}
+ if(total>getBalanceValue()){toast("余额不足","请先充值");if(window.SFX)SFX.error();return;}
+ var betsCents={};
+ Object.keys(G28.bets).forEach(function(k){betsCents[k]=Math.round(G28.bets[k]*100);});
+ var signature=JSON.stringify(betsCents);
+ var pending=pendingG28Request();
+ if(pending&&pending.signature!==signature){
+ toast("上一局结果待确认","请先按原投注再点一次开奖确认结果，不会重复扣款",3200);
+ return;
+ }
+ var requestId=pending&&pending.requestId?pending.requestId:newRequestId();
+ savePendingG28Request({requestId:requestId,signature:signature});
+
+ G28.busy=true;G28.settled=false;
+ G28_TYPES.forEach(function(tp){var b=$("g28Bet-"+tp.key);if(b)b.classList.remove("win");});
+ $("g28Tags").innerHTML="";$("g28Payout").textContent="0.00";
+ g28SetBanner("☁️ 云端开奖中…");
+ g28RenderBets();
+ if(window.SFX){SFX.unlock();SFX.spinStart();}
+ var balls=[$("g28Ball0"),$("g28Ball1"),$("g28Ball2")];
+ var sumBall=$("g28Sum");
+ sumBall.textContent="?";sumBall.classList.remove("pop");
+ balls.forEach(function(b){b.classList.remove("pop");b.classList.add("rolling");});
+ var timers=balls.map(function(b){
+  return setInterval(function(){b.textContent=Math.floor(Math.random()*10);},75);
+ });
+ var response;
+ try{
+ response=await apiRequest("/api/g28",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({requestId:requestId,betsCents:betsCents})
+ });
+ }catch(e){
+ timers.forEach(clearInterval);
+ balls.forEach(function(b){b.classList.remove("rolling");});
+ var definite={BAD_REQUEST:1,BAD_BETS:1,BET_TOO_LARGE:1,INSUFFICIENT_BALANCE:1,STATE_CONFLICT:1,REQUEST_CONFLICT:1,UNAUTHORIZED:1,FORBIDDEN:1};
+ if(definite[e.code])savePendingG28Request(null);
+ G28.busy=false;g28RenderBets();
+ if(e.code==="UNAUTHORIZED"){
+ ServerState.authenticated=false;ServerState.user=null;syncOuter();openRegister();
+ }
+ var hint=(e.code==="NETWORK"||e.code==="TIMEOUT"||e.code==="SERVER_ERROR")?"。按原投注再点开奖会确认同一局，不会重复扣款":"";
+ g28SetBanner("云端开奖失败，请重试");
+ toast("开奖失败",(e.message||"请稍后再试")+hint,3200);
+ if(window.SFX)SFX.error();
+ return;
+ }
+ savePendingG28Request(null);
+ var res=response.result;
+ var newHistory=response.g28History;
+ var stateCopy=Object.assign({},response);
+ delete stateCopy.g28History;
+ applyServerState(stateCopy);
+ var digits=res.digits;
+ [450,800,1150].forEach(function(ms,i){
+  setTimeout(function(){
+   clearInterval(timers[i]);
+   balls[i].classList.remove("rolling");balls[i].classList.add("pop");
+   balls[i].textContent=digits[i];
+   if(window.SFX)SFX.reelStop(i,3,false,0);
+   if(i===2)setTimeout(function(){g28Settle(res,newHistory);},380);
+  },ms);
+ });
+}
+function g28Settle(res,newHistory){
+ var digits=res.digits,sum=res.sum,winKeys=res.winKeys;
+ var total=Number(res.totalBetCents||0)/100;
+ var payout=Number(res.payoutCents||0)/100;
+ var sumBall=$("g28Sum");
+ sumBall.textContent=sum;sumBall.classList.add("pop");
+ var tagNames={big:"大",small:"小",odd:"单",even:"双",bigOdd:"大单",bigEven:"大双",smallOdd:"小单",smallEven:"小双"};
+ var tagCls={big:"big",small:"small",odd:"odd",even:"even"};
+ $("g28Tags").innerHTML=
+  '<span class="g28-tag '+tagCls[winKeys[0]]+'">'+tagNames[winKeys[0]]+"</span>"+
+  '<span class="g28-tag '+tagCls[winKeys[1]]+'">'+tagNames[winKeys[1]]+"</span>"+
+  '<span class="g28-tag combo">'+tagNames[winKeys[2]]+"</span>";
+ G28_TYPES.forEach(function(tp){
+  var btn=$("g28Bet-"+tp.key);
+  if(btn&&winKeys.indexOf(tp.key)>=0)btn.classList.add("win");
+ });
+ $("g28Payout").textContent=payout.toFixed(2);
+ var profit=Math.round((payout-total)*100)/100;
+ if(profit>0){
+  g28SetBanner("🎉 中奖！派彩 ¥"+payout.toFixed(2)+"，净赢 ¥"+profit.toFixed(2));
+  if(window.SFX){if(profit>=total*2)SFX.bigWin(6);else if(profit>=total)SFX.bigWin(3);else SFX.winSmall(1+profit/Math.max(1,total));}
+ }else if(payout>0){
+  g28SetBanner("派彩 ¥"+payout.toFixed(2)+"，本局净亏 ¥"+Math.abs(profit).toFixed(2));
+  if(window.SFX)SFX.winSmall(0.6);
+ }else{
+  g28SetBanner("未中奖，再接再厉");
+  if(window.SFX)SFX.unlucky();
+ }
+ if(Array.isArray(newHistory)){
+ ServerState.g28History=newHistory;
+ G28.history=newHistory;
+ }
+ $("g28Last").textContent="上期："+digits.join("+")+"="+sum+"（"+tagNames[winKeys[2]]+"）";
+ $("g28Issue").textContent="云端开奖 · 服务器结算";
+ G28.busy=false;G28.settled=true;G28.stack=[];
+ syncOuter();
+ g28RenderBets();g28RenderTrend();g28RenderHist();
+}
+function g28Boot(){
+ if(!G28.booted){
+ G28.booted=true;
+ G28_TYPES.forEach(function(tp){
+  var btn=document.createElement("button");
+  btn.className="g28-bet "+tp.cls;btn.id="g28Bet-"+tp.key;
+  btn.innerHTML='<span class="stake"></span><div class="nm">'+tp.name+'</div><div class="rg">'+tp.range+'</div><div class="od">×'+tp.odds.toFixed(2)+"</div>";
+  btn.onclick=function(){g28AddBet(tp.key);};
+  $(tp.group==="single"?"g28BetsSingle":"g28BetsCombo").appendChild(btn);
+ });
+ G28_CHIPS.forEach(function(ch){
+  var btn=document.createElement("button");
+  btn.className="g28-chip"+(ch.v===G28.chip?" on":"");
+  btn.style.background="radial-gradient(circle at 35% 30%,rgba(255,255,255,.45),transparent 55%),"+ch.c;
+  btn.textContent=ch.v;
+  btn.onclick=function(){
+   G28.chip=ch.v;
+   document.querySelectorAll(".g28-chip").forEach(function(b){b.classList.remove("on");});
+   btn.classList.add("on");
+   if(window.SFX)SFX.betChange(true);
+  };
+  $("g28Chips").appendChild(btn);
+ });
+ $("g28Draw").onclick=g28Draw;
+ $("g28Clear").onclick=function(){if(!G28.busy){g28ClearBets();g28SetBanner("选择筹码，点击投注区下注");}};
+ $("g28Undo").onclick=function(){
+  if(G28.busy||!G28.stack.length)return;
+  var last=G28.stack.pop();
+  G28.bets[last.key]=Math.round(((G28.bets[last.key]||0)-last.amt)*100)/100;
+  if(G28.bets[last.key]<=0)delete G28.bets[last.key];
+  g28RenderBets();
+ };
+ }
+ G28.history=ServerState.g28History||[];
+ $("g28Issue").textContent="云端开奖 · 服务器结算";
+ if(G28.history.length){
+  var h=G28.history[0];
+  $("g28Last").textContent="上期："+(h.digits||[]).join("+")+"="+h.sum+"（"+(h.tags||"")+"）";
+  $("g28Ball0").textContent=h.digits[0];
+  $("g28Ball1").textContent=h.digits[1];
+  $("g28Ball2").textContent=h.digits[2];
+  $("g28Sum").textContent=h.sum;
+ }
+ g28RenderBets();g28RenderTrend();g28RenderHist();
+}
+function open28Game(){
+ if(!requireLogin())return;
+ $("fs28").hidden=false;
+ g28Boot();
+ g28RenderBets();
+ if(window.SFX){SFX.unlock();SFX.startMusic("nr");}
+ $("fs28Sfx").textContent=SFX.isOn()?"🔊":"🔇";
+ syncOuter();
+ refreshServerState(false).then(function(){if(!$("fs28").hidden)g28Boot();});
+}
+function exit28Game(){
+ if(window.SFX)SFX.stopMusic();
+ $("fs28").hidden=true;
+ syncOuter();
+}
+
+var deferredPrompt=null;
+window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferredPrompt=e;});
+function installApp(){
+ if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(function(){deferredPrompt=null;});}
+ else toast("安装提示","请用浏览器菜单「添加到主屏幕」");
+}
+(function(){
+ document.querySelectorAll(".tab").forEach(function(b){b.addEventListener("click",function(){showTab(b.dataset.tab);});});
+ $("gmPlay").onclick=function(){showTab("game");};
+ $("enterGameBtn").onclick=function(){showTab("game");};
+ $("gmRecharge").onclick=function(){showTab("recharge");};
+ $("gmRegister").onclick=openRegister;
+ $("gmCloud").onclick=function(){cloudUpdate(true);};
+ $("btnCloud").onclick=function(){cloudUpdate(true);};
+ $("installApp").onclick=installApp;
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目，不涉及任何真实交易。<br>2. 注册后赠送 ¥1000 娱乐余额。<br>3. 单次旋转全盘最多 5 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。<br>4. 百搭参与中奖会被消除；第4~6列出现同图案即可直接计入并消除。<br>5. 单局最高赢得投注的 250 倍，中奖更平稳。<br>6. 麻将夺宝无免费旋转、无胡牌符号。<br>7. 账号、余额、老虎机发牌、28 开奖和卡密充值都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
+ $("launchMj").onclick=function(){openGame("mj");};
+ $("launchNr").onclick=function(){openGame("nr");};
+ $("launch28").onclick=open28Game;
+ $("fs28Exit").onclick=exit28Game;
+ $("fs28Sfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";$("fsSfx").textContent=this.textContent;};
+ $("fsExit").onclick=exitGame;
+ $("fsSfx").textContent=SFX.isOn()?"🔊":"🔇";
+ $("fsSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
+ $("cardSubmit").onclick=rechargeCard;
+ $("serverPing").onclick=serverPing;
+ $("openRegister").onclick=openRegister;
+ $("logoutBtn").onclick=logoutAccount;
+ $("cloudUpdateBtn").onclick=function(){cloudUpdate(true);};
+ $("mask").addEventListener("click",function(e){if(e.target.id==="mask")$("mask").hidden=true;});
+ if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+ syncOuter();showTab("home");refreshServerState(false);
+ setTimeout(function(){cloudUpdate(false);},600);
+})();
+</script>
+<script>window.SSS_BUILD="initial";</script>
+</body>
+</html>
