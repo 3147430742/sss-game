@@ -42,6 +42,11 @@
 <button class="subbtn" id="searchBtn" style="margin-top:12px">搜索</button>
 <div id="searchResults"></div>
 </section>
+<section class="card" id="houseBankerCard"><h2>🐉 龙虎斗庄家结算（系统额度）</h2>
+<div class="muted" style="line-height:1.7">平台永远坐庄：玩家赢系统先赔付，输注归庄家。待结算净额正数=庄家赢（应收），负数=庄家亏（需补）。机器人输赢为模拟净额，不计入真实待结算。</div>
+<div id="houseBanker" style="margin-top:10px"></div>
+<button class="main" id="houseSettleBtn" style="margin-top:12px">标记已结算 / 清零待结算</button>
+</section>
 <section class="card"><h2>兑换申请 <span class="badge" id="pendingExchangeCount">待处理 0</span></h2><div id="exchangeRequests"></div></section>
 <section class="card"><h2>最近用户</h2><div id="recentUsers"></div></section>
 <section class="card"><h2>最近下发记录</h2><div id="recentRecords"></div></section>
@@ -85,7 +90,22 @@ async function processExchange(id,decision,btn){
   render(data);$("msg").textContent=data.message;
  }catch(e){$("msg").textContent=e.message;btn.disabled=false}
 }
+function renderHouse(data){
+ if(!data.houseBanker)return;
+ var hb=data.houseBanker;
+ var signed=function(c){return (c>0?"+":c<0?"-":"")+money(Math.abs(c))};
+ $("houseBanker").innerHTML=
+  '<div class="record"><span class="name">待结算净额 '+signed(hb.balanceCents)+'</span><br>'+
+  '<span class="muted">今日庄家净额：</span>'+signed(hb.todayNetCents||0)+
+  '<br><span class="muted">累计玩家输注归庄：</span>'+money(hb.totalIncomeCents)+
+  ' · <span class="muted">累计赔付玩家利润：</span>'+money(hb.totalPayoutCents)+'</div>'+
+  (hb.recent&&hb.recent.length?hb.recent.map(function(r){
+   if(r.settlement)return '<div class="record">✅ 已结算清零 '+signed(r.clearedCents)+'<br><span class="muted">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
+   return '<div class="record">第 '+esc(r.handNo)+' 局 · 真人净额 <b>'+signed(r.humanDeltaCents)+'</b> · 机器人模拟净额 '+signed(r.botDeltaCents)+'<br><span class="muted">结算后待结算 '+signed(r.balanceAfterCents)+' · '+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
+  }).join(""):'<div class="muted">暂无庄家结算记录</div>');
+}
 function render(data){
+ renderHouse(data);
  renderExchange(data);
  if(data.recentUsers){$("recentUsers").innerHTML=data.recentUsers.length?data.recentUsers.map(userHtml).join(""):'<div class="muted">暂无用户</div>';bindUserButtons($("recentUsers"))}
  if(data.recentRecords){$("recentRecords").innerHTML=data.recentRecords.length?data.recentRecords.map(function(r){
@@ -106,6 +126,13 @@ $("loginBtn").onclick=async function(){
  finally{btn.disabled=false}
 };
 $("password").addEventListener("keydown",function(e){if(e.key==="Enter")$("loginBtn").click()});
+$("houseSettleBtn").onclick=async function(){
+ if(!confirm("确认标记庄家待结算已结算并清零？此操作只写审计记录，不改玩家余额。"))return;
+ var btn=this;btn.disabled=true;
+ try{var data=await api({action:"houseSettle",requestId:requestId()});render(data);$("msg").textContent=data.message}
+ catch(e){$("msg").textContent=e.message}
+ finally{btn.disabled=false}
+};
 $("logoutBtn").onclick=async function(){try{await api({action:"logout"})}catch(e){}location.reload()};
 $("refreshBtn").onclick=async function(){try{var data=await api({action:"dashboard"});render(data);$("msg").textContent="数据已刷新"}catch(e){$("msg").textContent=e.message}};
 $("searchBtn").onclick=async function(){
