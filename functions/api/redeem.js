@@ -560,6 +560,7 @@ async function verifyWithT3(card, deviceId, config) {
   const urls = variantUrls(config.singleUrl);
   let lastDiagnostic = "T3_NETWORK";
   let lastMessage = "验证服务连接失败，请稍后再试";
+  const hostDiagnostics = [];
 
   for (const url of urls) {
     let response;
@@ -569,11 +570,11 @@ async function verifyWithT3(card, deviceId, config) {
         {
           method: "POST",
           headers: {
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            Accept: "application/json,text/plain,*/*;q=0.8",
-            "User-Agent": "SSSEntertainment/1.0",
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "*/*",
+            "User-Agent": "T3SDK-Python/1.0",
           },
-          body: request.body,
+          body: request.body.toString(),
         },
         5000,
       );
@@ -588,6 +589,7 @@ async function verifyWithT3(card, deviceId, config) {
     const text = (await response.text()).trim();
     if (response.status === 408 || response.status >= 500 || !text) {
       lastDiagnostic = `T3_HTTP_${response.status}`;
+      hostDiagnostics.push(String(response.status));
       lastMessage = "验证服务暂时不可用，请稍后再试";
       continue;
     }
@@ -604,7 +606,14 @@ async function verifyWithT3(card, deviceId, config) {
     return { ...result, source: "T3单码验证" };
   }
 
-  return { ok: false, gotResponse: false, diagnostic: lastDiagnostic, msg: lastMessage };
+  return {
+    ok: false,
+    gotResponse: false,
+    diagnostic: hostDiagnostics.length > 1
+      ? `${lastDiagnostic}_${hostDiagnostics.join("-")}`
+      : lastDiagnostic,
+    msg: lastMessage,
+  };
 }
 
 async function probeUpstream(config) {
