@@ -361,6 +361,7 @@ function renderOverview(data){
       +kv("玩家净输赢",signedMoney(p.playerNetCents))
       +kv("平台毛利",signedMoney(p.platformGrossCents))
       +kv("老虎机房间瓜分",plainMoney(p.slotRoomPrizeCents))
+      +kv("老虎机输额补偿",plainMoney(p.slotLossCompensationCents))
       +kv("卡密充值",plainMoney(p.redeemCents))
       +kv("管理员下发",plainMoney(p.adminGrantCents))
       +kv("管理员扣减",plainMoney(p.adminDeductCents))
@@ -383,6 +384,7 @@ function userStatsHtml(u){
     +kv("总派彩",plainMoney(u.payoutCents))
     +kv("玩家净输赢",signedMoney(u.playerNetCents))
     +kv("老虎机房间瓜分",plainMoney(u.slotRoomPrizeCents))
+    +kv("老虎机输额补偿",plainMoney(u.slotLossCompensationCents))
     +kv("局数",esc(num(u.rounds)))
     +kv("卡密充值",plainMoney(u.rechargeCents))
     +kv("兑换扣除",plainMoney(u.exchangePointsCents))
@@ -648,7 +650,7 @@ function renderSlotRoom(data){
     +kv("周期开始",esc(fmtTime(c.startedAt)))
     +'</div>'
     +'<div style="height:12px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden;margin:4px 0 14px"><div style="height:100%;width:'+pct.toFixed(2)+'%;background:linear-gradient(90deg,#ffb020,#ff5f8f);border-radius:999px"></div></div>'
-    +'<div class="muted" style="font-size:12px;margin-bottom:12px">进度 '+pct.toFixed(2)+'% · 达到门槛后自动发放，离线玩家也会直接入账；不要在后台手动重复下发。</div>';
+    +'<div class="muted" style="font-size:12px;margin-bottom:12px">进度 '+pct.toFixed(2)+'% · 达到门槛后自动发放，离线玩家也会直接入账；不要在后台手动重复下发。另有输额补偿：玩家在本周期累计净输每满 ¥5,000 排队一次，下一次付费老虎机投注后自动发放 ¥500～¥1,500，2% 概率发放 ¥5,500～¥7,500。</div>';
   var entries=Array.isArray(sr.entries)?sr.entries:[];
   html+='<h3>本周期玩家投注占比（前 100 名）</h3>'+groupedHtml(entries,{
     dateOf:function(r){return r.updatedAt},
@@ -679,6 +681,28 @@ function renderSlotRoom(data){
         +'</div>';
     },
     emptyText:"暂无周期记录"
+  });
+  var comp=sr.compensation||{};
+  html+='<h3>输额补偿</h3><div class="kv-grid">'
+    +kv("触发门槛","累计净输每满 "+esc(money(comp.thresholdCents||500000)))
+    +kv("普通补偿",esc(money(comp.minCents||50000))+" ~ "+esc(money(comp.maxCents||150000)))
+    +kv("高额补偿",(num(comp.jackpotBps||200)/100)+"% 概率 "+esc(money(comp.jackpotMinCents||550000))+" ~ "+esc(money(comp.jackpotMaxCents||750000)))
+    +kv("待发放",esc(num(comp.pendingCount))+" 笔")
+    +kv("已发放",esc(num(comp.paidCount))+" 笔 · "+esc(money(comp.paidCents)))
+    +kv("高额补偿次数",esc(num(comp.jackpotCount))+" 次")
+    +'</div>';
+  var compRecent=Array.isArray(comp.recent)?comp.recent:[];
+  html+=groupedHtml(compRecent,{
+    dateOf:function(r){return r.paidAt||r.createdAt},
+    sumHtml:function(list){return "已发放合计 "+esc(money(sumField(list,"amountCents")))},
+    renderItem:function(r){
+      return '<div class="record"><b class="long">'+esc(r.username)+'</b> · 第 '+esc(num(r.cycleNo))+' 周期第 '+esc(num(r.milestoneNo))+' 次'
+        +' · <span class="muted">'+esc(r.status==="paid"?(r.jackpot?"高额补偿已入账":"补偿已入账"):"等待下一次付费投注")+'</span>'
+        +(r.status==="paid"?' '+signedMoney(r.amountCents):"")
+        +'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress||"未绑定")+'</span>'
+        +' · <span class="muted">'+esc(fmtTime(r.paidAt||r.createdAt))+'</span></div>';
+    },
+    emptyText:"暂无输额补偿记录"
   });
   var payouts=Array.isArray(sr.payouts)?sr.payouts:[];
   html+='<h3>最近瓜分明细</h3>'+groupedHtml(payouts,{
