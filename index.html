@@ -1976,11 +1976,40 @@ async function rechargeCard(){
  var btn=$("cardSubmit"),old=btn.textContent;
  btn.disabled=true;btn.textContent="服务器验证中…";
  try{
- var result=await apiRequest("/api/redeem",{
+ var prepared=await apiRequest("/api/redeem",{
  method:"POST",
  headers:{"Content-Type":"application/json"},
- body:JSON.stringify({code:code,deviceId:redeemDeviceId(),requestId:requestId})
+ body:JSON.stringify({action:"prepare",code:code,deviceId:redeemDeviceId(),requestId:requestId})
  });
+ var result=prepared;
+ if(prepared&&prepared.relay){
+ var relayText="",relayStatuses=[];
+ for(var ui=0;ui<(prepared.urls||[]).length;ui++){
+ try{
+ var controller=window.AbortController?new AbortController():null;
+ var timer=controller?setTimeout(function(){controller.abort();},7000):null;
+ var relayResponse=await fetch(prepared.urls[ui],{
+ method:"POST",
+ headers:{"Content-Type":"application/x-www-form-urlencoded"},
+ body:new URLSearchParams(prepared.params||{}),
+ signal:controller?controller.signal:undefined
+ });
+ if(timer)clearTimeout(timer);
+ var relayBody=await relayResponse.text();
+ relayStatuses.push(relayResponse.status);
+ if(relayResponse.status<500&&relayBody){relayText=relayBody;break;}
+ }catch(relayErr){relayStatuses.push("NET");}
+ }
+ result=await apiRequest("/api/redeem",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({
+ action:"complete",code:code,deviceId:redeemDeviceId(),requestId:requestId,
+ responseText:relayText,
+ relayError:relayText?"":("T3_RELAY_"+relayStatuses.join("-"))
+ })
+ });
+ }
  delete pending[localKey];savePendingRedeems(pending);
  applyServerState(result);
  $("cardInput").value="";
@@ -3714,6 +3743,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261231-t3-http520-fix";</script>
+<script>window.SSS_BUILD="20261231-t3-browser-relay";</script>
 </body>
 </html>
