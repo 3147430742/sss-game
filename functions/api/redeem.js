@@ -502,9 +502,24 @@ function formatYmdHiUtc8(timestampSeconds) {
   );
 }
 
-function verifyT3LoginResponse(data, sOriginal, config, requestTimestamp) {
+function responseShape(text) {
+  const raw = String(text || "").trim();
+  let kind = "OTHER";
+  if (/^\{/.test(raw)) kind = "JSON";
+  else if (/^[0-9a-fA-F]+$/.test(raw)) kind = "HEX";
+  else if (/[\u4e00-\u9fff]/.test(raw)) kind = "CN";
+  else if (/^[A-Za-z0-9+/=_-]+$/.test(raw)) kind = "B64";
+  return `${kind}${raw.length}`;
+}
+
+function verifyT3LoginResponse(data, sOriginal, config, requestTimestamp, rawText = "") {
   if (!data || typeof data !== "object") {
-    return { ok: false, gotResponse: true, diagnostic: "T3_UNKNOWN_RESPONSE", msg: "验证服务返回无法识别" };
+    return {
+      ok: false,
+      gotResponse: true,
+      diagnostic: `T3_UNKNOWN_RESPONSE_${responseShape(rawText)}`,
+      msg: "验证服务返回无法识别",
+    };
   }
   const code = Number(data.code);
   const msg = cleanMessage(data.msg || data.message || "", code === 200 ? "验证成功" : "卡密无效或已使用");
@@ -1001,14 +1016,27 @@ export async function onRequestPost({ request, env }) {
           502,
         );
       }
-      const responseText = String(payload?.responseText || "").slice(0, 8192);
-      const data = decodeT3Response(responseText, config);
-      const verified = verifyT3LoginResponse(
-        data,
-        `${existing.challenge_params}&${config.appKey}`,
-        config,
-        Number(existing.challenge_timestamp || 0),
-      );
+      const responseTexts = [
+        String(payload?.responseText || "").slice(0, 8192),
+        String(payload?.altResponseText || "").slice(0, 8192),
+      ].filter(Boolean);
+      let verified = null;
+      for (const responseText of responseTexts) {
+        const data = decodeT3Response(responseText, config);
+        const attempt = verifyT3LoginResponse(
+          data,
+          `${existing.challenge_params}&${config.appKey}`,
+          config,
+          Number(existing.challenge_timestamp || 0),
+          responseText,
+        );
+        if (attempt.ok) { verified = attempt; break; }
+        if (!verified || !String(verified.diagnostic || "").startsWith("T3_UNKNOWN")) verified = attempt;
+        else if (!String(attempt.diagnostic || "").startsWith("T3_UNKNOWN")) verified = attempt;
+      }
+      if (!verified) {
+        verified = { ok: false, diagnostic: "T3_UNKNOWN_RESPONSE_EMPTY0", msg: "验证服务返回为空" };
+      }
       if (!verified.ok) {
         await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
         claimed = false;
@@ -1076,6 +1104,9 @@ export async function onRequestPost({ request, env }) {
         relay: true,
         requestId,
         urls: variantUrls(config.singleUrl),
+        altUrls: config.unifiedUrlCode && config.unifiedUrlCode !== config.singleUrlCode
+          ? variantUrls(config.unifiedUrl)
+          : [],
         params: Object.fromEntries(t3Request.body.entries()),
       });
     }
