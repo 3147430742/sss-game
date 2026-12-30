@@ -7,6 +7,7 @@ import {
   json,
   parseJsonBody,
   publicUser,
+  requireCgBound,
   requireSameOrigin,
   requireUser,
   roundResult,
@@ -73,6 +74,8 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    const cgError = requireCgBound(user);
+    if (cgError) return cgError;
     const rawBets = payload?.betsCents;
     if (!rawBets || typeof rawBets !== "object" || Array.isArray(rawBets)) {
       return apiError("BAD_BETS", "投注内容不正确", 400);

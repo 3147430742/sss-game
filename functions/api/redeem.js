@@ -4,6 +4,7 @@
 import {
   ensureSchema as ensureAppSchema,
   getUserById,
+  requireCgBound,
   requireSameOrigin,
   requireUser,
   stateForUser,
@@ -61,7 +62,8 @@ function parseConfig(env) {
       return null;
     }
     // 固定上游域名，防止配置被误改后把接口变成任意地址请求工具。
-    if (url.protocol !== "https:" || url.hostname !== "w.t3yanzheng.com") return null;
+    // T3 后台可能给出 http 地址，旧游戏使用 https；两种协议都只允许同一固定域名。
+    if (!["https:", "http:"].includes(url.protocol) || url.hostname !== "w.t3yanzheng.com") return null;
     config[key] = url.toString();
   }
 
@@ -311,7 +313,74 @@ function classifyDecrypted(text) {
   return classifyT3(raw);
 }
 
-async function callT3(url, card, deviceId, encrypted, config) {
+function t3Diagnostic(error) {
+  if (error?.diagnostic) return error.diagnostic;
+  if (error?.name === "AbortError") return "T3_TIMEOUT";
+  return "T3_NETWORK";
+}
+
+function t3Error(diagnostic, message) {
+  const error = new Error(message || diagnostic);
+  error.diagnostic = diagnostic;
+  return error;
+}
+
+function variantUrls(configuredUrl) {
+  const url = new URL(configuredUrl);
+  if (url.hostname !== "w.t3yanzheng.com") return [];
+  const httpsUrl = new URL(url.toString());
+  httpsUrl.protocol = "https:";
+  const httpUrl = new URL(url.toString());
+  httpUrl.protocol = "http:";
+  // 先 HTTPS；只有连接/HTTP/无法识别时才回退到同一 host/path 的 HTTP。
+  // HTTP 会明文传输卡密与 AppKey，存在网络窃听/重放风险，因此绝不扩大到其他域名或路径。
+  return [...new Set([httpsUrl.toString(), httpUrl.toString()])];
+}
+
+async function fetchT3(url, init, timeoutMs) {
+  let current = new URL(url);
+  for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+    if (current.hostname !== "w.t3yanzheng.com" || !["https:", "http:"].includes(current.protocol)) {
+      throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向地址不正确");
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
+    try {
+      response = await fetch(current.toString(), {
+        ...init,
+        signal: controller.signal,
+        redirect: "manual",
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw t3Error("T3_TIMEOUT", "验证服务连接超时");
+      throw t3Error("T3_NETWORK", "验证服务连接失败");
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("Location");
+      if (!location || redirectCount === 3) {
+        throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向次数过多");
+      }
+      const next = new URL(location, current);
+      if (next.hostname !== "w.t3yanzheng.com" || !["https:", "http:"].includes(next.protocol)) {
+        throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向地址不正确");
+      }
+      // 303 以及部分旧服务对 301/302 的 POST 重定向会改成 GET；308/307 保留方法与请求体。
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && init.method === "POST")) {
+        init = { ...init, method: "GET", body: undefined };
+      }
+      current = next;
+      continue;
+    }
+    return response;
+  }
+  throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向次数过多");
+}
+
+async function callT3(url, card, deviceId, encrypted, config, timeoutMs = 4000) {
   const encode = encrypted ? (value) => encryptValue(value, config) : (value) => String(value);
   const body = new URLSearchParams({
     card: encode(card),
@@ -324,26 +393,27 @@ async function callT3(url, card, deviceId, encrypted, config) {
     time: encode(Date.now()),
   });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
-  try {
-    const response = await fetch(url, {
+  const response = await fetchT3(
+    url,
+    {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        Accept: "application/json,text/plain,*/*;q=0.8",
+        "User-Agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        Referer: "https://w.t3yanzheng.com/",
+        Origin: "https://w.t3yanzheng.com",
+      },
       body,
-      signal: controller.signal,
-      redirect: "error",
-    });
-    const text = (await response.text()).trim();
-    if (!response.ok) {
-      const error = new Error(`upstream_http_${response.status}`);
-      error.status = response.status;
-      throw error;
-    }
-    return text;
-  } finally {
-    clearTimeout(timer);
+    },
+    timeoutMs,
+  );
+  const text = (await response.text()).trim();
+  if (!response.ok) {
+    throw t3Error(`T3_HTTP_${response.status}`, `验证服务返回 HTTP ${response.status}`);
   }
+  return text;
 }
 
 async function verifyWithT3(card, deviceId, config) {
@@ -351,39 +421,111 @@ async function verifyWithT3(card, deviceId, config) {
     [config.singleUrl, "单码验证"],
     [config.unifiedUrl, "统一验证"],
   ];
+  const deadline = Date.now() + 20000;
   let lastMessage = "卡密验证失败";
+  let lastDiagnostic = "T3_UNKNOWN_RESPONSE";
   let gotResponse = false;
+  let sawDefinitiveFail = false;
 
-  for (const [url, source] of endpoints) {
-    for (const encrypted of [false, true]) {
-      let text;
-      try {
-        text = await callT3(url, card, deviceId, encrypted, config);
-      } catch {
-        lastMessage = "验证服务连接失败，请稍后再试";
-        continue;
-      }
-      gotResponse = true;
-      const result = classifyT3(text);
-      if (result.ok) return { ...result, source };
-      if (result.fail) {
-        lastMessage = result.msg || "卡密无效";
-        break;
-      }
-
-      for (const candidate of decryptAttempts(text, config)) {
-        const decoded = classifyDecrypted(candidate);
-        if (decoded.ok) return { ...decoded, source };
-        if (decoded.fail) {
-          lastMessage = decoded.msg || "卡密无效";
+  // 两轮：第一轮全部 HTTPS，第二轮仅在未得到明确失败时同 host/path HTTP 回退。
+  for (let round = 0; round < 2; round += 1) {
+    if (round === 1 && sawDefinitiveFail) break;
+    for (const [configuredUrl, source] of endpoints) {
+      const urls = variantUrls(configuredUrl);
+      const url = urls[round];
+      if (!url) continue;
+      for (const encrypted of [false, true]) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          return {
+            ok: false,
+            msg: "验证服务连接超时，请稍后再试",
+            gotResponse,
+            diagnostic: "T3_TIMEOUT",
+          };
+        }
+        let text;
+        try {
+          text = await callT3(url, card, deviceId, encrypted, config, Math.min(4000, remaining));
+        } catch (error) {
+          lastDiagnostic = t3Diagnostic(error);
+          lastMessage =
+            lastDiagnostic === "T3_TIMEOUT"
+              ? "验证服务连接超时，请稍后再试"
+              : lastDiagnostic.startsWith("T3_HTTP_")
+                ? "验证服务暂时不可用，请稍后再试"
+                : "验证服务连接失败，请稍后再试";
+          continue;
+        }
+        gotResponse = true;
+        const result = classifyT3(text);
+        if (result.ok) return { ...result, source, diagnostic: "T3_OK" };
+        if (result.fail) {
+          sawDefinitiveFail = true;
+          lastMessage = "卡密无效或已使用";
+          lastDiagnostic = "T3_INVALID_CARD";
           break;
         }
+
+        let decodedFail = null;
+        for (const candidate of decryptAttempts(text, config)) {
+          const decoded = classifyDecrypted(candidate);
+          if (decoded.ok) return { ...decoded, source, diagnostic: "T3_OK" };
+          if (decoded.fail) {
+            decodedFail = decoded;
+            break;
+          }
+        }
+        if (decodedFail) {
+          sawDefinitiveFail = true;
+          lastMessage = "卡密无效或已使用";
+          lastDiagnostic = "T3_INVALID_CARD";
+          break;
+        }
+        lastMessage = result.msg || "验证服务返回无法识别";
+        lastDiagnostic = "T3_UNKNOWN_RESPONSE";
       }
-      lastMessage = result.msg || "验证服务返回无法识别";
+      // 单码明确失败时仍尝试统一验证；只有整轮 HTTPS 都明确失败才不做 HTTP 回退。
     }
   }
 
-  return { ok: false, msg: lastMessage, gotResponse };
+  return { ok: false, msg: lastMessage, gotResponse, diagnostic: lastDiagnostic };
+}
+
+async function probeUpstream(config) {
+  if (!config) return { upstreamReachable: false, upstreamDiagnostic: "T3_NOT_CONFIGURED" };
+  const probes = [config.singleUrl, config.unifiedUrl].map(async (configuredUrl) => {
+    const errors = [];
+    for (const url of variantUrls(configuredUrl)) {
+      try {
+        // 只做连接层探测：不发送卡密、不发送 AppKey，避免消耗真实卡或触发卡密风控。
+        const response = await fetchT3(
+          url,
+          {
+            method: "GET",
+            headers: {
+              Accept: "text/html,application/json,text/plain,*/*;q=0.8",
+              "User-Agent":
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+            },
+          },
+          3000,
+        );
+        // 任意 HTTP 响应都证明连接层可达；具体卡密验证仍以 POST 结果为准。
+        await response.text().catch(() => "");
+        return { ok: true, diagnostic: `T3_HTTP_${response.status}` };
+      } catch (error) {
+        errors.push(t3Diagnostic(error));
+      }
+    }
+    return { ok: false, diagnostic: errors[0] || "T3_NETWORK" };
+  });
+  const results = await Promise.all(probes);
+  const reachable = results.some((result) => result.ok);
+  return {
+    upstreamReachable: reachable,
+    upstreamDiagnostic: reachable ? "T3_REACHABLE" : results[0]?.diagnostic || "T3_NETWORK",
+  };
 }
 
 function parseCardAmount(code) {
@@ -567,6 +709,7 @@ export async function onRequestGet({ request, env }) {
       database = false;
     }
   }
+  const upstream = await probeUpstream(config);
   const ready = Boolean(config && database);
   return json(
     {
@@ -574,7 +717,13 @@ export async function onRequestGet({ request, env }) {
       service: "sss-redeem",
       configured: Boolean(config),
       database,
-      message: ready ? "卡密验证服务已就绪" : "卡密验证服务尚未配置完成",
+      upstreamReachable: upstream.upstreamReachable,
+      upstreamDiagnostic: upstream.upstreamDiagnostic,
+      message: !ready
+        ? "卡密验证服务尚未配置完成"
+        : upstream.upstreamReachable
+          ? "卡密验证服务已就绪，上游连接可达"
+          : "卡密配置和数据库已就绪，但上游连接暂不可达",
     },
     ready ? 200 : 503,
   );
@@ -589,6 +738,8 @@ export async function onRequestPost({ request, env }) {
   if (originError) return originError;
   const { user, error: userError } = await requireUser(env, request);
   if (userError) return userError;
+  const cgError = requireCgBound(user);
+  if (cgError) return cgError;
 
   const config = parseConfig(env);
   if (!config || !env?.DB) {
@@ -667,11 +818,13 @@ export async function onRequestPost({ request, env }) {
     if (!verified.ok) {
       await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
       claimed = false;
+      const diagnostic = verified.diagnostic || "T3_UNKNOWN_RESPONSE";
       return json(
         {
           ok: false,
           code: verified.gotResponse ? "INVALID" : "UPSTREAM",
-          message: cleanMessage(verified.msg, "卡密验证失败"),
+          diagnostic,
+          message: `${cleanMessage(verified.msg, "卡密验证失败")}（诊断码 ${diagnostic}）`,
         },
         verified.gotResponse ? 422 : 502,
       );
@@ -713,3 +866,5 @@ export async function onRequestPost({ request, env }) {
     );
   }
 }
+
+export const __test = { verifyWithT3, classifyT3, parseConfig, probeUpstream, variantUrls };

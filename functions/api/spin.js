@@ -7,6 +7,7 @@ import {
   json,
   parseJsonBody,
   publicUser,
+  requireCgBound,
   requireSameOrigin,
   requireUser,
   roundResult,
@@ -43,6 +44,8 @@ async function handleSpin(request, env, user, payload) {
     }
   }
 
+  const cgError = requireCgBound(user);
+  if (cgError) return cgError;
   const isFree = game === "nr" && Number(user.free_left || 0) > 0;
   const mode = isFree ? "free" : "base";
   const betCents = isFree ? Number(user.free_bet_cents || 0) : Number(payload?.betCents);
@@ -119,12 +122,14 @@ async function handleBuyFree(request, env, user, payload) {
     }
   }
 
+  const cgError = requireCgBound(user);
+  if (cgError) return cgError;
   const betCents = Number(payload?.betCents);
   if (!BET_LEVELS_CENTS.includes(betCents)) return apiError("BAD_BET", "投注金额不正确", 400);
   if (Number(user.free_left || 0) > 0) {
     return apiError("FREE_ACTIVE", "免费旋转进行中，不能重复购买", 409);
   }
-  const priceCents = betCents * 16;
+  const priceCents = betCents * 75;
   if (Number(user.balance_cents || 0) < priceCents) {
     return apiError("INSUFFICIENT_BALANCE", "余额不足，无法购买免费旋转", 402);
   }

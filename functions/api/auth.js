@@ -4,6 +4,7 @@ import {
   createSession,
   destroySession,
   ensureSchema,
+  getSessionUser,
   getUserById,
   hashPassword,
   json,
@@ -11,6 +12,7 @@ import {
   randomId,
   requireSameOrigin,
   stateForUser,
+  validateCgAddress,
   validatePassword,
   validateUsername,
   verifyPassword,
@@ -23,6 +25,8 @@ async function register(request, env, payload) {
   if (!usernameCheck.ok) return apiError("BAD_USERNAME", usernameCheck.message, 400);
   const passwordCheck = validatePassword(payload?.password);
   if (!passwordCheck.ok) return apiError("BAD_PASSWORD", passwordCheck.message, 400);
+  const cgCheck = validateCgAddress(payload?.cgAddress);
+  if (!cgCheck.ok) return apiError("BAD_CG", cgCheck.message, 400);
 
   if (!(await checkRateLimit(env.DB, request, "register", 10, 24 * 60 * 60 * 1000))) {
     return apiError("RATE_LIMIT", "注册尝试次数过多，请稍后再试", 429);
@@ -33,6 +37,11 @@ async function register(request, env, payload) {
     .bind(usernameCheck.usernameKey)
     .first();
   if (existing) return apiError("USERNAME_EXISTS", "账号已存在，请直接登录", 409);
+  const existingCg = await env.DB
+    .prepare("SELECT id FROM users WHERE cg_address_key = ?")
+    .bind(cgCheck.cgAddressKey)
+    .first();
+  if (existingCg) return apiError("CG_EXISTS", "该 CG 地址已被其他账号绑定", 409);
 
   const now = Date.now();
   const userId = randomId("u_");
@@ -43,14 +52,16 @@ async function register(request, env, payload) {
       env.DB
         .prepare(
           `INSERT INTO users
-            (id, username, username_key, password_hash, balance_cents,
+            (id, username, username_key, cg_address, cg_address_key, password_hash, balance_cents,
              free_left, free_bet_cents, free_win_cents, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
         )
         .bind(
           userId,
           usernameCheck.username,
           usernameCheck.usernameKey,
+          cgCheck.cgAddress,
+          cgCheck.cgAddressKey,
           passwordHash,
           REGISTER_GIFT_CENTS,
           now,
@@ -73,7 +84,14 @@ async function register(request, env, payload) {
         ),
     ]);
   } catch {
-    return apiError("USERNAME_EXISTS", "账号已存在，请直接登录", 409);
+    // 并发注册时以数据库唯一约束为准，再区分冲突字段。
+    const [usernameRow, cgRow] = await Promise.all([
+      env.DB.prepare("SELECT id FROM users WHERE username_key = ?").bind(usernameCheck.usernameKey).first(),
+      env.DB.prepare("SELECT id FROM users WHERE cg_address_key = ?").bind(cgCheck.cgAddressKey).first(),
+    ]);
+    if (cgRow && !usernameRow) return apiError("CG_EXISTS", "该 CG 地址已被其他账号绑定", 409);
+    if (usernameRow) return apiError("USERNAME_EXISTS", "账号已存在，请直接登录", 409);
+    return apiError("REGISTER_CONFLICT", "注册信息冲突，请稍后再试", 409);
   }
 
   const cookie = await createSession(env.DB, request, userId);
@@ -83,6 +101,40 @@ async function register(request, env, payload) {
     201,
     { "Set-Cookie": cookie },
   );
+}
+
+async function bindCg(request, env, payload) {
+  const user = await getSessionUser(env.DB, request);
+  if (!user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
+  if (String(user.cg_address || "").trim()) {
+    return apiError("CG_ALREADY_BOUND", "CG 地址已绑定，不能自行修改", 409);
+  }
+  const cgCheck = validateCgAddress(payload?.cgAddress);
+  if (!cgCheck.ok) return apiError("BAD_CG", cgCheck.message, 400);
+  if (!(await checkRateLimit(env.DB, request, "bind-cg", 20, 10 * 60 * 1000, user.id))) {
+    return apiError("RATE_LIMIT", "绑定尝试次数过多，请稍后再试", 429);
+  }
+  try {
+    const result = await env.DB
+      .prepare(
+        `UPDATE users
+         SET cg_address = ?, cg_address_key = ?, updated_at = ?
+         WHERE id = ? AND (cg_address IS NULL OR TRIM(cg_address) = '')`,
+      )
+      .bind(cgCheck.cgAddress, cgCheck.cgAddressKey, Date.now(), user.id)
+      .run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      const fresh = await getUserById(env.DB, user.id);
+      if (String(fresh?.cg_address || "").trim()) {
+        return apiError("CG_ALREADY_BOUND", "CG 地址已绑定，不能自行修改", 409);
+      }
+      return apiError("CG_EXISTS", "该 CG 地址已被其他账号绑定", 409);
+    }
+  } catch {
+    return apiError("CG_EXISTS", "该 CG 地址已被其他账号绑定", 409);
+  }
+  const freshUser = await getUserById(env.DB, user.id);
+  return json({ ...(await stateForUser(env.DB, freshUser)), message: "CG 地址绑定成功" });
 }
 
 async function login(request, env, payload) {
@@ -127,6 +179,7 @@ export async function onRequestPost({ request, env }) {
     const payload = await parseJsonBody(request);
     if (payload?.action === "register") return register(request, env, payload);
     if (payload?.action === "login") return login(request, env, payload);
+    if (payload?.action === "bindCg") return bindCg(request, env, payload);
     if (payload?.action === "logout") {
       const cookie = await destroySession(env.DB, request);
       return json(
