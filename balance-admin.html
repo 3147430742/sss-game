@@ -127,8 +127,8 @@ details>div{padding-bottom:12px}
 
 <section class="card" id="adjustCard">
 <h2>下发 / 扣减余额</h2>
-<label for="targetUsername">指定用户名</label>
-<input id="targetUsername" autocomplete="off" placeholder="填写玩家用户名">
+<label for="targetUsername">指定用户名 / UID</label>
+<input id="targetUsername" autocomplete="off" placeholder="填写玩家用户名或 6 位 UID">
 <div class="grid">
 <div><label for="mode">操作</label><select id="mode"><option value="grant">下发余额</option><option value="deduct">扣减余额</option></select></div>
 <div><label for="amount">金额（元）</label><input id="amount" inputmode="decimal" placeholder="例如 100 或 88.88"></div>
@@ -138,10 +138,22 @@ details>div{padding-bottom:12px}
 <button class="main" id="adjustBtn" style="margin-top:16px">确认下发</button>
 </section>
 
+<section class="card" id="quotaCard">
+<h2>🎁 赠送 58 扶持名额</h2>
+<label for="quotaTarget">指定用户名 / UID</label>
+<input id="quotaTarget" autocomplete="off" placeholder="填写玩家用户名或 6 位 UID">
+<div class="grid">
+<div><label for="quotaCount">名额数量</label><input id="quotaCount" inputmode="numeric" placeholder="例如 20"></div>
+<div><label for="quotaNote">备注（可选）</label><input id="quotaNote" maxlength="120" placeholder="例如 活动扶持"></div>
+</div>
+<button class="main" id="quotaBtn" style="margin-top:16px">确认赠送名额</button>
+<div class="muted" style="font-size:12px;margin-top:8px">名额供上级给直属下级赠送 58 扶持，每次消耗 1 个；自动奖励（下级充值满 600 且本人流水大于 3000）会另发 288 余额 + 20 名额。</div>
+</section>
+
 <section class="card" id="usersCard">
 <h2>👥 用户列表</h2>
 <div class="filters">
-<div><label for="query">搜索用户名 / CG 地址</label><input id="query" autocomplete="off" placeholder="完整或部分用户名 / CG 地址"></div>
+<div><label for="query">搜索用户名 / UID / CG 地址</label><input id="query" autocomplete="off" placeholder="完整或部分用户名 / 6 位 UID / CG 地址"></div>
 <div><label for="userRange">时间范围</label><select id="userRange">
 <option value="today">今天</option><option value="yesterday">昨天</option><option value="last7">近 7 天</option><option value="last30">近 30 天</option><option value="all" selected>全部</option>
 </select></div>
@@ -395,6 +407,7 @@ function userStatsHtml(u){
 }
 function userCardHtml(u,idx,withActions){
   return '<div class="user"><span class="name">'+esc(u.username)+'</span> · '+plainMoney(u.balanceCents)
+    +'<br><span class="muted">UID：</span>'+esc(u.uid||"—")+' · <span class="muted">上级UID：</span>'+esc(u.parentUid||"无")+' · <span class="muted">下级：</span>'+esc(num(u.downlineCount))+' 人 · <span class="muted">扶持名额：</span>'+esc(num(u.supportQuota))
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
     +userStatsHtml(u)
     +(withActions?'<div class="card-actions"><button class="subbtn smallbtn" data-detail-idx="'+idx+'">查看详情</button>'
@@ -456,6 +469,39 @@ function ledgerItemHtml(r,showUser){
     +(r.note?'<br><span class="muted">备注：</span><span class="long">'+esc(r.note)+'</span>':"")
     +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
 }
+function referralDetailHtml(r){
+  if(!r)return "";
+  var html='<h3>UID / 下级 / 扶持 / 返水</h3><div class="kv-grid">'
+    +kv("UID",esc(r.uid||"—"))
+    +kv("上级",r.parent?esc(r.parent.username)+"（UID "+esc(r.parent.uid||"—")+"）":"无")
+    +kv("扶持名额",esc(num(r.supportQuota))+" 个")
+    +kv("直属下级",esc(num((r.downlines||[]).length))+" 人")
+    +kv("自动奖励288",r.autoReward&&r.autoReward.claimed?("已发放 · "+esc(fmtTime(r.autoReward.createdAt))):"未发放")
+    +'</div>';
+  html+='<h3>下级列表</h3>'+((r.downlines||[]).length?r.downlines.map(function(d){
+    return '<div class="record"><b class="long">'+esc(d.username)+'</b> · UID '+esc(d.uid)
+      +'<br><span class="muted">累计充值</span> '+plainMoney(d.rechargeCents)
+      +' · <span class="muted">累计流水</span> '+plainMoney(d.turnoverCents)
+      +' · <span class="muted">注册</span> '+esc(fmtTime(d.createdAt))+'</div>';
+  }).join(""):'<div class="empty">暂无下级</div>');
+  html+='<h3>名额赠送记录</h3>'+((r.quotaGrants||[]).length?r.quotaGrants.map(function(g){
+    return '<div class="record">+'+esc(num(g.quota))+' 个名额 · '+(g.source==="auto"?"自动奖励":"后台赠送")
+      +(g.note?' · <span class="long">'+esc(g.note)+'</span>':"")
+      +'<br><span class="muted">'+esc(fmtTime(g.createdAt))+'</span></div>';
+  }).join(""):'<div class="empty">暂无名额赠送记录</div>');
+  var support=(r.supportGiven||[]).map(function(g){
+    return '<div class="record">赠送给 '+esc(g.toUsername)+'（UID '+esc(g.toUid)+'）58 扶持<br><span class="muted">'+esc(fmtTime(g.createdAt))+'</span></div>';
+  }).concat((r.supportReceived||[]).map(function(g){
+    return '<div class="record">收到上级 '+esc(g.fromUsername)+'（UID '+esc(g.fromUid)+'）58 扶持<br><span class="muted">'+esc(fmtTime(g.createdAt))+'</span></div>';
+  }));
+  html+='<h3>扶持记录</h3>'+(support.join("")||'<div class="empty">暂无扶持记录</div>');
+  html+='<h3>返水记录</h3>'+((r.rebates||[]).length?r.rebates.map(function(x){
+    return '<div class="record">'+(x.type==="rebate_downline"?"下级返水 0.4%":"每日返水 0.9%")+' · '+esc(x.dateKey)
+      +' · <span class="money">+'+esc(money(x.amountCents))+'</span>'
+      +'<br><span class="muted">流水</span> '+plainMoney(x.turnoverCents)+'</div>';
+  }).join(""):'<div class="empty">暂无返水记录</div>');
+  return html;
+}
 function renderDetail(){
   var d=detailState.data;if(!d)return;
   var u=d.user||{},s=d.summary||{};
@@ -472,6 +518,7 @@ function renderDetail(){
     +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
     +' · <span class="muted">最后游戏：</span>'+esc(fmtTime(u.lastGameAt))
     +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button></div></div>'
+    +referralDetailHtml(d.referral)
     +'<h3>汇总（'+esc(RANGE_LABELS[$("detailRange").value]||$("detailRange").value)+'）</h3>'
     +'<div class="kv-grid">'
     +kv("总流水",plainMoney(s.turnoverCents))
@@ -926,6 +973,22 @@ $("adjustBtn").onclick=async function(){
     setLoading(btn,false);
     btn.textContent=$("mode").value==="grant"?"确认下发":"确认扣减";
   }
+};
+var pendingQuota=null;
+$("quotaBtn").onclick=async function(){
+  var target=$("quotaTarget").value.trim(),quota=parseInt($("quotaCount").value.trim(),10),note=$("quotaNote").value.trim();
+  if(!target||!Number.isInteger(quota)||quota<1){showMsg("请填写用户名/UID 和名额数量",true);return}
+  var key=JSON.stringify([target,quota,note]);
+  if(!pendingQuota||pendingQuota.key!==key)pendingQuota={key:key,requestId:requestId()};
+  if(!confirm("确认给 "+target+" 赠送 "+quota+" 个 58 扶持名额？"))return;
+  var btn=this;setLoading(btn,true,"赠送中…");
+  try{
+    var data=await api({action:"supportQuota",username:target,quota:quota,note:note,requestId:pendingQuota.requestId});
+    pendingQuota=null;
+    showMsg(data.message||"名额已赠送");
+    refreshListsAfterMutation();
+  }catch(e){showMsg(e.message+"（如网络中断，可保持表单不变再次确认，系统不会重复赠送）",true)}
+  finally{setLoading(btn,false);btn.textContent="确认赠送名额"}
 };
 check();
 </script>
