@@ -4,6 +4,9 @@
   Cache-Control: no-cache
 /admin.html
   Cache-Control: no-cache
+
+/balance-admin.html
+  Cache-Control: no-cache
 /sw.js
   Cache-Control: no-cache
 

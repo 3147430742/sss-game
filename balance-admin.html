@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SSS娱乐 · 云端下发余额</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100vh;padding:18px 14px 42px}.wrap{max-width:760px;margin:0 auto}h1{font-size:25px;margin:4px 0}.sub{color:#aebcf0;font-size:13px;line-height:1.7;margin-bottom:16px}.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28)}label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}label:first-child{margin-top:0}input,select{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px}button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404}.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}.danger{background:linear-gradient(180deg,#ff9a8a,#d94b3d);color:#fff}.row{display:flex;gap:10px}.row>*{flex:1}.hidden{display:none!important}.msg{white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;color:#d9f5e3}.warn{color:#ffd0c7}.user,.record{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12);line-height:1.65;font-size:13px}.user:last-child,.record:last-child{border-bottom:0}.name{font-size:16px;font-weight:900;color:#ffd873}.muted{color:#aebcf0}.money{font-weight:900;color:#7cf7c8}.smallbtn{width:auto;padding:8px 12px;font-size:13px;margin-top:7px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.grid{grid-template-columns:1fr}.row{flex-direction:column}h1{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>💰 SSS娱乐 · 云端下发余额</h1>
+<div class="sub">管理员可按指定用户名下发或扣减服务器余额，也可按用户名 / CG 地址搜索用户。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
+<section class="card" id="loginCard">
+<label for="password">管理员密码</label>
+<input id="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码">
+<button class="main" id="loginBtn" style="margin-top:14px">登录后台</button>
+<div class="msg" id="loginMsg" style="margin-top:12px">正在检查后台配置…</div>
+</section>
+<main id="adminMain" class="hidden">
+<section class="card">
+<div class="row"><button class="subbtn" id="refreshBtn">刷新数据</button><button class="subbtn" id="logoutBtn">退出登录</button></div>
+<div class="msg" id="msg" style="margin-top:12px">已登录</div>
+</section>
+<section class="card">
+<h2>下发 / 扣减余额</h2>
+<label for="targetUsername">指定用户名</label>
+<input id="targetUsername" autocomplete="off" placeholder="填写玩家用户名">
+<div class="grid">
+<div><label for="mode">操作</label><select id="mode"><option value="grant">下发余额</option><option value="deduct">扣减余额</option></select></div>
+<div><label for="amount">金额（元）</label><input id="amount" inputmode="decimal" placeholder="例如 100 或 88.88"></div>
+</div>
+<label for="note">备注（可选）</label>
+<input id="note" maxlength="120" placeholder="例如 活动奖励 / 人工补发">
+<button class="main" id="adjustBtn" style="margin-top:16px">确认下发</button>
+</section>
+<section class="card">
+<h2>搜索用户</h2>
+<label for="query">用户名或 CG 地址</label>
+<input id="query" autocomplete="off" placeholder="输入完整或部分用户名 / CG 地址">
+<button class="subbtn" id="searchBtn" style="margin-top:12px">搜索</button>
+<div id="searchResults"></div>
+</section>
+<section class="card"><h2>最近用户</h2><div id="recentUsers"></div></section>
+<section class="card"><h2>最近下发记录</h2><div id="recentRecords"></div></section>
+</main>
+</div>
+<script>
+var $=function(id){return document.getElementById(id)};
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function money(cents){return "¥ "+(Number(cents||0)/100).toFixed(2)}
+function requestId(){var a=new Uint8Array(16);crypto.getRandomValues(a);return "admin-"+Array.from(a,function(b){return b.toString(16).padStart(2,"0")}).join("")}
+async function api(payload){
+ var res=await fetch("/api/admin",{method:payload?"POST":"GET",headers:payload?{"Content-Type":"application/json","X-SSS-Request":"1"}:{},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
+ var data={};try{data=await res.json()}catch(e){}
+ if(!res.ok||data.ok===false)throw new Error(data.message||("请求失败 HTTP "+res.status));
+ return data;
+}
+function userHtml(u){
+ return '<div class="user"><span class="name">'+esc(u.username)+'</span> · <span class="money">'+money(u.balanceCents)+'</span><br><span class="muted">CG：</span>'+esc(u.cgAddress||"未绑定")+'<br><span class="muted">注册：</span>'+esc(new Date(u.createdAt).toLocaleString("zh-CN",{hour12:false}))+'<br><button class="subbtn smallbtn" data-user="'+esc(u.username)+'">填入下发表单</button></div>';
+}
+function bindUserButtons(root){
+ root.querySelectorAll("[data-user]").forEach(function(btn){btn.onclick=function(){$("targetUsername").value=btn.dataset.user;$("amount").focus();window.scrollTo({top:0,behavior:"smooth"})}});
+}
+function render(data){
+ if(data.recentUsers){$("recentUsers").innerHTML=data.recentUsers.length?data.recentUsers.map(userHtml).join(""):'<div class="muted">暂无用户</div>';bindUserButtons($("recentUsers"))}
+ if(data.recentRecords){$("recentRecords").innerHTML=data.recentRecords.length?data.recentRecords.map(function(r){
+  return '<div class="record"><b>'+esc(r.username)+'</b> · '+(r.type==="admin_grant"?"下发":"扣减")+' <span class="money">'+money(Math.abs(r.amountCents))+'</span>，操作后 '+money(r.balanceAfterCents)+'<br><span class="muted">CG：</span>'+esc(r.cgAddress||"未绑定")+(r.note?'<br><span class="muted">备注：</span>'+esc(r.note):"")+'<br><span class="muted">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
+ }).join(""):'<div class="muted">暂无下发记录</div>'}
+}
+function showAdmin(data){
+ $("loginCard").classList.add("hidden");$("adminMain").classList.remove("hidden");render(data);
+}
+async function check(){
+ try{var data=await api(null);if(data.authenticated)showAdmin(data);else $("loginMsg").textContent=data.message||"请输入管理员密码";if(!data.configured)$("loginMsg").classList.add("warn")}
+ catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("warn")}
+}
+$("loginBtn").onclick=async function(){
+ var btn=this;btn.disabled=true;
+ try{var data=await api({action:"login",password:$("password").value});$("password").value="";showAdmin(data);$("msg").textContent=data.message||"登录成功"}
+ catch(e){$("loginMsg").textContent=e.message}
+ finally{btn.disabled=false}
+};
+$("password").addEventListener("keydown",function(e){if(e.key==="Enter")$("loginBtn").click()});
+$("logoutBtn").onclick=async function(){try{await api({action:"logout"})}catch(e){}location.reload()};
+$("refreshBtn").onclick=async function(){try{var data=await api({action:"dashboard"});render(data);$("msg").textContent="数据已刷新"}catch(e){$("msg").textContent=e.message}};
+$("searchBtn").onclick=async function(){
+ try{var data=await api({action:"search",query:$("query").value.trim()});$("searchResults").innerHTML=data.users.length?data.users.map(userHtml).join(""):'<div class="muted" style="padding-top:12px">没有找到用户</div>';bindUserButtons($("searchResults"))}
+ catch(e){$("msg").textContent=e.message}
+};
+$("mode").onchange=function(){
+ $("adjustBtn").textContent=this.value==="grant"?"确认下发":"确认扣减";
+ $("adjustBtn").className=this.value==="grant"?"main":"danger";
+};
+var pendingAdjust=null;
+$("adjustBtn").onclick=async function(){
+ var username=$("targetUsername").value.trim(),mode=$("mode").value,amount=$("amount").value.trim(),note=$("note").value.trim();
+ if(!username||!amount){$("msg").textContent="请填写用户名和金额";return}
+ var key=JSON.stringify([username,mode,amount,note]);
+ if(!pendingAdjust||pendingAdjust.key!==key)pendingAdjust={key:key,requestId:requestId()};
+ if(!confirm((mode==="grant"?"确认给 ":"确认从 ")+username+(mode==="grant"?" 下发 ¥":" 扣减 ¥")+amount+"？"))return;
+ var btn=this;btn.disabled=true;
+ try{
+  var data=await api({action:"adjust",username:username,mode:mode,amountYuan:amount,note:note,requestId:pendingAdjust.requestId});
+  pendingAdjust=null;render(data);$("msg").textContent=data.message+"："+data.user.username+" 当前余额 "+money(data.user.balanceCents);
+ }catch(e){$("msg").textContent=e.message+"（如网络中断，可保持表单不变再次确认，系统不会重复到账）"}
+ finally{btn.disabled=false}
+};
+check();
+</script>
+</body>
+</html>

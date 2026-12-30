@@ -210,6 +210,36 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 @keyframes gCoinFall{0%{transform:translateY(0) rotateY(0);opacity:0}8%{opacity:1}92%{opacity:1}100%{transform:translateY(115vh) rotateY(720deg);opacity:0}}
 @media (prefers-reduced-motion:reduce){.g-free-ship,.g-free-rays,.g-coin,.g-spin:not(:disabled){animation:none}}
 
+
+/* ===== PG 风格底部控制台（只借鉴布局，不使用参考图素材） ===== */
+.g-buyrow{display:flex;justify-content:flex-start;align-items:center;min-height:0;margin-top:-2px}
+.g-buyrow .g-buy{width:126px;min-height:52px;padding:8px 10px;border-radius:12px;font-size:14px;line-height:1.25;background:linear-gradient(180deg,#a51f2d,#6e1220);color:#ffe9a8;border:2px solid #d9a441;box-shadow:0 6px 16px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.35)}
+.g-buyrow .g-buy small{font-size:11px;color:#fff3d6;margin-top:2px}
+.g-console{display:block;padding:10px 10px 12px;border-radius:20px;background:linear-gradient(180deg,rgba(10,18,34,.72),rgba(5,8,18,.88));border:1px solid rgba(255,209,92,.38)}
+.g-statusbar{display:grid;grid-template-columns:1.25fr .9fr .9fr;gap:8px;margin-bottom:10px}
+.g-statusbar .g-w,.g-statusbar .g-win,.g-statusbar .g-betv{min-width:0;padding:8px 10px;border-radius:999px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.16);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-statusbar small{display:inline;margin-right:5px;font-size:10px;color:#cfe0ff;opacity:.85}
+.g-statusbar span{font-size:15px}
+.g-controls{display:grid;grid-template-columns:1fr .82fr 1.35fr .82fr 1fr;align-items:center;gap:8px}
+.g-round-btn{width:58px;height:58px;justify-self:center;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(0,0,0,.62);color:#fff;font-size:24px;font-weight:900;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 5px 14px rgba(0,0,0,.35)}
+.g-round-btn small{display:block;font-size:10px;line-height:1.1;color:#ffe9a8}
+.g-round-btn.on{background:linear-gradient(180deg,#ffe9a8,#e0a83a);color:#3a2404;border-color:#fff3d0}
+.g-round-btn.on small{color:#5a3605}
+.g-round-btn:active{transform:scale(.94)}
+.g-spin{width:92px;height:92px;justify-self:center;font-size:30px;line-height:1;color:#fff3d6;background:radial-gradient(circle at 38% 28%,#ff8a7a,#c1273d 48%,#6e1220 78%);border:4px solid #d9a441;box-shadow:0 10px 26px rgba(193,39,61,.5),inset 0 3px 8px rgba(255,255,255,.45),inset 0 -10px 18px rgba(0,0,0,.45)}
+.g-spin small{display:block;font-size:13px;margin-top:3px;letter-spacing:2px}
+.g-auto-count{font-size:11px!important}
+.g-paybar{align-items:center}
+@media(max-width:420px){
+ .g-statusbar{grid-template-columns:1.2fr .85fr .85fr;gap:5px}
+ .g-statusbar .g-w,.g-statusbar .g-win,.g-statusbar .g-betv{padding:7px 7px}
+ .g-statusbar span{font-size:13px}
+ .g-controls{gap:5px}
+ .g-round-btn{width:52px;height:52px;font-size:21px}
+ .g-spin{width:82px;height:82px;font-size:27px}
+ .g-buyrow .g-buy{width:118px}
+}
+
 /* ===== 大小单双 28 游戏 ===== */
 .launch-card.g28{background:linear-gradient(135deg,#0b2a3a,#0f5a6e 55%,#d9a441)}
 .g28-root{max-width:580px;margin:0 auto;width:100%;display:flex;flex-direction:column;gap:12px;color:#fff3d6}
@@ -310,12 +340,12 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="game-launch">
 <div class="launch-card mj" id="launchMj">
 <h3>🀄 麻将夺宝（6×6）</h3>
-<p>连锁倍率 1~6 倍 · 中奖更平稳 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭 · 百搭可消除</p>
+<p>连锁倍率最高 ×2048 · 旧版高倍赔付 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭</p>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card nr" id="launchNr">
 <h3>🎰 NEON REELS（6×6）</h3>
-<p>6列×6行 · 平衡赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发10次免费旋转 · 百搭可消除</p>
+<p>6列×6行 · 旧版高倍赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发8次免费旋转 · 酒桶倍率</p>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card g28" id="launch28">
@@ -354,6 +384,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div style="flex:1">
 <strong style="font-size:24px" id="mineBalance">¥ 0.00</strong>
 <div style="font-size:12px;color:#8a839e;margin-top:4px" id="mineAccount">未登录</div>
+<div style="font-size:12px;color:#8a839e;margin-top:6px;word-break:break-all" id="mineCg">CG 钱包地址：未绑定</div>
 </div>
 </div>
 <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
@@ -409,27 +440,27 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <span class="num" id="gFreeNum">0</span>
 <span class="sum" id="gFreeSum">免费旋转已赢 ¥ 0.00</span>
 </div>
+<div class="g-buyrow">
+<button class="g-buy" id="gBuy">购买<br>奖金游戏<small id="gBuyPrice">¥ 75.00</small></button>
+</div>
 <div class="g-console">
+<div class="g-statusbar">
 <div class="g-w"><small>余额</small><span id="gBalance">0.00</span></div>
-<div class="g-bet">
-<button class="g-step" id="gBetDown">−</button>
+<div class="g-win"><small>赢分</small><span id="gWin">0.00</span></div>
 <div class="g-betv"><small>总注</small><span id="gBet">1.00</span></div>
-<button class="g-step" id="gBetUp">+</button>
 </div>
-<div class="g-win"><small>本次赢分</small><span id="gWin">0.00</span></div>
-<div class="g-spincol">
-<button class="g-spin" id="gSpin">旋转</button>
-<button class="g-buy" id="gBuy">购买免费旋转<small id="gBuyPrice">¥ 75.00</small></button>
-</div>
-<div class="g-extras">
-<button class="g-chip" id="gAuto">自动 <span id="gAutoN">0</span></button>
-<button class="g-chip" id="gTurbo">加速</button>
-<button class="g-chip" id="gMax">最大注</button>
+<div class="g-controls">
+<button class="g-round-btn" id="gTurbo" aria-label="加速开关">⚡<small>加速</small></button>
+<button class="g-round-btn" id="gBetDown" aria-label="减少投注">−</button>
+<button class="g-spin" id="gSpin" aria-label="旋转">↻<small>旋转</small></button>
+<button class="g-round-btn" id="gBetUp" aria-label="增加投注">+</button>
+<button class="g-round-btn" id="gAuto" aria-label="自动旋转">▶<small>自动 <span class="g-auto-count" id="gAutoN">0</span></small></button>
 </div>
 </div>
 <div class="g-paybar">
 <button id="gPayBtn">赔付表</button>
 <button id="gRuleBtn">规则</button>
+<button id="gMax">最大注</button>
 </div>
 <div class="g-toast" id="gToast" hidden></div>
 <div class="g-modal" id="gModal" hidden><div class="g-sheet" id="gSheet"></div></div>
@@ -1081,10 +1112,41 @@ async function refreshServerState(showError){
 }
 function isLoggedIn(){return !!(ServerState.authenticated&&ServerState.user);}
 function requireLogin(){
- if(isLoggedIn())return true;
+ if(isLoggedIn()){
+ if(ServerState.user.needsCg||!ServerState.user.cgAddress){
+ toast("请先绑定 CG 钱包地址","老账号补绑后才能游戏或充值",2600);
+ openBindCg();
+ return false;
+ }
+ return true;
+ }
  toast("请先登录","登录后余额和游戏结果会保存在服务器账号里",2400);
  openRegister();
  return false;
+}
+function openBindCg(){
+ openSheet("绑定 CG 钱包地址",
+ '<div style="display:flex;flex-direction:column;gap:8px">'+
+ '<input class="input" id="bindCgInput" placeholder="CG 钱包地址（20~128 位）" autocomplete="off" autocapitalize="none" spellcheck="false">'+
+ '<div style="font-size:12px;color:#7b7098;line-height:1.6">每个 CG 钱包地址只能绑定一个账号，绑定后不能自行修改。请仔细核对后再绑定。</div>'+
+ '<button class="btn" id="bindCgDo">确认绑定</button></div>');
+ $("bindCgDo").onclick=async function(){
+ var btn=$("bindCgDo");btn.disabled=true;btn.textContent="绑定中…";
+ try{
+ var data=await apiRequest("/api/auth",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({action:"bindCg",cgAddress:$("bindCgInput").value.trim()})
+ });
+ applyServerState(data);
+ $("mask").hidden=true;
+ toast("绑定成功",data.message||"CG 钱包地址已绑定");
+ }catch(e){
+ toast("绑定失败",e.message||"请稍后再试",3000);
+ }finally{
+ btn.disabled=false;btn.textContent="确认绑定";
+ }
+ };
 }
 function getBalanceValue(){
  return ServerState.user?Number(ServerState.user.balanceCents||0)/100:0;
@@ -1097,6 +1159,7 @@ function syncOuter(){
  var user=ServerState.user;
  var name=user?user.username:"未登录";
  $("homeAccount").textContent=name;$("mineAccount").textContent=name;
+ if($("mineCg"))$("mineCg").textContent="CG 钱包地址："+(user&&user.cgAddress?user.cgAddress:"未绑定");
  var bal=getBalanceValue();
  $("homeBalance").textContent=fmtY(bal);$("mineBalance").textContent=fmtY(bal);
  if(window.Game&&Game.syncServerState)Game.syncServerState(user);
@@ -1125,7 +1188,8 @@ function openRegister(){
  '<div style="display:flex;flex-direction:column;gap:8px">'+
  '<input class="input" id="rgName" placeholder="账号名称" autocomplete="username">'+
  '<input class="input" id="rgPass" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">'+
- '<div style="font-size:12px;color:#7b7098;line-height:1.6">账号和余额保存在服务器，换手机登录同一账号也能继续玩。注册赠送 ¥1000 娱乐余额。</div>'+
+ '<input class="input" id="rgCg" placeholder="CG 钱包地址（注册必填，20~128 位）" autocomplete="off" autocapitalize="none" spellcheck="false">'+
+ '<div style="font-size:12px;color:#7b7098;line-height:1.6">注册必须填写 CG 钱包地址；用户名和 CG 地址都只能绑定一个账号，绑定后不能自行修改。登录已有账号时不用填 CG。注册赠送 ¥1000 娱乐余额。</div>'+
  '<div class="row" style="gap:8px"><button class="btn" id="rgDo" style="flex:1">注册</button><button class="btn sec" id="lgDo" style="flex:1">登录</button></div></div>');
  async function submit(action){
  var btn=action==="register"?$("rgDo"):$("lgDo");
@@ -1135,11 +1199,12 @@ function openRegister(){
  var data=await apiRequest("/api/auth",{
  method:"POST",
  headers:{"Content-Type":"application/json"},
- body:JSON.stringify({action:action,username:$("rgName").value.trim(),password:$("rgPass").value})
+ body:JSON.stringify({action:action,username:$("rgName").value.trim(),password:$("rgPass").value,cgAddress:action==="register"?$("rgCg").value.trim():undefined})
  });
  applyServerState(data);
  $("mask").hidden=true;
  toast(action==="register"?"注册成功":"登录成功",data.message||"");
+ if(ServerState.user&&ServerState.user.needsCg)setTimeout(openBindCg,250);
  }catch(e){
  toast(action==="register"?"注册失败":"登录失败",e.message||"请稍后再试",2800);
  }finally{
@@ -1292,34 +1357,34 @@ async function rechargeCard(){
 var $n=function(id){return document.getElementById(id);};
 
 var SYMBOLS={
- J:{label:"J",tier:"low",weight:14,pay:[0.06,0.12,0.35,1]},
- Q:{label:"Q",tier:"low",weight:13,pay:[0.06,0.14,0.4,1.2]},
- K:{label:"K",tier:"low",weight:12,pay:[0.08,0.16,0.5,1.5]},
- A:{label:"A",tier:"low",weight:11,pay:[0.08,0.2,0.6,2]},
- pistol:{label:"手枪",tier:"mid",weight:9,pay:[0.1,0.25,0.8,2.5]},
- compass:{label:"罗盘",tier:"mid",weight:8,pay:[0.12,0.3,1,3.5]},
- map:{label:"藏宝图",tier:"mid",weight:7,pay:[0.15,0.4,1.4,5]},
- cannon:{label:"加农炮",tier:"mid",weight:6,pay:[0.2,0.5,1.8,6]},
- wench:{label:"女船长",tier:"top",weight:4,pay:[0.3,0.8,3,10]},
- captain:{label:"船长",tier:"top",weight:3,pay:[0.4,1.2,5,18]},
- wild:{label:"百搭",tier:"wild",weight:1,pay:[0.5,2,8,30]},
- scatter:{label:"勋章",tier:"scatter",weight:1,pay:[1,3,10,30]}
+ J:{label:"J",tier:"low",weight:14,pay:[0.0001,0.0002,0.004,0.4]},
+ Q:{label:"Q",tier:"low",weight:13,pay:[0.0001,0.0003,0.005,0.5]},
+ K:{label:"K",tier:"low",weight:12,pay:[0.0001,0.0004,0.006,0.6]},
+ A:{label:"A",tier:"low",weight:11,pay:[0.0001,0.0005,0.008,0.8]},
+ pistol:{label:"手枪",tier:"mid",weight:9,pay:[0.0003,0.001,0.016,1.6]},
+ compass:{label:"罗盘",tier:"mid",weight:8,pay:[0.0004,0.0015,0.0245,2.45]},
+ map:{label:"藏宝图",tier:"mid",weight:7,pay:[0.0005,0.002,0.0405,4.05]},
+ cannon:{label:"加农炮",tier:"mid",weight:6,pay:[0.0007,0.0024,0.0485,4.85]},
+ wench:{label:"女船长",tier:"top",weight:4,pay:[0.001,0.004,0.081,8.1]},
+ captain:{label:"船长",tier:"top",weight:3,pay:[0.0013,0.0065,0.162,16.2]},
+ wild:{label:"百搭",tier:"wild",weight:1,pay:[0.0017,0.0097,0.3035,30.35]},
+ scatter:{label:"勋章",tier:"scatter",weight:2,pay:[0.0001,0.0004,0.0016,0.016]}
 };
 var NAMES=Object.keys(SYMBOLS);
 var WEIGHTS=NAMES.map(function(k){return SYMBOLS[k].weight;});
 var WIN_SYMBOLS=NAMES.filter(function(k){return k!=="scatter";});
-var MAX_WILDS=5;
+var MAX_WILDS=10;
 
 var MJ_LABELS={J:"一索",Q:"二筒",K:"三筒",A:"五筒",pistol:"三索",compass:"五索",map:"八萬",cannon:"中",wench:"發",captain:"九萬",wild:"百搭",scatter:"胡"};
 var MJ_COLORS={J:"#128a2a",Q:"#1e4fa8",K:"#1e4fa8",A:"#1e4fa8",pistol:"#128a2a",compass:"#128a2a",map:"#1e4fa8",cannon:"#c11f1f",wench:"#128a2a",captain:"#1e4fa8",wild:"#8a2a00",scatter:"#b22016"};
 
-var MJ_LADDER=[1,1.5,2,2.5,3,4,5,6];
+var MJ_LADDER=[1,2,4,8,16,32,64,128,256,512,1024,2048];
 var CONFIG={
- nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:10,perExtra:4,maxFree:50,buyFree:true,barrel:false,freeDouble:false,multLadder:null,payScale:0.66,theme:"theme-nr"},
- mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[],freeEnabled:false,scatterEnabled:false,baseFree:0,perExtra:0,maxFree:0,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,payScale:0.75,theme:"theme-mj"}
+ nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:8,perExtra:3,maxFree:50,buyFree:true,barrel:true,freeDouble:true,multLadder:null,payScale:100,theme:"theme-nr"},
+ mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[],freeEnabled:false,scatterEnabled:false,baseFree:0,perExtra:0,maxFree:0,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,payScale:50,theme:"theme-mj"}
 };
 var REELS=6;
-var GILD_RATE=0.07,FREE_GILD_RATE=0.16;
+var GILD_RATE=0.12,FREE_GILD_RATE=0.38;
 var BET_LEVELS=[100,200,500,1000,2000,5000,10000];
 var S={mode:"nr",cfg:CONFIG.nr,bet:100,busy:false,turbo:false,auto:0,autoTimer:null,freeLeft:0,balance:0,freeWinAcc:0,barrel:2,booted:false,lastMode:null};
 
@@ -1412,7 +1477,7 @@ function paint(){
  updateBuy();
 }
 function updateBuy(){
- var btn=$n("gBuy"),price=S.bet*16;
+ var btn=$n("gBuy"),price=S.bet*75;
  if(!S.cfg.buyFree){btn.hidden=true;return;}
  btn.hidden=false;
  $n("gBuyPrice").textContent="¥ "+(price/100).toFixed(2);
@@ -1601,7 +1666,7 @@ function clearPendingSlotOnDefiniteError(error){
  var definite={
  BAD_GAME:1,BAD_REQUEST:1,BAD_BET:1,BAD_ACTION:1,
  INSUFFICIENT_BALANCE:1,STATE_CONFLICT:1,REQUEST_CONFLICT:1,
- FREE_ACTIVE:1,UNAUTHORIZED:1,FORBIDDEN:1
+ FREE_ACTIVE:1,UNAUTHORIZED:1,FORBIDDEN:1,NEEDS_CG:1
  };
  if(error&&definite[error.code])savePendingSlotRequest(null);
 }
@@ -1669,9 +1734,10 @@ async function doSpin(){
  return;
  }
  applyServerState(response);
+ if(res.barrel)S.barrel=Number(res.barrel);
  S.bet=Number(res.betCents||betCents);
  mode=res.mode||mode;
- paint();updateFreeBar();
+ paint();updateFreeBar();updateBarrels();
  var pendingFree=null;
  if(mode==="base"&&res.freeSpins>0){
  gToast("获得 "+res.freeSpins+" 次免费旋转！",S.cfg.title,1800);
@@ -1731,7 +1797,7 @@ async function buyFree(){
  if(window.SFX)SFX.unlock();
  if(!requireLogin())return;
  if(S.freeLeft>0){gToast("免费旋转进行中");return;}
- var price=S.bet*16;
+ var price=S.bet*75;
  if(S.balance<price){gToast("余额不足","购买需要 "+fmtY(price/100));if(window.SFX)SFX.error();return;}
  S.busy=true;$n("gSpin").disabled=true;updateBuy();
  $n("gBanner").textContent="☁️ 服务器处理购买中…";
@@ -1774,13 +1840,13 @@ function showPaytable(){
  return '<div style="display:inline-block;width:46%;margin:2%;background:rgba(255,255,255,.06);border-radius:10px;padding:8px;text-align:center"><div style="width:58px;height:58px;margin:0 auto 5px">'+symHTML(k,false)+'</div><b>'+esc(lab)+'</b><br><small>3连 ×'+fmtPay(p[0]*scale)+' · 4连 ×'+fmtPay(p[1]*scale)+' · 5连 ×'+fmtPay(p[2]*scale)+' · 6连 ×'+fmtPay(p[3]*scale)+'</small></div>';
  }).join("");
  host.innerHTML='<h3>赔付表</h3><div>'+cards+'</div>'+
- '<p>规则：前三列任意位置出现相同图案即中奖；第4~6列出现与前面列相同的图案即可直接升级 4/5/6 连，无额外条件；满足时消除该图案在所有列的全部相同图案（百搭参与中奖同样被消除），多个中奖图案赔付叠加。百搭替代除勋章外任意图案。单次旋转全盘最多 5 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。</p>'+
- '<p>赢分上限：单局最高赢得投注的 250 倍，避免大起大落。</p>'+
+ '<p>规则：前三列任意位置出现相同图案即中奖；第4~6列出现与前面列相同的图案即可直接升级 4/5/6 连，无额外条件；满足时消除该图案在所有列的全部相同图案（百搭参与中奖同样被消除），多个中奖图案赔付叠加。百搭替代除勋章外任意图案。单次旋转全盘最多 10 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。</p>'+
+ '<p>赢分上限：投注低于 ¥100 时单局最高赢得投注的 3000 倍；投注达到 ¥100 时不封顶。</p>'+
  (S.mode==="mj"
- ?'<p>麻将夺宝：连锁倍率 1 / 1.5 / 2 / 2.5 / 3 / 4 / 5 / 6；第一列不生成金色；无免费旋转、无胡牌符号；第2~6列可出百搭。</p>'
- :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发10次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率最高 ×4。</p>')+
+ ?'<p>麻将夺宝：连锁倍率 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048；第一列不生成金色；无免费旋转、无胡牌符号；第2~6列可出百搭。</p>'
+ :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发8次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率逐级 +1，免费旋转带酒桶倍率并双倍。</p>')+
  '<p>极低概率幸运事件：SSS 暴富（额外 20~60 倍奖励）。</p>'+
- '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×16）。</p>'+
+ '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×75）。</p>'+
  '<button class="btn" style="margin-top:10px" onclick="document.getElementById(\'gModal\').hidden=true">关闭</button>';
  $n("gModal").hidden=false;
 }
@@ -2155,7 +2221,7 @@ function installApp(){
  $("gmCloud").onclick=function(){cloudUpdate(true);};
  $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目，不涉及任何真实交易。<br>2. 注册后赠送 ¥1000 娱乐余额。<br>3. 单次旋转全盘最多 5 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。<br>4. 百搭参与中奖会被消除；第4~6列出现同图案即可直接计入并消除。<br>5. 单局最高赢得投注的 250 倍，中奖更平稳。<br>6. 麻将夺宝无免费旋转、无胡牌符号。<br>7. 账号、余额、老虎机发牌、28 开奖和卡密充值都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目，不涉及任何真实交易。<br>2. 注册后赠送 ¥1000 娱乐余额。<br>3. 单次旋转全盘最多 10 个百搭；第一列不出现百搭；第2、3列不会同时出现百搭。<br>4. 百搭参与中奖会被消除；第4~6列出现同图案即可直接计入并消除。<br>5. 已恢复旧版高倍设置：投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶；波动会明显变大。<br>6. 麻将夺宝无免费旋转、无胡牌符号。<br>7. 注册必须填写唯一 CG 钱包地址，老账号需补绑后才能游戏或充值。账号、余额、老虎机发牌、28 开奖和卡密充值都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
  $("launch28").onclick=open28Game;
@@ -2175,6 +2241,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="initial";</script>
+<script>window.SSS_BUILD="20261230-cg-admin-oldmult";</script>
 </body>
 </html>
