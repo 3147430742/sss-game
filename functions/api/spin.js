@@ -1,4 +1,5 @@
 import {
+  accountSlotRoomRound,
   apiError,
   checkRateLimit,
   commitRound,
@@ -11,12 +12,34 @@ import {
   requireSameOrigin,
   requireUser,
   roundResult,
+  slotRoomState,
   stateForUser,
   validRequestId,
 } from "../_lib/shared.js";
 import { BET_LEVELS_CENTS, SLOT_CONFIG, settleSlot } from "../_lib/slot-engine.js";
 
 async function responseForRound(env, userId, round) {
+  const roomAccounting = await accountSlotRoomRound(env.DB, round.request_id);
+  let slotRoomPrize = null;
+  if (roomAccounting?.distribution?.status === "completed") {
+    const payout = await env.DB
+      .prepare(
+        `SELECT amount_cents, bet_cents, total_bet_cents
+         FROM slot_room_payouts
+         WHERE cycle_id = ? AND user_id = ? AND status = 'paid'`,
+      )
+      .bind(roomAccounting.distribution.cycleId, userId)
+      .first();
+    if (payout && Number(payout.amount_cents || 0) > 0) {
+      slotRoomPrize = {
+        cycleNo: roomAccounting.distribution.cycleNo,
+        amountCents: Number(payout.amount_cents || 0),
+        betCents: Number(payout.bet_cents || 0),
+        totalBetCents: Number(payout.total_bet_cents || 0),
+        prizeCents: roomAccounting.distribution.prizeCents,
+      };
+    }
+  }
   const freshUser = await getUserById(env.DB, userId);
   const state = await stateForUser(env.DB, freshUser);
   return json({
@@ -25,6 +48,8 @@ async function responseForRound(env, userId, round) {
     user: state.user,
     orders: state.orders,
     g28History: state.g28History,
+    slotRoom: state.slotRoom,
+    slotRoomPrize,
   });
 }
 
@@ -196,5 +221,7 @@ export async function onRequestGet({ request, env }) {
   if (originError) return originError;
   const { user, error } = await requireUser(env, request);
   if (error) return error;
-  return json({ ok: true, service: "sss-cloud-spin", user: publicUser(user) });
+  const slotRoom = await slotRoomState(env.DB, user.id);
+  const freshUser = (await getUserById(env.DB, user.id)) || user;
+  return json({ ok: true, service: "sss-cloud-spin", user: publicUser(freshUser), slotRoom });
 }

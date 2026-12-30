@@ -32,6 +32,7 @@ const LEDGER_NAMES = {
   exchange_refund: "兑换退款",
   slot_spin: "老虎机结算",
   slot_free_spin: "免费旋转结算",
+  slot_room_prize: "老虎机房间瓜分",
   g28: "大小单双 28 结算",
   dragonTiger: "龙虎斗结算",
   baccarat: "百家乐结算",
@@ -178,6 +179,9 @@ async function ledgerHistory(db, user, limit, offset) {
         exchangeId: metadata.exchangeId || null,
         units: metadata.units ?? null,
         cgAmount: metadata.cgAmount ?? null,
+        slotRoomCycleNo: metadata.cycleNo ?? null,
+        slotRoomBetCents: metadata.betCents ?? null,
+        slotRoomTotalBetCents: metadata.totalBetCents ?? null,
         createdAt: new Date(Number(row.created_at)).toISOString(),
       };
     }),
