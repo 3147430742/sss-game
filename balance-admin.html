@@ -91,7 +91,7 @@ details>div{padding-bottom:12px}
 <body>
 <div class="wrap">
 <h1>💰 SSS娱乐 · 运营管理后台</h1>
-<div class="sub">运营总览、用户与资金明细、下发 / 扣减、107 分换 100 CG 币兑换处理、龙虎斗庄家结算。所有时间按 <b>Asia/Shanghai（上海时间）</b> 显示。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
+<div class="sub">运营总览、用户与资金明细、下发 / 扣减、107 分换 100 CG 币兑换处理、老虎机共享房间奖金、龙虎斗庄家结算。所有时间按 <b>Asia/Shanghai（上海时间）</b> 显示。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
 
 <section class="card" id="loginCard">
 <label for="password">管理员密码</label>
@@ -173,6 +173,11 @@ details>div{padding-bottom:12px}
 </section>
 
 <section class="card"><h2>兑换申请 <span class="badge" id="pendingExchangeCount">待处理 0</span></h2><div id="exchangeRequests"></div></section>
+
+<section class="card" id="slotRoomCard"><h2>🎰 老虎机共享房间奖金</h2>
+<div class="muted" style="line-height:1.7;font-size:13px">NEON REELS 与麻将夺宝所有玩家共用一个周期。玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。</div>
+<div id="slotRoom" style="margin-top:10px"></div>
+</section>
 
 <section class="card" id="houseBankerCard"><h2>🐉 龙虎斗庄家结算（系统额度）</h2>
 <div class="muted" style="line-height:1.7;font-size:13px">平台永远坐庄：玩家赢系统先赔付，输注归庄家。待结算净额正数=庄家赢（应收），负数=庄家亏（需补）。机器人输赢为模拟净额，不计入真实待结算。</div>
@@ -355,6 +360,7 @@ function renderOverview(data){
       +kv("总派彩",plainMoney(p.payoutCents))
       +kv("玩家净输赢",signedMoney(p.playerNetCents))
       +kv("平台毛利",signedMoney(p.platformGrossCents))
+      +kv("老虎机房间瓜分",plainMoney(p.slotRoomPrizeCents))
       +kv("卡密充值",plainMoney(p.redeemCents))
       +kv("管理员下发",plainMoney(p.adminGrantCents))
       +kv("管理员扣减",plainMoney(p.adminDeductCents))
@@ -376,6 +382,7 @@ function userStatsHtml(u){
     +kv("总流水",plainMoney(u.turnoverCents))
     +kv("总派彩",plainMoney(u.payoutCents))
     +kv("玩家净输赢",signedMoney(u.playerNetCents))
+    +kv("老虎机房间瓜分",plainMoney(u.slotRoomPrizeCents))
     +kv("局数",esc(num(u.rounds)))
     +kv("卡密充值",plainMoney(u.rechargeCents))
     +kv("兑换扣除",plainMoney(u.exchangePointsCents))
@@ -618,6 +625,79 @@ async function processExchange(id,decision,btn){
   }catch(e){showMsg(e.message+"（如网络中断，可保持相同备注再次确认，系统不会重复处理）",true);setLoading(btn,false)}
 }
 
+
+/* ---------- 老虎机共享房间奖金 ---------- */
+function renderSlotRoom(data){
+  var host=$("slotRoom");
+  if(!host)return;
+  var sr=data.slotRoom;
+  if(!sr||!sr.current){host.innerHTML='<div class="empty">后端暂未返回老虎机房间数据</div>';return}
+  var c=sr.current;
+  var pct=Math.max(0,Math.min(100,num(c.progressBps)/100));
+  var statusText=c.status==="distributing"?"正在瓜分":c.status==="completed"?"已完成":"进行中";
+  var html='<div class="kv-grid">'
+    +kv("当前周期","第 "+esc(num(c.cycleNo))+" 周期 · "+esc(statusText))
+    +kv("玩家累计净输",signedMoney(-num(c.playerNetLossCents))+' <span class="muted">/ '+esc(money(c.thresholdCents))+'</span>')
+    +kv("还差",plainMoney(c.remainingCents))
+    +kv("瓜分奖金",plainMoney(c.prizeCents))
+    +kv("本周期总投注",plainMoney(c.totalBetCents))
+    +kv("本周期总派彩",plainMoney(c.totalPayoutCents))
+    +kv("参与玩家",esc(num(c.playerCount))+" 人")
+    +kv("本周期局数",esc(num(c.totalRounds))+" 局")
+    +kv("待补记局数",esc(num(sr.unaccountedRounds))+" 局")
+    +kv("周期开始",esc(fmtTime(c.startedAt)))
+    +'</div>'
+    +'<div style="height:12px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden;margin:4px 0 14px"><div style="height:100%;width:'+pct.toFixed(2)+'%;background:linear-gradient(90deg,#ffb020,#ff5f8f);border-radius:999px"></div></div>'
+    +'<div class="muted" style="font-size:12px;margin-bottom:12px">进度 '+pct.toFixed(2)+'% · 达到门槛后自动发放，离线玩家也会直接入账；不要在后台手动重复下发。</div>';
+  var entries=Array.isArray(sr.entries)?sr.entries:[];
+  html+='<h3>本周期玩家投注占比（前 100 名）</h3>'+groupedHtml(entries,{
+    dateOf:function(r){return r.updatedAt},
+    sumHtml:function(list){return "投注 "+esc(money(sumField(list,"betCents")))+" · 预计瓜分 "+esc(money(sumField(list,"estimatedPrizeCents")))},
+    renderItem:function(r){
+      return '<div class="record"><b class="long">'+esc(r.username)+'</b> · 投注 '+plainMoney(r.betCents)
+        +' · 占比 '+(num(r.shareBps)/100).toFixed(2)+'% · 当前预计瓜分 '+plainMoney(r.estimatedPrizeCents)
+        +'<br><span class="muted">派彩</span> '+plainMoney(r.payoutCents)
+        +' · <span class="muted">个人净输</span> '+signedMoney(-num(r.netLossCents))
+        +' · <span class="muted">'+esc(num(r.rounds))+' 局</span>'
+        +'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress||"未绑定")+'</span>'
+        +' · <span class="muted">最后投注 '+esc(fmtTime(r.updatedAt))+'</span></div>';
+    },
+    emptyText:"本周期暂无老虎机投注"
+  });
+  var cycles=Array.isArray(sr.cycles)?sr.cycles:[];
+  html+='<h3>周期记录</h3>'+groupedHtml(cycles,{
+    dateOf:function(r){return r.completedAt||r.startedAt},
+    sumHtml:function(list){return "总投注 "+esc(money(sumField(list,"totalBetCents")))},
+    renderItem:function(r){
+      var st=r.status==="completed"?"✅ 已瓜分":r.status==="distributing"?"⏳ 正在瓜分":"进行中";
+      return '<div class="record">第 '+esc(num(r.cycleNo))+' 周期 · '+esc(st)
+        +' · 玩家累计净输 '+plainMoney(r.playerNetLossCents)
+        +' · 总投注 '+plainMoney(r.totalBetCents)
+        +' · 总派彩 '+plainMoney(r.totalPayoutCents)
+        +'<br><span class="muted">开始</span> '+esc(fmtTime(r.startedAt))
+        +(r.completedAt?' · <span class="muted">完成</span> '+esc(fmtTime(r.completedAt)):"")
+        +'</div>';
+    },
+    emptyText:"暂无周期记录"
+  });
+  var payouts=Array.isArray(sr.payouts)?sr.payouts:[];
+  html+='<h3>最近瓜分明细</h3>'+groupedHtml(payouts,{
+    dateOf:function(r){return r.paidAt||r.createdAt},
+    sumHtml:function(list){return "瓜分合计 "+esc(money(sumField(list,"amountCents")))},
+    renderItem:function(r){
+      return '<div class="record"><b class="long">'+esc(r.username)+'</b> · 第 '+esc(num(r.cycleNo))+' 周期瓜分 '+signedMoney(r.amountCents)
+        +' · <span class="muted">'+esc(r.status==="paid"?"已入账":"待入账")+'</span>'
+        +'<br><span class="muted">本周期投注</span> '+plainMoney(r.betCents)
+        +' / <span class="muted">全房间投注</span> '+plainMoney(r.totalBetCents)
+        +' · <span class="muted">入账后余额</span> '+plainMoney(r.balanceAfterCents)
+        +'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress||"未绑定")+'</span>'
+        +' · <span class="muted">'+esc(fmtTime(r.paidAt||r.createdAt))+'</span></div>';
+    },
+    emptyText:"暂无瓜分记录"
+  });
+  host.innerHTML=html;
+}
+
 /* ---------- 龙虎庄家 ---------- */
 function renderHouse(data){
   if(!data.houseBanker)return;
@@ -707,6 +787,7 @@ function render(data){
   if(!data)return;
   renderTodosBrief(data);
   renderOverview(data);
+  renderSlotRoom(data);
   renderHouse(data);
   renderExchange(data);
   renderRecordsLedgerUsers(data);

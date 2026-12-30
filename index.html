@@ -557,12 +557,12 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="game-launch">
 <div class="launch-card mj" id="launchMj">
 <h3>🀄 麻将夺宝（6×6）</h3>
-<p>连锁倍率最高 ×2048 · 旧版高倍赔付 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭</p>
+<p>连锁倍率最高 ×2048 · 旧版高倍赔付 · 第一列无金 · 无免费旋转 · 除第一列外可出百搭 · 全员共享房间奖金</p>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card nr" id="launchNr">
 <h3>🎰 NEON REELS（6×6）</h3>
-<p>6列×6行 · 旧版高倍赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发8次免费旋转 · 酒桶倍率</p>
+<p>6列×6行 · 旧版高倍赔付 · 第一列无百搭 · 金边转百搭 · 3个勋章触发8次免费旋转 · 酒桶倍率 · 全员共享房间奖金</p>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card g28" id="launch28">
@@ -1407,7 +1407,7 @@ window.AnimFX=AnimFX;
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存云更新版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[]};
+var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null};
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
  save:function(){try{localStorage.setItem("SSS_VERSION",this.data.version||"initial");}catch(e){}},
@@ -1466,6 +1466,7 @@ function applyServerState(data){
  }
  if(data.cardGameHistory&&typeof data.cardGameHistory==="object")ServerState.cardGameHistory=data.cardGameHistory;
  if(Array.isArray(data.exchangeRequests))ServerState.exchangeRequests=data.exchangeRequests;
+ if(data.slotRoom&&typeof data.slotRoom==="object")ServerState.slotRoom=data.slotRoom;
  ServerState.loaded=true;
  syncOuter();
 }
@@ -2296,6 +2297,9 @@ async function doSpin(){
  else if(ratio>=8){gToast("高倍中奖","¥ "+(totalCents/100).toFixed(2),1500);if(window.SFX)SFX.bigWin(3);}
  else if(totalCents>0&&window.SFX)SFX.winSmall(ratio);
  if(pendingFree!==null&&window.SFX){var pf=pendingFree;setTimeout(function(){SFX.freeSpin(pf);},ratio>=8?800:220);}
+ if(response.slotRoomPrize&&Number(response.slotRoomPrize.amountCents)>0){
+ setTimeout(function(){gToast("🎰 老虎机房间瓜分到账","第 "+response.slotRoomPrize.cycleNo+" 周期 · +¥ "+(Number(response.slotRoomPrize.amountCents)/100).toFixed(2),3600);if(window.SFX)SFX.bigWin(6);},650);
+ }
  var celebrateMs=0;
  if(window.SFX&&SFX.isOn()){
  if(res.capped||res.event==="lucky"||ratio>=20)celebrateMs=2500;
@@ -2361,6 +2365,9 @@ async function buyFree(){
  savePendingSlotRequest(null);
  applyServerState(response);
  paint();updateFreeBar();
+ if(response.slotRoomPrize&&Number(response.slotRoomPrize.amountCents)>0){
+ setTimeout(function(){gToast("🎰 老虎机房间瓜分到账","第 "+response.slotRoomPrize.cycleNo+" 周期 · +¥ "+(Number(response.slotRoomPrize.amountCents)/100).toFixed(2),3600);},1000);
+ }
  var count=Number(response.result&&response.result.freeSpins||S.cfg.baseFree);
  gToast("购买成功","获得 "+count+" 次免费旋转");
  if(window.SFX){SFX.buy();setTimeout(function(){SFX.freeSpin(false);},380);}
@@ -2385,6 +2392,7 @@ function showPaytable(){
  :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发8次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率逐级 +1，免费旋转带酒桶倍率并双倍。</p>')+
  '<p>极低概率幸运事件：SSS 暴富（额外 20~60 倍奖励）。</p>'+
  '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×75）。旧版赔付倍数保持不变，但中奖、连锁、百搭和免费旋转形成概率已调低，长期返奖低于旧版。</p>'+
+ '<p>共享房间奖金：两款老虎机所有玩家共用一个周期，玩家累计净输达到 ¥250,000 后自动瓜分 ¥100,000，按本周期有效投注比例分配；购买免费旋转按购买价计入，免费旋转派彩会降低累计净输。</p>'+
  '<button class="btn" style="margin-top:10px" onclick="document.getElementById(\'gModal\').hidden=true">关闭</button>';
  $n("gModal").hidden=false;
 }
@@ -3539,7 +3547,7 @@ function installApp(){
  $("gmCloud").onclick=function(){cloudUpdate(true);};
  $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝无免费旋转、无胡牌符号；NEON REELS 可购买免费旋转（投注×75）。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝无免费旋转、无胡牌符号；NEON REELS 可购买免费旋转（投注×75）。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
  $("launch28").onclick=open28Game;
@@ -3575,6 +3583,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261230-admin-ops-turnover";</script>
+<script>window.SSS_BUILD="20261230-slot-room-player-net-loss-prize";</script>
 </body>
 </html>
