@@ -20,6 +20,14 @@ const JSON_HEADERS = {
 
 const RATE_LIMIT_PER_10_MIN = 30;
 const PENDING_STALE_MS = 2 * 60 * 1000;
+const T3_HOSTS = [
+  "w.t3yanzheng.com",
+  "w2.t3yanzheng.com",
+  "w3.t3yanzheng.com",
+  "w4.t3yanzheng.com",
+  "w5.t3yanzheng.com",
+  "w.t3data.net",
+];
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -63,8 +71,10 @@ function parseConfig(env) {
     }
     // 固定上游域名，防止配置被误改后把接口变成任意地址请求工具。
     // T3 后台可能给出 http 地址，旧游戏使用 https；两种协议都只允许同一固定域名。
-    if (!["https:", "http:"].includes(url.protocol) || url.hostname !== "w.t3yanzheng.com") return null;
+    if (!["https:", "http:"].includes(url.protocol) || !T3_HOSTS.includes(url.hostname)) return null;
     config[key] = url.toString();
+    config[key + "Code"] = url.pathname.split("/").filter(Boolean).pop() || "";
+    if (!config[key + "Code"]) return null;
   }
 
   if (!config.appKey || !config.secret || !config.prog) return null;
@@ -142,6 +152,74 @@ function bytesFromHex(hex) {
   return out;
 }
 
+function md5Hex(input) {
+  const bytes = utf8Bytes(String(input));
+  const originalLength = bytes.length;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  const bitLengthLow = (originalLength << 3) >>> 0;
+  const bitLengthHigh = Math.floor(originalLength / 0x20000000) >>> 0;
+  for (let i = 0; i < 4; i += 1) bytes.push((bitLengthLow >>> (8 * i)) & 0xff);
+  for (let i = 0; i < 4; i += 1) bytes.push((bitLengthHigh >>> (8 * i)) & 0xff);
+
+  const shifts = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+  const constants = [];
+  for (let i = 0; i < 64; i += 1) {
+    constants.push(Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0);
+  }
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+  const leftRotate = (value, amount) => ((value << amount) | (value >>> (32 - amount))) >>> 0;
+
+  for (let offset = 0; offset < bytes.length; offset += 64) {
+    const words = [];
+    for (let i = 0; i < 16; i += 1) {
+      const j = offset + i * 4;
+      words.push((bytes[j] | (bytes[j + 1] << 8) | (bytes[j + 2] << 16) | (bytes[j + 3] << 24)) >>> 0);
+    }
+    let a = a0;
+    let b = b0;
+    let c = c0;
+    let d = d0;
+    for (let i = 0; i < 64; i += 1) {
+      let f;
+      let g;
+      if (i < 16) {
+        f = (b & c) | (~b & d);
+        g = i;
+      } else if (i < 32) {
+        f = (d & b) | (~d & c);
+        g = (5 * i + 1) % 16;
+      } else if (i < 48) {
+        f = b ^ c ^ d;
+        g = (3 * i + 5) % 16;
+      } else {
+        f = c ^ (b | ~d);
+        g = (7 * i) % 16;
+      }
+      const sum = (a + (f >>> 0) + constants[i] + words[g]) >>> 0;
+      a = d;
+      d = c;
+      c = b;
+      b = (b + leftRotate(sum, shifts[i])) >>> 0;
+    }
+    a0 = (a0 + a) >>> 0;
+    b0 = (b0 + b) >>> 0;
+    c0 = (c0 + c) >>> 0;
+    d0 = (d0 + d) >>> 0;
+  }
+  return [a0, b0, c0, d0]
+    .map((word) => [0, 8, 16, 24].map((shift) => ((word >>> shift) & 0xff).toString(16).padStart(2, "0")).join(""))
+    .join("");
+}
+
 function customB64Encode(str, alphabet) {
   const bytes = utf8Bytes(str);
   let out = "";
@@ -182,7 +260,7 @@ function xorBytes(bytes, keyBytes) {
 }
 
 function encryptValue(value, config) {
-  return hexFromString(customB64Encode(String(value), config.alphabet));
+  return hexFromString(customB64Encode(String(value), config.alphabet)).toUpperCase();
 }
 
 function decryptAttempts(text, config) {
@@ -327,20 +405,17 @@ function t3Error(diagnostic, message) {
 
 function variantUrls(configuredUrl) {
   const url = new URL(configuredUrl);
-  if (url.hostname !== "w.t3yanzheng.com") return [];
-  const httpsUrl = new URL(url.toString());
-  httpsUrl.protocol = "https:";
-  const httpUrl = new URL(url.toString());
-  httpUrl.protocol = "http:";
-  // 先 HTTPS；只有连接/HTTP/无法识别时才回退到同一 host/path 的 HTTP。
-  // HTTP 会明文传输卡密与 AppKey，存在网络窃听/重放风险，因此绝不扩大到其他域名或路径。
-  return [...new Set([httpsUrl.toString(), httpUrl.toString()])];
+  const code = url.pathname.split("/").filter(Boolean).pop() || "";
+  if (!code) return [];
+  const configuredHost = url.hostname;
+  const hosts = [configuredHost, ...T3_HOSTS.filter((host) => host !== configuredHost)];
+  return hosts.map((host) => `https://${host}/${code}`);
 }
 
 async function fetchT3(url, init, timeoutMs) {
   let current = new URL(url);
   for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
-    if (current.hostname !== "w.t3yanzheng.com" || !["https:", "http:"].includes(current.protocol)) {
+    if (!T3_HOSTS.includes(current.hostname) || current.protocol !== "https:") {
       throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向地址不正确");
     }
     const controller = new AbortController();
@@ -365,10 +440,9 @@ async function fetchT3(url, init, timeoutMs) {
         throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向次数过多");
       }
       const next = new URL(location, current);
-      if (next.hostname !== "w.t3yanzheng.com" || !["https:", "http:"].includes(next.protocol)) {
+      if (!T3_HOSTS.includes(next.hostname) || next.protocol !== "https:") {
         throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向地址不正确");
       }
-      // 303 以及部分旧服务对 301/302 的 POST 重定向会改成 GET；308/307 保留方法与请求体。
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && init.method === "POST")) {
         init = { ...init, method: "GET", body: undefined };
       }
@@ -380,145 +454,179 @@ async function fetchT3(url, init, timeoutMs) {
   throw t3Error("T3_REDIRECT_BLOCKED", "验证服务重定向次数过多");
 }
 
-async function callT3(url, card, deviceId, encrypted, config, timeoutMs = 4000) {
-  const encode = encrypted ? (value) => encryptValue(value, config) : (value) => String(value);
-  const body = new URLSearchParams({
-    card: encode(card),
-    kami: encode(card),
-    key: encode(card),
-    appkey: config.appKey,
-    prog: config.prog,
-    device: encode(deviceId),
-    mac: encode(deviceId),
-    time: encode(Date.now()),
-  });
-
-  const response = await fetchT3(
-    url,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-        Accept: "application/json,text/plain,*/*;q=0.8",
-        "User-Agent":
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-        Referer: "https://w.t3yanzheng.com/",
-        Origin: "https://w.t3yanzheng.com",
-      },
-      body,
-    },
-    timeoutMs,
-  );
-  const text = (await response.text()).trim();
-  if (!response.ok) {
-    throw t3Error(`T3_HTTP_${response.status}`, `验证服务返回 HTTP ${response.status}`);
+function buildT3LoginRequest(card, deviceId, config, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const imei = /^[0-9a-f]{32}$/i.test(deviceId)
+    ? String(deviceId).toUpperCase()
+    : md5Hex(deviceId).toUpperCase();
+  const plain = {
+    kami: String(card),
+    imei,
+    t: String(nowSeconds),
+  };
+  const encoded = {};
+  for (const [key, value] of Object.entries(plain)) {
+    encoded[key] = encryptValue(value, config);
   }
-  return text;
+  const sOriginal =
+    Object.entries(encoded).map(([key, value]) => `${key}=${value}`).join("&") +
+    "&" +
+    config.appKey;
+  encoded.s = encryptValue(md5Hex(sOriginal), config);
+  return { body: new URLSearchParams(encoded), sOriginal, timestamp: nowSeconds, imei };
+}
+
+function decodeT3Response(text, config) {
+  const raw = String(text || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch {}
+  try {
+    const decoded = utf8Text(customB64Decode(raw, config.alphabet)).trim();
+    const parsed = JSON.parse(decoded);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch {}
+  return null;
+}
+
+function formatYmdHiUtc8(timestampSeconds) {
+  const date = new Date((Number(timestampSeconds) + 8 * 3600) * 1000);
+  const pad = (value) => String(value).padStart(2, "0");
+  return (
+    String(date.getUTCFullYear()) +
+    pad(date.getUTCMonth() + 1) +
+    pad(date.getUTCDate()) +
+    pad(date.getUTCHours()) +
+    pad(date.getUTCMinutes())
+  );
+}
+
+function verifyT3LoginResponse(data, sOriginal, config, requestTimestamp) {
+  if (!data || typeof data !== "object") {
+    return { ok: false, gotResponse: true, diagnostic: "T3_UNKNOWN_RESPONSE", msg: "验证服务返回无法识别" };
+  }
+  const code = Number(data.code);
+  const msg = cleanMessage(data.msg || data.message || "", code === 200 ? "验证成功" : "卡密无效或已使用");
+  if (code !== 200) {
+    const invalid = /卡密|不存在|无效|过期|已用|使用|禁用|冻结|封禁|作废|设备|绑定|次数|时长/i.test(msg);
+    return {
+      ok: false,
+      gotResponse: true,
+      diagnostic: invalid ? "T3_INVALID_CARD" : "T3_REJECTED",
+      msg,
+    };
+  }
+
+  const userId = data.id;
+  const endTime = data.end_time;
+  const token = data.token;
+  const statecode = data.statecode;
+  const responseTime = Number(data.time);
+  if (
+    userId === undefined || userId === null || userId === "" ||
+    !endTime || !token || !statecode || !Number.isFinite(responseTime)
+  ) {
+    return { ok: false, gotResponse: true, diagnostic: "T3_BAD_RESPONSE", msg: "验证服务返回缺少必要字段" };
+  }
+  if (Math.abs(requestTimestamp - responseTime) > 300) {
+    return { ok: false, gotResponse: true, diagnostic: "T3_TIME_SKEW", msg: "验证服务时间校验失败" };
+  }
+  const tokenOk = [-60, 0, 60].some((offset) => {
+    const expected = md5Hex(
+      `${userId}${config.appKey}${sOriginal}${endTime}${formatYmdHiUtc8(responseTime + offset)}`,
+    );
+    return expected.toLowerCase() === String(token).toLowerCase();
+  });
+  if (!tokenOk) {
+    return { ok: false, gotResponse: true, diagnostic: "T3_TOKEN_INVALID", msg: "验证服务返回校验失败" };
+  }
+
+  return {
+    ok: true,
+    gotResponse: true,
+    diagnostic: "T3_OK",
+    msg,
+    // T3 amount 是卡密时长/次数，不是游戏余额；充值面额由卡密前缀或后续次数卡规则决定。
+    cardAmount: data.amount,
+    available: data.available,
+    recharge: data.recharge,
+    endTime,
+  };
 }
 
 async function verifyWithT3(card, deviceId, config) {
-  const endpoints = [
-    [config.singleUrl, "单码验证"],
-    [config.unifiedUrl, "统一验证"],
-  ];
-  const deadline = Date.now() + 20000;
-  let lastMessage = "卡密验证失败";
-  let lastDiagnostic = "T3_UNKNOWN_RESPONSE";
-  let gotResponse = false;
-  let sawDefinitiveFail = false;
+  const request = buildT3LoginRequest(card, deviceId, config);
+  const urls = variantUrls(config.singleUrl);
+  let lastDiagnostic = "T3_NETWORK";
+  let lastMessage = "验证服务连接失败，请稍后再试";
 
-  // 两轮：第一轮全部 HTTPS，第二轮仅在未得到明确失败时同 host/path HTTP 回退。
-  for (let round = 0; round < 2; round += 1) {
-    if (round === 1 && sawDefinitiveFail) break;
-    for (const [configuredUrl, source] of endpoints) {
-      const urls = variantUrls(configuredUrl);
-      const url = urls[round];
-      if (!url) continue;
-      for (const encrypted of [false, true]) {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          return {
-            ok: false,
-            msg: "验证服务连接超时，请稍后再试",
-            gotResponse,
-            diagnostic: "T3_TIMEOUT",
-          };
-        }
-        let text;
-        try {
-          text = await callT3(url, card, deviceId, encrypted, config, Math.min(4000, remaining));
-        } catch (error) {
-          lastDiagnostic = t3Diagnostic(error);
-          lastMessage =
-            lastDiagnostic === "T3_TIMEOUT"
-              ? "验证服务连接超时，请稍后再试"
-              : lastDiagnostic.startsWith("T3_HTTP_")
-                ? "验证服务暂时不可用，请稍后再试"
-                : "验证服务连接失败，请稍后再试";
-          continue;
-        }
-        gotResponse = true;
-        const result = classifyT3(text);
-        if (result.ok) return { ...result, source, diagnostic: "T3_OK" };
-        if (result.fail) {
-          sawDefinitiveFail = true;
-          lastMessage = "卡密无效或已使用";
-          lastDiagnostic = "T3_INVALID_CARD";
-          break;
-        }
-
-        let decodedFail = null;
-        for (const candidate of decryptAttempts(text, config)) {
-          const decoded = classifyDecrypted(candidate);
-          if (decoded.ok) return { ...decoded, source, diagnostic: "T3_OK" };
-          if (decoded.fail) {
-            decodedFail = decoded;
-            break;
-          }
-        }
-        if (decodedFail) {
-          sawDefinitiveFail = true;
-          lastMessage = "卡密无效或已使用";
-          lastDiagnostic = "T3_INVALID_CARD";
-          break;
-        }
-        lastMessage = result.msg || "验证服务返回无法识别";
-        lastDiagnostic = "T3_UNKNOWN_RESPONSE";
-      }
-      // 单码明确失败时仍尝试统一验证；只有整轮 HTTPS 都明确失败才不做 HTTP 回退。
+  for (const url of urls) {
+    let response;
+    try {
+      response = await fetchT3(
+        url,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            Accept: "application/json,text/plain,*/*;q=0.8",
+            "User-Agent": "SSSEntertainment/1.0",
+          },
+          body: request.body,
+        },
+        5000,
+      );
+    } catch (error) {
+      lastDiagnostic = t3Diagnostic(error);
+      lastMessage = lastDiagnostic === "T3_TIMEOUT"
+        ? "验证服务连接超时，请稍后再试"
+        : "验证服务连接失败，请稍后再试";
+      continue;
     }
+
+    const text = (await response.text()).trim();
+    if (response.status === 408 || response.status >= 500 || !text) {
+      lastDiagnostic = `T3_HTTP_${response.status}`;
+      lastMessage = "验证服务暂时不可用，请稍后再试";
+      continue;
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        gotResponse: true,
+        diagnostic: `T3_HTTP_${response.status}`,
+        msg: "验证服务暂时不可用，请稍后再试",
+      };
+    }
+    const data = decodeT3Response(text, config);
+    const result = verifyT3LoginResponse(data, request.sOriginal, config, request.timestamp);
+    return { ...result, source: "T3单码验证" };
   }
 
-  return { ok: false, msg: lastMessage, gotResponse, diagnostic: lastDiagnostic };
+  return { ok: false, gotResponse: false, diagnostic: lastDiagnostic, msg: lastMessage };
 }
 
 async function probeUpstream(config) {
   if (!config) return { upstreamReachable: false, upstreamDiagnostic: "T3_NOT_CONFIGURED" };
-  const probes = [config.singleUrl, config.unifiedUrl].map(async (configuredUrl) => {
-    const errors = [];
-    for (const url of variantUrls(configuredUrl)) {
-      try {
-        // 只做连接层探测：不发送卡密、不发送 AppKey，避免消耗真实卡或触发卡密风控。
-        const response = await fetchT3(
-          url,
-          {
-            method: "GET",
-            headers: {
-              Accept: "text/html,application/json,text/plain,*/*;q=0.8",
-              "User-Agent":
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
-            },
+  const probes = T3_HOSTS.map(async (host) => {
+    try {
+      const response = await fetchT3(
+        `https://${host}/`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "text/html,application/json,text/plain,*/*;q=0.8",
+            "User-Agent": "SSSEntertainment/1.0",
           },
-          3000,
-        );
-        // 任意 HTTP 响应都证明连接层可达；具体卡密验证仍以 POST 结果为准。
-        await response.text().catch(() => "");
-        return { ok: true, diagnostic: `T3_HTTP_${response.status}` };
-      } catch (error) {
-        errors.push(t3Diagnostic(error));
-      }
+        },
+        3000,
+      );
+      await response.text().catch(() => "");
+      return { ok: true, diagnostic: `T3_HTTP_${response.status}` };
+    } catch (error) {
+      return { ok: false, diagnostic: t3Diagnostic(error) };
     }
-    return { ok: false, diagnostic: errors[0] || "T3_NETWORK" };
   });
   const results = await Promise.all(probes);
   const reachable = results.some((result) => result.ok);
@@ -535,12 +643,14 @@ function parseCardAmount(code) {
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }
 
-async function getCard(db, cardHash) {
+async function getCountRequest(db, requestId) {
   return db
     .prepare(
-      "SELECT card_hash, amount_cents, status, request_id, user_id, device_hash, balance_after_cents, created_at, updated_at FROM redeemed_cards WHERE card_hash = ?",
+      `SELECT request_id, card_hash, user_id, device_hash, amount_cents, status,
+              balance_after_cents, created_at, updated_at
+       FROM redeem_count_requests WHERE request_id = ?`,
     )
-    .bind(cardHash)
+    .bind(requestId)
     .first();
 }
 
@@ -548,69 +658,101 @@ function changes(result) {
   return Number(result?.meta?.changes || 0);
 }
 
-async function claimCard(db, cardHash, requestId, userId, deviceHash, now) {
-  const existing = await getCard(db, cardHash);
-
-  if (!existing) {
-    const inserted = await db
-      .prepare(
-        `INSERT INTO redeemed_cards
-          (card_hash, amount_cents, status, request_id, user_id, device_hash, created_at, updated_at)
-         VALUES (?, 0, 'pending', ?, ?, ?, ?, ?)
-         ON CONFLICT(card_hash) DO NOTHING`,
-      )
-      .bind(cardHash, requestId, userId, deviceHash, now, now)
-      .run();
-    if (changes(inserted) === 1) return { claimed: true };
-    return claimCard(db, cardHash, requestId, userId, deviceHash, now);
-  }
-
-  if (existing.status === "redeemed") {
-    if (existing.request_id === requestId && existing.user_id === userId) {
-      return { alreadyRedeemed: true, amountCents: Number(existing.amount_cents || 0) };
+async function claimCountCard(db, cardHash, requestId, userId, deviceHash, amountCents, now) {
+  const existingRequest = await getCountRequest(db, requestId);
+  if (existingRequest) {
+    if (existingRequest.card_hash !== cardHash || existingRequest.user_id !== userId) {
+      return { conflict: true };
     }
-    return { used: true };
-  }
-
-  if (existing.status === "pending") {
-    if (existing.request_id === requestId && existing.user_id === userId) {
-      return { claimed: true, retry: true };
+    if (existingRequest.status === "redeemed") {
+      return { alreadyRedeemed: true, amountCents: Number(existingRequest.amount_cents || 0) };
     }
-    if (now - Number(existing.updated_at || 0) < PENDING_STALE_MS) {
+    if (existingRequest.status === "pending" && now - Number(existingRequest.updated_at || 0) < PENDING_STALE_MS) {
       return { processing: true };
     }
-    const updated = await db
-      .prepare(
-        `UPDATE redeemed_cards
-         SET request_id = ?, user_id = ?, device_hash = ?, updated_at = ?
-         WHERE card_hash = ? AND status = 'pending' AND updated_at = ?`,
-      )
-      .bind(requestId, userId, deviceHash, now, cardHash, existing.updated_at)
-      .run();
-    return changes(updated) === 1 ? { claimed: true } : { processing: true };
   }
 
-  // failed：允许重新验证，但用条件更新保证同一时刻只有一个请求接管。
-  const updated = await db
+  await db
     .prepare(
-      `UPDATE redeemed_cards
-       SET status = 'pending', amount_cents = 0, request_id = ?, user_id = ?, device_hash = ?, updated_at = ?
-       WHERE card_hash = ? AND status = 'failed' AND updated_at = ?`,
+      `INSERT INTO redeem_count_cards
+        (card_hash, amount_cents, created_at, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(card_hash) DO UPDATE SET amount_cents = excluded.amount_cents`,
     )
-    .bind(requestId, userId, deviceHash, now, cardHash, existing.updated_at)
+    .bind(cardHash, amountCents, now, now)
     .run();
-  return changes(updated) === 1 ? { claimed: true } : { processing: true };
+
+  const lockExpiresAt = now + 45000;
+  const locked = await db
+    .prepare(
+      `UPDATE redeem_count_cards
+       SET lock_request_id = ?, lock_user_id = ?, lock_expires_at = ?, updated_at = ?
+       WHERE card_hash = ?
+         AND (lock_request_id IS NULL OR lock_expires_at <= ? OR lock_request_id = ?)`,
+    )
+    .bind(requestId, userId, lockExpiresAt, now, cardHash, now, requestId)
+    .run();
+  if (changes(locked) !== 1) return { processing: true };
+
+  if (!existingRequest) {
+    const inserted = await db
+      .prepare(
+        `INSERT INTO redeem_count_requests
+          (request_id, card_hash, user_id, device_hash, amount_cents, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
+         ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(requestId, cardHash, userId, deviceHash, amountCents, now, now)
+      .run();
+    if (changes(inserted) !== 1) {
+      await releaseCountCardLock(db, cardHash, requestId, Date.now());
+      return claimCountCard(db, cardHash, requestId, userId, deviceHash, amountCents, Date.now());
+    }
+  } else {
+    const updated = await db
+      .prepare(
+        `UPDATE redeem_count_requests
+         SET device_hash = ?, amount_cents = ?, status = 'pending', updated_at = ?
+         WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status != 'redeemed'`,
+      )
+      .bind(deviceHash, amountCents, now, requestId, cardHash, userId)
+      .run();
+    if (changes(updated) !== 1) {
+      await releaseCountCardLock(db, cardHash, requestId, Date.now());
+      return { processing: true };
+    }
+  }
+  return { claimed: true };
+}
+
+async function releaseCountCardLock(db, cardHash, requestId, now) {
+  await db
+    .prepare(
+      `UPDATE redeem_count_cards
+       SET lock_request_id = NULL, lock_user_id = NULL, lock_expires_at = 0, updated_at = ?
+       WHERE card_hash = ? AND lock_request_id = ?`,
+    )
+    .bind(now, cardHash, requestId)
+    .run();
 }
 
 async function markFailed(db, cardHash, requestId, userId, now) {
-  await db
-    .prepare(
-      `UPDATE redeemed_cards
-       SET status = 'failed', amount_cents = 0, updated_at = ?
-       WHERE card_hash = ? AND status = 'pending' AND request_id = ? AND user_id = ?`,
-    )
-    .bind(now, cardHash, requestId, userId)
-    .run();
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE redeem_count_requests
+         SET status = 'failed', updated_at = ?
+         WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'pending'`,
+      )
+      .bind(now, requestId, cardHash, userId),
+    db
+      .prepare(
+        `UPDATE redeem_count_cards
+         SET lock_request_id = NULL, lock_user_id = NULL, lock_expires_at = 0, updated_at = ?
+         WHERE card_hash = ? AND lock_request_id = ?`,
+      )
+      .bind(now, cardHash, requestId),
+  ]);
 }
 
 function maskCard(code) {
@@ -624,25 +766,25 @@ async function finalizeRedeem(db, { cardHash, requestId, userId, amountCents, ca
   await db.batch([
     db
       .prepare(
-        `UPDATE redeemed_cards
+        `UPDATE redeem_count_requests
          SET status = 'redeemed', amount_cents = ?,
              balance_after_cents = (SELECT balance_cents + ? FROM users WHERE id = ?),
              updated_at = ?
-         WHERE card_hash = ? AND status = 'pending' AND request_id = ? AND user_id = ?`,
+         WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'pending'`,
       )
-      .bind(amountCents, amountCents, userId, now, cardHash, requestId, userId),
+      .bind(amountCents, amountCents, userId, now, requestId, cardHash, userId),
     db
       .prepare(
         `UPDATE users
          SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
          WHERE id = ?
            AND EXISTS (
-             SELECT 1 FROM redeemed_cards
-             WHERE card_hash = ? AND status = 'redeemed' AND request_id = ? AND user_id = ?
+             SELECT 1 FROM redeem_count_requests
+             WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'redeemed'
            )
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(amountCents, requestId, now, userId, cardHash, requestId, userId, requestId),
+      .bind(amountCents, requestId, now, userId, requestId, cardHash, userId, requestId),
     db
       .prepare(
         `INSERT INTO ledger
@@ -651,8 +793,8 @@ async function finalizeRedeem(db, { cardHash, requestId, userId, amountCents, ca
          FROM users
          WHERE id = ? AND last_round_id = ?
            AND EXISTS (
-             SELECT 1 FROM redeemed_cards
-             WHERE card_hash = ? AND status = 'redeemed' AND request_id = ? AND user_id = ?
+             SELECT 1 FROM redeem_count_requests
+             WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'redeemed'
            )
          ON CONFLICT(id) DO NOTHING`,
       )
@@ -661,19 +803,34 @@ async function finalizeRedeem(db, { cardHash, requestId, userId, amountCents, ca
         userId,
         amountCents,
         requestId,
-        JSON.stringify({ cardMask }),
+        JSON.stringify({ cardMask, countConsumed: 1, denominationCents: amountCents }),
         now,
         userId,
         requestId,
-        cardHash,
         requestId,
+        cardHash,
         userId,
       ),
+    db
+      .prepare(
+        `UPDATE redeem_count_cards
+         SET redeemed_count = redeemed_count + 1,
+             redeemed_amount_cents = redeemed_amount_cents + ?,
+             lock_request_id = NULL, lock_user_id = NULL, lock_expires_at = 0,
+             updated_at = ?
+         WHERE card_hash = ? AND lock_request_id = ?
+           AND EXISTS (
+             SELECT 1 FROM redeem_count_requests
+             WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'redeemed'
+           )
+           AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amountCents, now, cardHash, requestId, requestId, cardHash, userId, requestId),
   ]);
-  const existing = await getCard(db, cardHash);
+  const existing = await getCountRequest(db, requestId);
   return Boolean(
     existing?.status === "redeemed" &&
-      existing.request_id === requestId &&
+      existing.card_hash === cardHash &&
       existing.user_id === userId,
   );
 }
@@ -788,10 +945,27 @@ export async function onRequestPost({ request, env }) {
       );
     }
 
+    const denomination = parseCardAmount(code);
+    const amountCents = Math.round(denomination * 100);
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 10000000) {
+      return json(
+        { ok: false, code: "NO_AMOUNT", message: "卡密前缀未识别到充值面额，请联系管理员" },
+        422,
+      );
+    }
+
     const hashKey = config.secret + ":" + config.appKey;
     cardHash = await hmacHex(hashKey, "card:" + code);
     const deviceHash = await hmacHex(hashKey, "device:" + deviceId);
-    const claim = await claimCard(env.DB, cardHash, requestId, user.id, deviceHash, now);
+    const claim = await claimCountCard(
+      env.DB,
+      cardHash,
+      requestId,
+      user.id,
+      deviceHash,
+      amountCents,
+      now,
+    );
 
     if (claim.alreadyRedeemed) {
       await finalizeRedeem(env.DB, {
@@ -803,8 +977,11 @@ export async function onRequestPost({ request, env }) {
       });
       return redeemResponse(env, user.id, requestId, claim.amountCents, true);
     }
-    if (claim.used) {
-      return json({ ok: false, code: "USED", message: "该卡密已使用" }, 409);
+    if (claim.conflict) {
+      return json(
+        { ok: false, code: "REQUEST_CONFLICT", message: "请求编号冲突，请刷新后重试" },
+        409,
+      );
     }
     if (claim.processing) {
       return json(
@@ -830,17 +1007,6 @@ export async function onRequestPost({ request, env }) {
       );
     }
 
-    const amount = Number(verified.amount) > 0 ? Number(verified.amount) : parseCardAmount(code);
-    const amountCents = Math.round(amount * 100);
-    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 10000000) {
-      await markFailed(env.DB, cardHash, requestId, user.id, Date.now());
-      claimed = false;
-      return json(
-        { ok: false, code: "NO_AMOUNT", message: "卡密已通过验证，但未识别到面额，请联系管理员" },
-        422,
-      );
-    }
-
     const finalized = await finalizeRedeem(env.DB, {
       cardHash,
       requestId,
@@ -849,7 +1015,10 @@ export async function onRequestPost({ request, env }) {
       cardMask: maskCard(code),
     });
     if (!finalized) {
-      return json({ ok: false, code: "USED", message: "该卡密已使用" }, 409);
+      return json(
+        { ok: false, code: "PROCESSING", message: "充值正在处理，请稍后查看余额和明细" },
+        409,
+      );
     }
 
     claimed = false;
@@ -867,4 +1036,14 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-export const __test = { verifyWithT3, classifyT3, parseConfig, probeUpstream, variantUrls };
+export const __test = {
+  verifyWithT3,
+  classifyT3,
+  parseConfig,
+  probeUpstream,
+  variantUrls,
+  md5Hex,
+  buildT3LoginRequest,
+  decodeT3Response,
+  verifyT3LoginResponse,
+};
