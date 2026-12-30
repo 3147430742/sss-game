@@ -1986,7 +1986,7 @@ async function rechargeCard(){
  $("cardInput").value="";
  toast("充值成功","到账 "+fmtY(Number(result.amountCents||0)/100)+" · 已进入服务器余额",2600);
  }catch(e){
- if(e.code==="USED"||e.code==="BAD_CARD"){
+ if(e.code==="USED"||e.code==="BAD_CARD"||e.code==="INVALID"||e.code==="NO_AMOUNT"){
  delete pending[localKey];savePendingRedeems(pending);
  }
  if(e.code==="UNAUTHORIZED"){
@@ -3714,6 +3714,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261230-entrance-animation";</script>
+<script>window.SSS_BUILD="20261231-t3-count-card";</script>
 </body>
 </html>
