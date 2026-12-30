@@ -238,6 +238,22 @@ export async function ensureSchema(db) {
           last_seen_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS exchange_requests (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          username TEXT NOT NULL,
+          cg_address TEXT NOT NULL,
+          units INTEGER NOT NULL CHECK (units > 0),
+          points_cents INTEGER NOT NULL CHECK (points_cents > 0),
+          cg_amount INTEGER NOT NULL CHECK (cg_amount > 0),
+          status TEXT NOT NULL CHECK (status IN ('pending','completed','rejected')),
+          admin_note TEXT,
+          created_at INTEGER NOT NULL,
+          processed_at INTEGER,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_status_time ON exchange_requests(status, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_user_time ON exchange_requests(user_id, created_at DESC)"),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
@@ -368,13 +384,20 @@ export async function requireUser(env, request) {
   return { user };
 }
 
+export function isValidCgAddress(value) {
+  const cgAddress = String(value || "").trim();
+  return cgAddress.length === 19 && /^[A-Za-z0-9._:-]+$/.test(cgAddress);
+}
+
 export function publicUser(user) {
   if (!user) return null;
   const cgAddress = String(user.cg_address || "").trim();
+  const cgValid = isValidCgAddress(cgAddress);
   return {
     username: user.username,
     cgAddress: cgAddress || null,
-    needsCg: !cgAddress,
+    needsCg: !cgValid,
+    cgInvalid: Boolean(cgAddress) && !cgValid,
     balanceCents: Number(user.balance_cents || 0),
     freeLeft: Number(user.free_left || 0),
     freeBetCents: Number(user.free_bet_cents || 0),
@@ -383,8 +406,24 @@ export function publicUser(user) {
 }
 
 export function requireCgBound(user) {
-  if (user && String(user.cg_address || "").trim()) return null;
-  return apiError("NEEDS_CG", "请先绑定 CG 钱包地址后再游戏或充值", 403);
+  if (user && isValidCgAddress(user.cg_address)) return null;
+  return apiError("NEEDS_CG", "请先绑定 19 位 CG 钱包地址后再游戏、充值或兑换", 403);
+}
+
+export function publicExchangeRequest(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username,
+    cgAddress: row.cg_address,
+    units: Number(row.units || 0),
+    pointsCents: Number(row.points_cents || 0),
+    cgAmount: Number(row.cg_amount || 0),
+    status: row.status,
+    adminNote: row.admin_note || "",
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+    processedAt: row.processed_at ? new Date(Number(row.processed_at)).toISOString() : null,
+  };
 }
 
 export async function getUserById(db, userId) {
@@ -393,9 +432,9 @@ export async function getUserById(db, userId) {
 
 export async function stateForUser(db, user) {
   if (!user) {
-    return { ok: true, authenticated: false, user: null, orders: [], g28History: [] };
+    return { ok: true, authenticated: false, user: null, orders: [], g28History: [], exchangeRequests: [] };
   }
-  const [ordersResult, historyResult] = await db.batch([
+  const [ordersResult, historyResult, exchangeResult] = await db.batch([
     db
       .prepare(
         `SELECT amount_cents, metadata_json, created_at
@@ -409,6 +448,13 @@ export async function stateForUser(db, user) {
         `SELECT request_id, bet_cents, win_cents, result_json, created_at
          FROM game_rounds
          WHERE user_id = ? AND game = 'g28' AND applied = 1
+         ORDER BY created_at DESC LIMIT 30`,
+      )
+      .bind(user.id),
+    db
+      .prepare(
+        `SELECT * FROM exchange_requests
+         WHERE user_id = ?
          ORDER BY created_at DESC LIMIT 30`,
       )
       .bind(user.id),
@@ -448,6 +494,7 @@ export async function stateForUser(db, user) {
     user: publicUser(user),
     orders,
     g28History,
+    exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
   };
 }
 
@@ -617,8 +664,8 @@ export function validateUsername(value) {
 export function validateCgAddress(value) {
   const cgAddress = String(value || "").trim();
   if (!cgAddress) return { ok: false, message: "请填写 CG 地址" };
-  if (cgAddress.length < 20 || cgAddress.length > 128) {
-    return { ok: false, message: "CG 钱包地址需为 20~128 个字符" };
+  if (cgAddress.length !== 19) {
+    return { ok: false, message: "CG 钱包地址必须恰好为 19 位" };
   }
   if (!/^[A-Za-z0-9._:-]+$/.test(cgAddress)) {
     return { ok: false, message: "CG 钱包地址只能包含字母、数字及 - _ . :，不能有空白" };

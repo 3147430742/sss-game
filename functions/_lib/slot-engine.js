@@ -1,34 +1,54 @@
 // SSS娱乐老虎机云端发牌与结算。
-// 倍数参数恢复平衡优化前的旧版设置；随机数来自服务器 Web Crypto。
+// 倍数/赔付表保持旧版高倍设置；通过降低中奖与连锁形成概率调低长期返奖。随机数来自服务器 Web Crypto。
 
 export const BET_LEVELS_CENTS = [100, 200, 500, 1000, 2000, 5000, 10000];
 
 const SYMBOLS = {
-  J: { weight: 14, pay: [0.0001, 0.0002, 0.004, 0.4] },
-  Q: { weight: 13, pay: [0.0001, 0.0003, 0.005, 0.5] },
-  K: { weight: 12, pay: [0.0001, 0.0004, 0.006, 0.6] },
-  A: { weight: 11, pay: [0.0001, 0.0005, 0.008, 0.8] },
-  pistol: { weight: 9, pay: [0.0003, 0.001, 0.016, 1.6] },
-  compass: { weight: 8, pay: [0.0004, 0.0015, 0.0245, 2.45] },
-  map: { weight: 7, pay: [0.0005, 0.002, 0.0405, 4.05] },
-  cannon: { weight: 6, pay: [0.0007, 0.0024, 0.0485, 4.85] },
-  wench: { weight: 4, pay: [0.001, 0.004, 0.081, 8.1] },
-  captain: { weight: 3, pay: [0.0013, 0.0065, 0.162, 16.2] },
-  wild: { weight: 1, pay: [0.0017, 0.0097, 0.3035, 30.35] },
-  scatter: { weight: 2, pay: [0.0001, 0.0004, 0.0016, 0.016] },
+  J: { weight: 140, pay: [0.0001, 0.0002, 0.004, 0.4] },
+  Q: { weight: 130, pay: [0.0001, 0.0003, 0.005, 0.5] },
+  K: { weight: 120, pay: [0.0001, 0.0004, 0.006, 0.6] },
+  A: { weight: 110, pay: [0.0001, 0.0005, 0.008, 0.8] },
+  pistol: { weight: 90, pay: [0.0003, 0.001, 0.016, 1.6] },
+  compass: { weight: 80, pay: [0.0004, 0.0015, 0.0245, 2.45] },
+  map: { weight: 70, pay: [0.0005, 0.002, 0.0405, 4.05] },
+  cannon: { weight: 60, pay: [0.0007, 0.0024, 0.0485, 4.85] },
+  wench: { weight: 40, pay: [0.001, 0.004, 0.081, 8.1] },
+  captain: { weight: 30, pay: [0.0013, 0.0065, 0.162, 16.2] },
+  wild: { weight: 2, pay: [0.0017, 0.0097, 0.3035, 30.35] },
+  scatter: { weight: 10, pay: [0.0001, 0.0004, 0.0016, 0.016] },
 };
 const NAMES = Object.keys(SYMBOLS);
 const WEIGHTS = NAMES.map((key) => SYMBOLS[key].weight);
 const WIN_SYMBOLS = NAMES.filter((key) => key !== "scatter");
 const REELS = 6;
 const ROWS = 6;
-const MAX_WILDS = 10;
-const GILD_RATE = 0.12;
-const FREE_GILD_RATE = 0.38;
 const MJ_LADDER = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
-const CHAIN_BASE = { e3: 0.2, e4: 0.1, e5: 0.01, e6: 0.00101 };
-const CHAIN_T1 = 0.93;
-const CHAIN_EXTRA_DOWN = 200;
+// 概率参数（不改变赔付倍数）：
+// - chainBase 控制 3/4/5/6 列中奖形成概率；cascadeDecay 让每次连锁补位更难继续成奖；
+// - freeChainScale 单独控制免费旋转成奖概率，避免酒桶倍率导致免费局返奖爆炸；
+// - 金边率、百搭上限、wild/scatter 权重同步降低。
+const PROBABILITY = {
+  nr: {
+    maxWilds: 2,
+    gildRate: 0.01,
+    freeGildRate: 0.03,
+    chainBase: { e3: 0.14, e4: 0.01, e5: 0.0001, e6: 0.00001 },
+    chainT1: 0.6,
+    chainExtraDown: 200,
+    cascadeDecay: 0.65,
+    freeChainScale: 0.8,
+  },
+  mj: {
+    maxWilds: 2,
+    gildRate: 0.01,
+    freeGildRate: 0.03,
+    chainBase: { e3: 0.205, e4: 0.025, e5: 0.0001, e6: 0.00001 },
+    chainT1: 0.6,
+    chainExtraDown: 200,
+    cascadeDecay: 0.78,
+    freeChainScale: 1,
+  },
+};
 const CAP_RATE = 3000;
 const CAP_FREE_BET_CENTS = 10000; // 投注 >= ¥100 时不封顶（旧版规则）
 const BARREL_VALUES = [2, 6, 12, 40];
@@ -52,6 +72,7 @@ export const SLOT_CONFIG = {
     freeDouble: true,
     multLadder: null,
     payScale: 100,
+    probability: PROBABILITY.nr,
   },
   mj: {
     key: "mj",
@@ -69,17 +90,19 @@ export const SLOT_CONFIG = {
     freeDouble: false,
     multLadder: MJ_LADDER,
     payScale: 50,
+    probability: PROBABILITY.mj,
   },
 };
 
 export const SLOT_CONSTANTS = {
-  maxWilds: MAX_WILDS,
-  gildRate: GILD_RATE,
-  freeGildRate: FREE_GILD_RATE,
+  maxWilds: PROBABILITY.nr.maxWilds,
+  gildRate: PROBABILITY.nr.gildRate,
+  freeGildRate: PROBABILITY.nr.freeGildRate,
   mjLadder: MJ_LADDER.slice(),
-  chainBase: { ...CHAIN_BASE },
-  chainT1: CHAIN_T1,
-  chainExtraDown: CHAIN_EXTRA_DOWN,
+  chainBase: { ...PROBABILITY.nr.chainBase },
+  chainT1: PROBABILITY.nr.chainT1,
+  chainExtraDown: PROBABILITY.nr.chainExtraDown,
+  probability: JSON.parse(JSON.stringify(PROBABILITY)),
   capRate: CAP_RATE,
   capFreeBetCents: CAP_FREE_BET_CENTS,
   barrelValues: BARREL_VALUES.slice(),
@@ -121,23 +144,25 @@ function pick(weights) {
   return weights.length - 1;
 }
 
-function rollChainTargets() {
+function rollChainTargets(cfg, mode, cascadeScale = 1) {
+  const prob = cfg.probability;
+  const chainScale = (mode === "free" ? prob.freeChainScale : 1) * cascadeScale;
   const k = 5 + secureRandomFloat() * 5;
-  const e4 = CHAIN_BASE.e4 / k;
-  const e5 = CHAIN_BASE.e5 / (k * CHAIN_EXTRA_DOWN);
-  const e6 = CHAIN_BASE.e6 / (k * CHAIN_EXTRA_DOWN);
+  const e4 = (prob.chainBase.e4 * chainScale) / k;
+  const e5 = (prob.chainBase.e5 * chainScale) / (k * prob.chainExtraDown);
+  const e6 = (prob.chainBase.e6 * chainScale) / (k * prob.chainExtraDown);
   const ge6 = e6;
   const ge5 = e5 + e6;
   const ge4 = e4 + ge5;
-  const ge3 = CHAIN_BASE.e3 + ge4;
-  return [0, CHAIN_T1, ge3 / CHAIN_T1, ge4 / ge3, ge5 / ge4, ge6 / ge5];
+  const ge3 = prob.chainBase.e3 * chainScale + ge4;
+  return [0, prob.chainT1, ge3 / prob.chainT1, ge4 / ge3, ge5 / ge4, ge6 / ge5];
 }
 
-function createContext(game) {
+function createContext(game, mode) {
   return {
     cfg: SLOT_CONFIG[game],
     wildPairBlock: secureRandomFloat() < 0.5 ? 1 : 2,
-    chainTargets: rollChainTargets(),
+    chainTargets: rollChainTargets(SLOT_CONFIG[game], mode),
     barrel: SLOT_CONFIG[game].barrel ? BARREL_VALUES[pick(BARREL_WEIGHTS)] : 2,
   };
 }
@@ -149,7 +174,7 @@ function gateTarget(ctx, column) {
 function gildChance(ctx, column, mode) {
   if ((ctx.cfg.noGildCols || []).includes(column)) return 0;
   if (mode === "free" && ctx.cfg.freeGildForceCols.includes(column)) return 1;
-  return mode === "free" ? FREE_GILD_RATE : GILD_RATE;
+  return mode === "free" ? ctx.cfg.probability.freeGildRate : ctx.cfg.probability.gildRate;
 }
 
 function matchRows(grid, column, symbol) {
@@ -187,7 +212,7 @@ function drawSymbol(ctx, column, wildCounter, exclude) {
   const scatterIndex = NAMES.indexOf("scatter");
   if (ctx.cfg.noWildCols.includes(column)) weights[wildIndex] = 0;
   if (column === ctx.wildPairBlock) weights[wildIndex] = 0;
-  if (wildCounter.n >= MAX_WILDS) weights[wildIndex] = 0;
+  if (wildCounter.n >= ctx.cfg.probability.maxWilds) weights[wildIndex] = 0;
   if (!ctx.cfg.scatterEnabled) weights[scatterIndex] = 0;
   if (exclude) {
     NAMES.forEach((name, index) => {
@@ -219,7 +244,19 @@ function fillColumn(ctx, column, cells, wildCounter, target, chainSymbols, mode)
   }
 
   let exclude = null;
-  if (chainSymbols && !already) {
+  if (chainSymbols && already && secureRandomFloat() >= target) {
+    // 即使保留格/自然发牌已形成连锁，也按目标概率拦截，避免补位后轻易升级为 5/6 连。
+    exclude = { wild: true };
+    for (const key of Object.keys(chainSymbols)) exclude[key] = true;
+    for (let row = 0; row < ROWS; row += 1) {
+      const value = cells[row];
+      if (value === "wild" || chainSymbols[value] === true) cells[row] = null;
+    }
+    need.length = 0;
+    for (let row = 0; row < ROWS; row += 1) {
+      if (cells[row] === null) need.push(row);
+    }
+  } else if (chainSymbols && !already) {
     if (secureRandomFloat() < target) {
       const keys = Object.keys(chainSymbols);
       const weights = keys.map((key) => SYMBOLS[key].weight);
@@ -364,7 +401,7 @@ function settleGrid(ctx, grid, gold, betCents, mode, step, payScatter) {
 }
 
 export function settleSlot(game, betCents, mode) {
-  const ctx = createContext(game);
+  const ctx = createContext(game, mode);
   const deal = dealGrid(ctx, mode);
   let grid = deal.grid;
   let gold = deal.gold;
@@ -419,6 +456,7 @@ export function settleSlot(game, betCents, mode) {
       }
     }
 
+    ctx.chainTargets = rollChainTargets(ctx.cfg, mode, Math.pow(ctx.cfg.probability.cascadeDecay, step + 1));
     const newGrid = [];
     const newGold = [];
     const popped = [];
@@ -428,7 +466,7 @@ export function settleSlot(game, betCents, mode) {
       for (let row = ROWS - 1; row >= 0; row -= 1) {
         const key = `${column},${row}`;
         if (transform[key]) {
-          if (column !== ctx.wildPairBlock && wildCounter.n < MAX_WILDS) {
+          if (column !== ctx.wildPairBlock && wildCounter.n < ctx.cfg.probability.maxWilds) {
             keep.unshift("wild");
             keepGold.unshift(false);
             wildCounter.n += 1;
