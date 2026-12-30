@@ -5,6 +5,7 @@ import {
   base64Url,
   checkRateLimit,
   ensureSchema,
+  grantSupportQuota,
   json,
   parseCookies,
   parseJsonBody,
@@ -71,6 +72,10 @@ async function requireAdmin(env, request) {
 function publicAdminUser(row) {
   return {
     username: row.username,
+    uid: row.uid || null,
+    parentUid: row.parent_uid || null,
+    downlineCount: Number(row.downline_count || 0),
+    supportQuota: Number(row.support_quota || 0),
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
     freeLeft: Number(row.free_left || 0),
@@ -123,6 +128,12 @@ const LEDGER_NAMES = {
   sicbo: "骰宝结算",
   room_buyin: "房间带入",
   room_cashout: "房间带出",
+  support58: "上级58扶持",
+  support58_quota: "赠送58扶持（扣名额）",
+  support_quota_grant: "扶持名额赠送",
+  referral_auto_reward: "下级自动奖励288",
+  rebate_self: "每日返水0.9%",
+  rebate_downline: "下级返水0.4%",
 };
 // 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
 // 只计入总流水和玩家净输赢，不计入平台毛利，避免把玩家互赢误报为平台利润。
@@ -582,16 +593,21 @@ function userSearchWhere(query) {
   const key = text.toLocaleLowerCase("en-US");
   const like = `%${key.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
   return {
-    sql: `WHERE u.username_key = ? OR u.cg_address_key = ?
+    sql: `WHERE u.username_key = ? OR u.cg_address_key = ? OR u.uid = ?
              OR u.username_key LIKE ? ESCAPE '\\'
-             OR u.cg_address_key LIKE ? ESCAPE '\\'`,
-    params: [key, key, like, like],
+             OR u.cg_address_key LIKE ? ESCAPE '\\'
+             OR u.uid LIKE ? ESCAPE '\\'`,
+    params: [key, key, text, like, like, like],
     exactKey: key,
   };
 }
 function publicUserStats(row) {
   return {
     username: row.username,
+    uid: row.uid || null,
+    parentUid: row.parent_uid || null,
+    downlineCount: Number(row.downline_count || 0),
+    supportQuota: Number(row.support_quota || 0),
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
     freeLeft: Number(row.free_left || 0),
@@ -624,10 +640,12 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
     created: "u.created_at DESC",
   }[sort] || "turnover_cents DESC, rounds DESC, u.created_at DESC";
   const exactOrder = search.exactKey
-    ? "CASE WHEN u.username_key = ? OR u.cg_address_key = ? THEN 0 ELSE 1 END, "
+    ? "CASE WHEN u.username_key = ? OR u.cg_address_key = ? OR u.uid = ? THEN 0 ELSE 1 END, "
     : "";
   const rowsPromise = db.prepare(
-    `SELECT u.username, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+    `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+            (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
+            (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
             COALESCE(g.turnover_cents,0) AS turnover_cents,
             COALESCE(g.payout_cents,0) AS payout_cents,
             COALESCE(g.player_net_cents,0) AS player_net_cents,
@@ -677,7 +695,7 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
     bounds.start, bounds.end,
     bounds.start, bounds.end,
     ...search.params,
-    ...(search.exactKey ? [search.exactKey, search.exactKey] : []),
+    ...(search.exactKey ? [search.exactKey, search.exactKey, search.exactKey] : []),
     limit, offset,
   ).all();
   const countPromise = db.prepare(
@@ -703,21 +721,97 @@ async function listUsers(env, payload) {
 }
 
 async function findAdminUser(db, username) {
-  const check = validateUsername(username);
+  const text = String(username || "").trim();
+  if (/^\d{6}$/.test(text)) {
+    return db.prepare("SELECT * FROM users WHERE uid = ?").bind(text).first();
+  }
+  const check = validateUsername(text);
   if (!check.ok) return null;
   return db.prepare("SELECT * FROM users WHERE username_key = ?").bind(check.usernameKey).first();
 }
+async function adminReferralData(db, user) {
+  const iso = (ts) => (ts ? new Date(Number(ts)).toISOString() : null);
+  const [parent, downlines, quotaGrants, given, received, rebates, auto] = await db.batch([
+    db.prepare("SELECT uid, username FROM users WHERE id = ?").bind(user.parent_id || ""),
+    db.prepare(
+      `SELECT u.uid, u.username, u.created_at,
+              COALESCE((SELECT SUM(amount_cents) FROM ledger WHERE user_id = u.id AND type = 'redeem'),0) AS recharge_cents,
+              COALESCE((SELECT SUM(bet_cents) FROM game_rounds WHERE user_id = u.id AND applied = 1),0) AS turnover_cents
+       FROM users u WHERE u.parent_id = ? ORDER BY u.created_at ASC LIMIT 200`,
+    ).bind(user.id),
+    db.prepare(
+      "SELECT quota, source, note, created_at FROM support_quota_grants WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+    ).bind(user.id),
+    db.prepare(
+      `SELECT g.amount_cents, g.created_at, u.uid AS to_uid, u.username AS to_username
+       FROM support_grants g JOIN users u ON u.id = g.to_user_id
+       WHERE g.from_user_id = ? ORDER BY g.created_at DESC LIMIT 50`,
+    ).bind(user.id),
+    db.prepare(
+      `SELECT g.amount_cents, g.created_at, u.uid AS from_uid, u.username AS from_username
+       FROM support_grants g JOIN users u ON u.id = g.from_user_id
+       WHERE g.to_user_id = ? ORDER BY g.created_at DESC LIMIT 50`,
+    ).bind(user.id),
+    db.prepare(
+      `SELECT date_key, type, turnover_cents, amount_cents, created_at
+       FROM rebate_settlements WHERE user_id = ? ORDER BY date_key DESC, type ASC LIMIT 50`,
+    ).bind(user.id),
+    db.prepare("SELECT * FROM referral_auto_rewards WHERE user_id = ?").bind(user.id),
+  ]);
+  const autoRow = auto?.results?.[0] || null;
+  return {
+    uid: user.uid || null,
+    parent: parent?.results?.[0]
+      ? { uid: parent.results[0].uid, username: parent.results[0].username }
+      : null,
+    supportQuota: Number(user.support_quota || 0),
+    downlines: (downlines?.results || []).map((r) => ({
+      uid: r.uid, username: r.username,
+      rechargeCents: Number(r.recharge_cents || 0),
+      turnoverCents: Number(r.turnover_cents || 0),
+      createdAt: iso(r.created_at),
+    })),
+    quotaGrants: (quotaGrants?.results || []).map((r) => ({
+      quota: Number(r.quota || 0), source: r.source, note: r.note || "", createdAt: iso(r.created_at),
+    })),
+    supportGiven: (given?.results || []).map((r) => ({
+      toUid: r.to_uid, toUsername: r.to_username,
+      amountCents: Number(r.amount_cents || 0), createdAt: iso(r.created_at),
+    })),
+    supportReceived: (received?.results || []).map((r) => ({
+      fromUid: r.from_uid, fromUsername: r.from_username,
+      amountCents: Number(r.amount_cents || 0), createdAt: iso(r.created_at),
+    })),
+    rebates: (rebates?.results || []).map((r) => ({
+      dateKey: r.date_key, type: r.type,
+      turnoverCents: Number(r.turnover_cents || 0),
+      amountCents: Number(r.amount_cents || 0), createdAt: iso(r.created_at),
+    })),
+    autoReward: autoRow
+      ? {
+          claimed: true,
+          balanceCents: Number(autoRow.balance_cents || 0),
+          quota: Number(autoRow.quota || 0),
+          downlineRechargeCents: Number(autoRow.downline_recharge_cents || 0),
+          turnoverCents: Number(autoRow.turnover_cents || 0),
+          createdAt: iso(autoRow.created_at),
+        }
+      : { claimed: false },
+  };
+}
 async function userDetail(env, payload) {
   await ensureAdminIndexes(env.DB);
-  const user = await findAdminUser(env.DB, payload?.username);
-  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名", 404);
+  const user = await findAdminUser(env.DB, payload?.uid || payload?.username);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名或 UID", 404);
   const range = parseRange(payload?.range);
   const bounds = rangeBounds(range);
   const roundsPage = parseOffsetLimit(payload, "rounds");
   const ledgerPage = parseOffsetLimit(payload, "ledger");
   const [stats, byGameRows, summaryRows, rounds, roundsCount, ledger, ledgerCount, exchanges] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT u.username, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+      `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+              (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
+              (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
               COALESCE(g.turnover_cents,0) AS turnover_cents,
               COALESCE(g.payout_cents,0) AS payout_cents,
               COALESCE(g.player_net_cents,0) AS player_net_cents,
@@ -868,6 +962,7 @@ async function userDetail(env, payload) {
       ...publicExchangeRequest(row),
       dateKey: dateKeyShanghai(row.created_at),
     })),
+    referral: await adminReferralData(env.DB, user),
   });
 }
 
@@ -1146,8 +1241,10 @@ function parseAmountCents(value) {
 }
 
 async function adjustBalance(request, env, payload) {
-  const usernameCheck = validateUsername(payload?.username);
-  if (!usernameCheck.ok) return apiError("BAD_USERNAME", "请填写正确的指定用户名", 400);
+  const targetText = String(payload?.uid || payload?.username || "").trim();
+  if (!/^\d{6}$/.test(targetText) && !validateUsername(targetText).ok) {
+    return apiError("BAD_USERNAME", "请填写正确的指定用户名或 6 位 UID", 400);
+  }
   const mode = payload?.mode === "deduct" ? "deduct" : payload?.mode === "grant" ? "grant" : "";
   if (!mode) return apiError("BAD_MODE", "请选择下发或扣减", 400);
   const amountCents = parseAmountCents(payload?.amountYuan);
@@ -1162,11 +1259,8 @@ async function adjustBalance(request, env, payload) {
     return apiError("RATE_LIMIT", "下发操作过于频繁，请稍后再试", 429);
   }
 
-  const user = await env.DB
-    .prepare("SELECT * FROM users WHERE username_key = ?")
-    .bind(usernameCheck.usernameKey)
-    .first();
-  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名", 404);
+  const user = await findAdminUser(env.DB, targetText);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名或 UID", 404);
 
   const existing = await env.DB
     .prepare("SELECT * FROM ledger WHERE id = ?")
@@ -1235,6 +1329,34 @@ async function adjustBalance(request, env, payload) {
     balanceAfterCents: Number(ledger.balance_after_cents || 0),
     ...(await dashboardData(env.DB)),
     message: mode === "grant" ? "余额下发成功" : "余额扣减成功",
+  });
+}
+
+async function grantQuota(request, env, payload) {
+  const targetText = String(payload?.uid || payload?.username || "").trim();
+  const quota = Number(payload?.quota);
+  if (!Number.isInteger(quota) || quota < 1 || quota > 10000) {
+    return apiError("BAD_QUOTA", "名额需为 1~10000 的整数", 400);
+  }
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  const note = String(payload?.note || "").trim().slice(0, 120);
+  if (!(await checkRateLimit(env.DB, request, "admin-support-quota", 120, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "赠送名额操作过于频繁，请稍后再试", 429);
+  }
+  const user = await findAdminUser(env.DB, targetText);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名或 UID", 404);
+  const result = await grantSupportQuota(env.DB, user.id, quota, "admin", requestId, note);
+  if (result.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409);
+  const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+  return json({
+    ok: true,
+    duplicate: Boolean(result.duplicate),
+    user: publicAdminUser(fresh),
+    supportQuota: Number(fresh?.support_quota || 0),
+    message: result.duplicate
+      ? "该名额赠送已处理，未重复赠送"
+      : `已给 ${fresh.username}（UID ${fresh.uid || "-"}）赠送 ${quota} 个 58 扶持名额，当前名额 ${Number(fresh.support_quota || 0)} 个`,
   });
 }
 
@@ -1313,6 +1435,7 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
     if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
     if (payload?.action === "houseSettle") return settleHouseBanker(request, env, payload);
+    if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);

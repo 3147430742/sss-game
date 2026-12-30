@@ -12,6 +12,7 @@ import {
   requireSameOrigin,
   requireUser,
   stateForUser,
+  supportExchangeGate,
   validRequestId,
 } from "../_lib/shared.js";
 
@@ -95,6 +96,14 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
+    const gate = await supportExchangeGate(env.DB, user.id);
+    if (gate.blocked) {
+      return apiError(
+        "SUPPORT_TURNOVER_REQUIRED",
+        `收到 58 扶持后累计流水满 ¥500 才能兑换 100 CG 币，还差 ¥${(gate.remainingTurnoverCents / 100).toFixed(2)} 流水`,
+        403,
+      );
+    }
     const now = Date.now();
     const metadata = JSON.stringify({
       note: `兑换 ${cgAmount} CG 币（${units} 份）`,

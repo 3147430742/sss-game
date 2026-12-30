@@ -1,4 +1,5 @@
 import {
+  allocateUid,
   apiError,
   checkRateLimit,
   createSession,
@@ -27,6 +28,15 @@ async function register(request, env, payload) {
   if (!passwordCheck.ok) return apiError("BAD_PASSWORD", passwordCheck.message, 400);
   const cgCheck = validateCgAddress(payload?.cgAddress);
   if (!cgCheck.ok) return apiError("BAD_CG", cgCheck.message, 400);
+  const inviteCode = String(payload?.inviteCode || payload?.ref || "").trim();
+  let parent = null;
+  if (inviteCode) {
+    if (!/^\d{6}$/.test(inviteCode)) {
+      return apiError("BAD_INVITE", "邀请码不正确，应为上级 6 位 UID，请检查后重试", 400);
+    }
+    parent = await env.DB.prepare("SELECT id, uid FROM users WHERE uid = ?").bind(inviteCode).first();
+    if (!parent) return apiError("BAD_INVITE", "邀请码不存在，请检查上级 UID 后重试", 400);
+  }
 
   if (!(await checkRateLimit(env.DB, request, "register", 10, 24 * 60 * 60 * 1000))) {
     return apiError("RATE_LIMIT", "注册尝试次数过多，请稍后再试", 429);
@@ -47,26 +57,41 @@ async function register(request, env, payload) {
   const userId = randomId("u_");
   const passwordHash = await hashPassword(passwordCheck.password);
 
-  try {
-    await env.DB
-      .prepare(
-        `INSERT INTO users
-          (id, username, username_key, cg_address, cg_address_key, password_hash, balance_cents,
-           free_left, free_bet_cents, free_win_cents, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?)`,
-      )
-      .bind(
-        userId,
-        usernameCheck.username,
-        usernameCheck.usernameKey,
-        cgCheck.cgAddress,
-        cgCheck.cgAddressKey,
-        passwordHash,
-        now,
-        now,
-      )
-      .run();
-  } catch {
+  let inserted = false;
+  for (let attempt = 0; attempt < 10 && !inserted; attempt += 1) {
+    const uid = await allocateUid(env.DB, inviteCode || null);
+    try {
+      await env.DB
+        .prepare(
+          `INSERT INTO users
+            (id, username, username_key, cg_address, cg_address_key, password_hash, balance_cents,
+             free_left, free_bet_cents, free_win_cents, uid, parent_id, support_quota, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 0, ?, ?)`,
+        )
+        .bind(
+          userId,
+          usernameCheck.username,
+          usernameCheck.usernameKey,
+          cgCheck.cgAddress,
+          cgCheck.cgAddressKey,
+          passwordHash,
+          uid,
+          parent ? parent.id : null,
+          now,
+          now,
+        )
+        .run();
+      inserted = true;
+    } catch (error) {
+      const [uRow, cRow] = await Promise.all([
+        env.DB.prepare("SELECT id FROM users WHERE username_key = ?").bind(usernameCheck.usernameKey).first(),
+        env.DB.prepare("SELECT id FROM users WHERE cg_address_key = ?").bind(cgCheck.cgAddressKey).first(),
+      ]);
+      if (uRow || cRow) break;
+      // 仅 UID 并发冲突时换一个 UID 重试。
+    }
+  }
+  if (!inserted) {
     // 并发注册时以数据库唯一约束为准，再区分冲突字段。
     const [usernameRow, cgRow] = await Promise.all([
       env.DB.prepare("SELECT id FROM users WHERE username_key = ?").bind(usernameCheck.usernameKey).first(),

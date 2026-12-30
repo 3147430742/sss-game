@@ -42,6 +42,12 @@ const LEDGER_NAMES = {
   buy_free: "购买免费旋转",
   room_buyin: "房间带入",
   room_cashout: "房间带出",
+  support58: "上级58扶持",
+  support58_quota: "赠送58扶持（扣名额）",
+  support_quota_grant: "扶持名额赠送",
+  referral_auto_reward: "下级自动奖励288",
+  rebate_self: "每日返水0.9%",
+  rebate_downline: "下级返水0.4%",
 };
 
 function parseJson(value) {
