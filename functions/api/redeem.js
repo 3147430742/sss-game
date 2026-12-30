@@ -279,12 +279,16 @@ function decryptAttempts(text, config) {
     }
   };
 
-  try {
-    const b1 = customB64Decode(raw, config.alphabet);
-    add(b1);
-    add(xorBytes(b1, appKeyBytes));
-    add(xorBytes(b1, secretBytes));
-  } catch {}
+  const STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const inverseAlphabet = [...STANDARD].map((ch) => STANDARD[config.alphabet.indexOf(ch)] || ch).join("");
+  for (const alpha of [config.alphabet, STANDARD, inverseAlphabet]) {
+    try {
+      const b1 = customB64Decode(raw, alpha);
+      add(b1);
+      add(xorBytes(b1, appKeyBytes));
+      add(xorBytes(b1, secretBytes));
+    } catch {}
+  }
 
   try {
     const reversed = [...raw].reverse().join("");
@@ -475,6 +479,51 @@ function buildT3LoginRequest(card, deviceId, config, nowSeconds = Math.floor(Dat
   return { body: new URLSearchParams(encoded), sOriginal, timestamp: nowSeconds, imei };
 }
 
+const T3_STANDARD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// 多变体参数：只有与 T3 后台真实协议一致的变体才可能登录成功并扣次，
+// 其余变体只会得到错误响应、不扣次。前端拿到长响应（疑似成功）即停止。
+function buildT3LoginVariants(card, deviceId, config, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const imeiUpper = /^[0-9a-f]{32}$/i.test(deviceId)
+    ? String(deviceId).toUpperCase()
+    : md5Hex(deviceId).toUpperCase();
+  const inverseAlphabet = [...T3_STANDARD_ALPHABET]
+    .map((ch) => T3_STANDARD_ALPHABET[config.alphabet.indexOf(ch)] || ch)
+    .join("");
+  const stripped = String(card).includes("-") ? String(card).slice(String(card).indexOf("-") + 1) : "";
+  const defs = [
+    { id: "std", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "sign-secret", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "secret", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "sign-plain", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: true, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "sign-plain-secret", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "secret", signPlain: true, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "md5-upper", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: true, alphabet: config.alphabet, hex: true },
+    { id: "imei-lower", kami: String(card), imei: imeiUpper.toLowerCase(), t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "t-ms", kami: String(card), imei: imeiUpper, t: String(nowSeconds * 1000), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: true },
+    { id: "alpha-inverse", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: inverseAlphabet, hex: true },
+    { id: "raw-b64", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: false },
+    { id: "alpha-std", kami: String(card), imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: T3_STANDARD_ALPHABET, hex: true },
+  ];
+  if (stripped && stripped !== String(card)) {
+    defs.push({ id: "kami-stripped", kami: stripped, imei: imeiUpper, t: String(nowSeconds), signKey: "appKey", signPlain: false, md5Upper: false, alphabet: config.alphabet, hex: true });
+  }
+  return defs.map((def) => {
+    const plain = { kami: def.kami, imei: def.imei, t: def.t };
+    const enc = (value) => {
+      const b64 = customB64Encode(String(value), def.alphabet);
+      return def.hex ? hexFromString(b64).toUpperCase() : b64;
+    };
+    const params = {};
+    for (const [key, value] of Object.entries(plain)) params[key] = enc(value);
+    const signBase = def.signPlain
+      ? Object.entries(plain).map(([key, value]) => `${key}=${value}`).join("&")
+      : ["kami", "imei", "t"].map((key) => `${key}=${params[key]}`).join("&");
+    const keyValue = def.signKey === "secret" ? config.secret : config.appKey;
+    const digest = md5Hex(`${signBase}&${keyValue}`);
+    params.s = enc(def.md5Upper ? digest.toUpperCase() : digest);
+    return { id: def.id, params, signBase, signKey: def.signKey, timestamp: nowSeconds };
+  });
+}
+
 function decodeT3Response(text, config) {
   const raw = String(text || "").trim();
   if (!raw) return null;
@@ -545,12 +594,14 @@ function verifyT3LoginResponse(data, sOriginal, config, requestTimestamp, rawTex
   if (Math.abs(requestTimestamp - responseTime) > 300) {
     return { ok: false, gotResponse: true, diagnostic: "T3_TIME_SKEW", msg: "验证服务时间校验失败" };
   }
-  const tokenOk = [-60, 0, 60].some((offset) => {
-    const expected = md5Hex(
-      `${userId}${config.appKey}${sOriginal}${endTime}${formatYmdHiUtc8(responseTime + offset)}`,
-    );
-    return expected.toLowerCase() === String(token).toLowerCase();
-  });
+  const tokenOk = [config.appKey, config.secret].some((keyValue) =>
+    [-60, 0, 60].some((offset) => {
+      const expected = md5Hex(
+        `${userId}${keyValue}${sOriginal}${endTime}${formatYmdHiUtc8(responseTime + offset)}`,
+      );
+      return expected.toLowerCase() === String(token).toLowerCase();
+    }),
+  );
   if (!tokenOk) {
     return { ok: false, gotResponse: true, diagnostic: "T3_TOKEN_INVALID", msg: "验证服务返回校验失败" };
   }
@@ -1014,16 +1065,34 @@ export async function onRequestPost({ request, env }) {
           502,
         );
       }
-      const responseTexts = [
-        String(payload?.responseText || "").slice(0, 8192),
-        String(payload?.altResponseText || "").slice(0, 8192),
-      ].filter(Boolean);
+      let challengeVariants = null;
+      try {
+        const parsedChallenge = JSON.parse(existing.challenge_params || "");
+        if (Array.isArray(parsedChallenge?.variants)) challengeVariants = parsedChallenge.variants;
+      } catch {}
+      const responseItems = [];
+      if (Array.isArray(payload?.responses)) {
+        for (const item of payload.responses.slice(0, 16)) {
+          const text = String(item?.text || "").slice(0, 8192);
+          if (text) responseItems.push({ variantId: String(item?.variantId || ""), text });
+        }
+      }
+      for (const legacy of [payload?.responseText, payload?.altResponseText]) {
+        const text = String(legacy || "").slice(0, 8192);
+        if (text) responseItems.push({ variantId: "", text });
+      }
       let verified = null;
-      for (const responseText of responseTexts) {
+      const shapes = [];
+      for (const { variantId, text: responseText } of responseItems) {
+        shapes.push(responseShape(responseText));
+        const variant = challengeVariants?.find((v) => v.id === variantId);
+        const sOriginal = variant
+          ? `${variant.signBase}&${variant.signKey === "secret" ? config.secret : config.appKey}`
+          : `${existing.challenge_params}&${config.appKey}`;
         const data = decodeT3Response(responseText, config);
         const attempt = verifyT3LoginResponse(
           data,
-          `${existing.challenge_params}&${config.appKey}`,
+          sOriginal,
           config,
           Number(existing.challenge_timestamp || 0),
           responseText,
@@ -1031,6 +1100,9 @@ export async function onRequestPost({ request, env }) {
         if (attempt.ok) { verified = attempt; break; }
         if (!verified || !String(verified.diagnostic || "").startsWith("T3_UNKNOWN")) verified = attempt;
         else if (!String(attempt.diagnostic || "").startsWith("T3_UNKNOWN")) verified = attempt;
+      }
+      if (verified && !verified.ok && String(verified.diagnostic || "").startsWith("T3_UNKNOWN") && shapes.length) {
+        verified = { ...verified, diagnostic: `T3_UNKNOWN_RESPONSE_${shapes.join("-")}`.slice(0, 120) };
       }
       if (!verified) {
         verified = { ok: false, diagnostic: "T3_UNKNOWN_RESPONSE_EMPTY0", msg: "验证服务返回为空" };
@@ -1084,19 +1156,31 @@ export async function onRequestPost({ request, env }) {
       claimed = true;
       // Cloudflare Worker 直连 T3 全部线路返回 520；改为服务器生成加密参数、
       // 浏览器中转到 T3、服务器再校验 T3 返回 token。密钥不下发浏览器。
-      const t3Request = buildT3LoginRequest(code, deviceId, config);
-      const challengeParams = ["kami", "imei", "t"]
-        .map((key) => `${key}=${t3Request.body.get(key)}`)
-        .join("&");
+      const variants = buildT3LoginVariants(code, deviceId, config);
+      const challengeParams = JSON.stringify({
+        variants: variants.map((v) => ({ id: v.id, signBase: v.signBase, signKey: v.signKey })),
+      });
       await env.DB
         .prepare(
           `UPDATE redeem_count_requests
            SET challenge_params = ?, challenge_timestamp = ?, challenge_expires_at = ?, updated_at = ?
            WHERE request_id = ? AND card_hash = ? AND user_id = ? AND status = 'pending'`,
         )
-        .bind(challengeParams, t3Request.timestamp, now + 180000, now, requestId, cardHash, user.id)
+        .bind(challengeParams, variants[0].timestamp, now + 180000, now, requestId, cardHash, user.id)
         .run();
       claimed = false;
+      const relayVariants = variants.map((v) => ({
+        id: v.id,
+        urls: variantUrls(config.singleUrl),
+        params: v.params,
+      }));
+      if (config.unifiedUrlCode && config.unifiedUrlCode !== config.singleUrlCode) {
+        relayVariants.push({
+          id: "std",
+          urls: variantUrls(config.unifiedUrl),
+          params: variants[0].params,
+        });
+      }
       return json({
         ok: true,
         relay: true,
@@ -1105,7 +1189,8 @@ export async function onRequestPost({ request, env }) {
         altUrls: config.unifiedUrlCode && config.unifiedUrlCode !== config.singleUrlCode
           ? variantUrls(config.unifiedUrl)
           : [],
-        params: Object.fromEntries(t3Request.body.entries()),
+        params: variants[0].params,
+        variants: relayVariants,
       });
     }
 
@@ -1146,6 +1231,7 @@ export const __test = {
   variantUrls,
   md5Hex,
   buildT3LoginRequest,
+  buildT3LoginVariants,
   decodeT3Response,
   verifyT3LoginResponse,
 };
