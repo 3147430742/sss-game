@@ -28,6 +28,17 @@ export const SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS = 750000;
 export const SLOT_LOSS_COMPENSATION_JACKPOT_BPS = 200;
 const SLOT_ROOM_GAMES = ["nr", "mj", "nr-buy"];
 
+// UID / 下级 / 58 扶持 / 返水（2026-12-31 Xin 确认口径）。
+export const SUPPORT58_CENTS = 5800;
+export const REFERRAL_AUTO_REWARD_CENTS = 28800;
+export const REFERRAL_AUTO_QUOTA = 20;
+export const REFERRAL_AUTO_DOWNLINE_RECHARGE_CENTS = 60000;
+export const REFERRAL_AUTO_TURNOVER_CENTS = 300000; // 自身流水须严格大于 ¥3,000
+export const SUPPORT_EXCHANGE_TURNOVER_CENTS = 50000;
+export const REBATE_SELF_BPS = 90; // 0.9%
+export const REBATE_DOWNLINE_BPS = 40; // 0.4%
+const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -402,6 +413,49 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`),
+        // 58 扶持名额赠送审计（后台赠送 / 自动奖励）。
+        db.prepare(`CREATE TABLE IF NOT EXISTS support_quota_grants (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          quota INTEGER NOT NULL,
+          source TEXT NOT NULL,
+          note TEXT,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_support_quota_grants_user ON support_quota_grants(user_id, created_at DESC)"),
+        // 上级给下级赠送 58 扶持记录，id 为请求幂等编号。
+        db.prepare(`CREATE TABLE IF NOT EXISTS support_grants (
+          id TEXT PRIMARY KEY,
+          from_user_id TEXT NOT NULL,
+          to_user_id TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_support_grants_from ON support_grants(from_user_id, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_support_grants_to ON support_grants(to_user_id, created_at DESC)"),
+        // 自动奖励（288 + 20 名额）每账号只发一次。
+        db.prepare(`CREATE TABLE IF NOT EXISTS referral_auto_rewards (
+          user_id TEXT PRIMARY KEY,
+          balance_cents INTEGER NOT NULL,
+          quota INTEGER NOT NULL,
+          downline_recharge_cents INTEGER NOT NULL,
+          turnover_cents INTEGER NOT NULL,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        // 每日返水结算记录：user + 上海日期 + 类型唯一，懒结算幂等。
+        db.prepare(`CREATE TABLE IF NOT EXISTS rebate_settlements (
+          user_id TEXT NOT NULL,
+          date_key TEXT NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('rebate_self','rebate_downline')),
+          turnover_cents INTEGER NOT NULL DEFAULT 0,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, date_key, type)
+        )`),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
@@ -416,6 +470,17 @@ export async function ensureSchema(db) {
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cg_address_key ON users(cg_address_key)")
         .run();
+      // UID / 上级 / 扶持名额迁移：老用户自动补发 6 位 UID。
+      await addColumnIfMissing(db, "users", "uid", "TEXT");
+      await addColumnIfMissing(db, "users", "parent_id", "TEXT");
+      await addColumnIfMissing(db, "users", "support_quota", "INTEGER NOT NULL DEFAULT 0");
+      await db
+        .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
+        .run();
+      await db
+        .prepare("CREATE INDEX IF NOT EXISTS idx_users_parent ON users(parent_id)")
+        .run();
+      await backfillUids(db);
 
       await db
         .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
@@ -424,6 +489,11 @@ export async function ensureSchema(db) {
       // 房间奖金只统计功能上线后的老虎机局，历史局不回溯计入第一周期。
       await db
         .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('slot_room_started_at', ?)")
+        .bind(String(Date.now()))
+        .run();
+      // 返水只结算功能上线后的日期，不回溯历史流水。
+      await db
+        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('referral_started_at', ?)")
         .bind(String(Date.now()))
         .run();
     })().catch((error) => {
@@ -551,6 +621,8 @@ export function publicUser(user) {
   const cgValid = isValidCgAddress(cgAddress);
   return {
     username: user.username,
+    uid: user.uid || null,
+    supportQuota: Number(user.support_quota || 0),
     cgAddress: cgAddress || null,
     needsCg: !cgValid,
     cgInvalid: Boolean(cgAddress) && !cgValid,
@@ -1543,6 +1615,541 @@ export async function slotRoomAdminData(db) {
   };
 }
 
+// ================= UID / 下级 / 58 扶持 / 返水 =================
+export function randomUid() {
+  const bytes = randomBytes(4);
+  const n = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+  return String(100000 + (n % 900000));
+}
+
+export async function allocateUid(db, excludeUid = null) {
+  for (let i = 0; i < 100; i += 1) {
+    const uid = randomUid();
+    if (uid === excludeUid) continue;
+    const row = await db.prepare("SELECT id FROM users WHERE uid = ?").bind(uid).first();
+    if (!row) return uid;
+  }
+  throw new Error("UID allocation failed");
+}
+
+async function backfillUids(db) {
+  const missing = await db
+    .prepare("SELECT id FROM users WHERE uid IS NULL OR uid = '' ORDER BY created_at ASC LIMIT 5000")
+    .all();
+  for (const row of missing?.results || []) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        const uid = await allocateUid(db);
+        const result = await db
+          .prepare("UPDATE users SET uid = ? WHERE id = ? AND (uid IS NULL OR uid = '')")
+          .bind(uid, row.id)
+          .run();
+        if (changes(result) === 1) break;
+        break; // 已被其他实例补发
+      } catch {
+        // UID 唯一冲突时换一个重试。
+      }
+    }
+  }
+}
+
+export function shanghaiDateKey(timestamp) {
+  const d = new Date(Number(timestamp) + SHANGHAI_OFFSET_MS);
+  const pad = (v) => String(v).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+export function shanghaiDateBounds(dateKey) {
+  const [y, m, d] = String(dateKey).split("-").map(Number);
+  const start = Date.UTC(y, m - 1, d) - SHANGHAI_OFFSET_MS;
+  return { start, end: start + 24 * 60 * 60 * 1000 };
+}
+
+function shiftDateKey(dateKey, days) {
+  const { start } = shanghaiDateBounds(dateKey);
+  return shanghaiDateKey(start + days * 24 * 60 * 60 * 1000 + SHANGHAI_OFFSET_MS);
+}
+
+export async function userTurnoverCents(db, userId, start = null, end = null) {
+  let sql = "SELECT COALESCE(SUM(bet_cents),0) AS n FROM game_rounds WHERE user_id = ? AND applied = 1";
+  const params = [userId];
+  if (start !== null) { sql += " AND created_at >= ?"; params.push(start); }
+  if (end !== null) { sql += " AND created_at < ?"; params.push(end); }
+  const row = await db.prepare(sql).bind(...params).first();
+  return Number(row?.n || 0);
+}
+
+async function downlineTurnoverCents(db, parentId, start, end) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(r.bet_cents),0) AS n
+       FROM game_rounds r JOIN users u ON u.id = r.user_id
+       WHERE u.parent_id = ? AND r.applied = 1 AND r.created_at >= ? AND r.created_at < ?`,
+    )
+    .bind(parentId, start, end)
+    .first();
+  return Number(row?.n || 0);
+}
+
+async function settleRebateOne(db, userId, dateKey, type, turnoverCents, bps) {
+  const amountCents = Math.floor((turnoverCents * bps) / 10000);
+  const claimId = randomId("rebate_");
+  const now = Date.now();
+  const ledgerId = `rebate:${userId}:${dateKey}:${type}`;
+  const metadata = JSON.stringify({
+    note: type === "rebate_self" ? `每日返水（本人流水 0.9%）${dateKey}` : `下级返水（下级流水 0.4%）${dateKey}`,
+    dateKey,
+    turnoverCents,
+  });
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO rebate_settlements (user_id, date_key, type, turnover_cents, amount_cents, claim_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, date_key, type) DO NOTHING`,
+      )
+      .bind(userId, dateKey, type, turnoverCents, amountCents, claimId, now),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND ? > 0 AND EXISTS (
+           SELECT 1 FROM rebate_settlements
+           WHERE user_id = ? AND date_key = ? AND type = ? AND claim_id = ?
+         ) AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amountCents, now, userId, amountCents, userId, dateKey, type, claimId, ledgerId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, ?, ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND ? > 0 AND EXISTS (
+           SELECT 1 FROM rebate_settlements
+           WHERE user_id = ? AND date_key = ? AND type = ? AND claim_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, userId, type, amountCents, dateKey, metadata, now, userId, amountCents, userId, dateKey, type, claimId),
+  ]);
+  return amountCents;
+}
+
+/** 懒结算已结束日期的返水：本人 0.9% + 下级 0.4%，并顺带结算上级的下级返水。 */
+export async function settleRebates(db, user, depth = 0) {
+  if (!user?.id) return;
+  const startedRow = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'referral_started_at'")
+    .first();
+  const startedAt = Number(startedRow?.value || 0) || Date.now();
+  const firstKey = shanghaiDateKey(Math.max(startedAt, Number(user.created_at || 0)));
+  const yesterdayKey = shiftDateKey(shanghaiDateKey(Date.now()), -1);
+  if (firstKey <= yesterdayKey) {
+    const done = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM rebate_settlements
+         WHERE user_id = ? AND date_key = ?`,
+      )
+      .bind(user.id, yesterdayKey)
+      .first();
+    if (Number(done?.n || 0) < 2) {
+      let key = firstKey;
+      for (let i = 0; i < 400 && key <= yesterdayKey; i += 1) {
+        const existing = await db
+          .prepare("SELECT type FROM rebate_settlements WHERE user_id = ? AND date_key = ?")
+          .bind(user.id, key)
+          .all();
+        const types = new Set((existing?.results || []).map((r) => r.type));
+        if (types.size < 2) {
+          const { start, end } = shanghaiDateBounds(key);
+          if (!types.has("rebate_self")) {
+            const turnover = await userTurnoverCents(db, user.id, start, end);
+            await settleRebateOne(db, user.id, key, "rebate_self", turnover, REBATE_SELF_BPS);
+          }
+          if (!types.has("rebate_downline")) {
+            const turnover = await downlineTurnoverCents(db, user.id, start, end);
+            await settleRebateOne(db, user.id, key, "rebate_downline", turnover, REBATE_DOWNLINE_BPS);
+          }
+        }
+        key = shiftDateKey(key, 1);
+      }
+    }
+  }
+  if (depth === 0 && user.parent_id) {
+    const parent = await getUserById(db, user.parent_id);
+    if (parent) await settleRebates(db, parent, 1);
+  }
+}
+
+/** 自动奖励：下级累计充值满 ¥600 且自身流水 > ¥3,000 → 288 余额 + 20 名额，只发一次。 */
+export async function checkReferralAutoReward(db, userId) {
+  if (!userId) return false;
+  const existing = await db
+    .prepare("SELECT user_id FROM referral_auto_rewards WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  if (existing) return false;
+  const rechargeRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(l.amount_cents),0) AS n
+       FROM ledger l JOIN users u ON u.id = l.user_id
+       WHERE u.parent_id = ? AND l.type = 'redeem'`,
+    )
+    .bind(userId)
+    .first();
+  const downlineRecharge = Number(rechargeRow?.n || 0);
+  if (downlineRecharge < REFERRAL_AUTO_DOWNLINE_RECHARGE_CENTS) return false;
+  const turnover = await userTurnoverCents(db, userId);
+  if (turnover <= REFERRAL_AUTO_TURNOVER_CENTS) return false;
+
+  const claimId = randomId("auto_");
+  const now = Date.now();
+  const ledgerId = `referral-auto:${userId}`;
+  const quotaGrantId = `referral-auto-quota:${userId}`;
+  const metadata = JSON.stringify({
+    note: "下级充值满600且流水大于3000自动奖励",
+    downlineRechargeCents: downlineRecharge,
+    turnoverCents: turnover,
+    quota: REFERRAL_AUTO_QUOTA,
+  });
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO referral_auto_rewards
+          (user_id, balance_cents, quota, downline_recharge_cents, turnover_cents, claim_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+      )
+      .bind(userId, REFERRAL_AUTO_REWARD_CENTS, REFERRAL_AUTO_QUOTA, downlineRecharge, turnover, claimId, now),
+    db
+      .prepare(
+        `UPDATE users
+         SET balance_cents = balance_cents + ?, support_quota = support_quota + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM referral_auto_rewards WHERE user_id = ? AND claim_id = ?
+         ) AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(REFERRAL_AUTO_REWARD_CENTS, REFERRAL_AUTO_QUOTA, now, userId, userId, claimId, ledgerId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'referral_auto_reward', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM referral_auto_rewards WHERE user_id = ? AND claim_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, userId, REFERRAL_AUTO_REWARD_CENTS, quotaGrantId, metadata, now, userId, userId, claimId),
+    db
+      .prepare(
+        `INSERT INTO support_quota_grants (id, user_id, quota, source, note, claim_id, created_at)
+         SELECT ?, ?, ?, 'auto', '下级充值满600且流水大于3000自动奖励', ?, ?
+         WHERE EXISTS (SELECT 1 FROM referral_auto_rewards WHERE user_id = ? AND claim_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(quotaGrantId, userId, REFERRAL_AUTO_QUOTA, claimId, now, userId, claimId),
+  ]);
+  const granted = await db
+    .prepare("SELECT claim_id FROM referral_auto_rewards WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  return granted?.claim_id === claimId;
+}
+
+/** 后台/系统赠送扶持名额，requestId 幂等。 */
+export async function grantSupportQuota(db, userId, quota, source, requestId, note = "") {
+  const existing = await db
+    .prepare("SELECT * FROM support_quota_grants WHERE id = ?")
+    .bind(requestId)
+    .first();
+  if (existing) {
+    if (existing.user_id !== userId || Number(existing.quota) !== quota) {
+      return { conflict: true };
+    }
+    return { duplicate: true };
+  }
+  const claimId = randomId("quota_");
+  const now = Date.now();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO support_quota_grants (id, user_id, quota, source, note, claim_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, userId, quota, source, note || null, claimId, now),
+    db
+      .prepare(
+        `UPDATE users SET support_quota = support_quota + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM support_quota_grants WHERE id = ? AND claim_id = ?
+         )`,
+      )
+      .bind(quota, now, userId, requestId, claimId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'support_quota_grant', 0, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM support_quota_grants WHERE id = ? AND claim_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        `support-quota:${requestId}`,
+        userId,
+        requestId,
+        JSON.stringify({ note: note || "扶持名额赠送", quota, source }),
+        now,
+        userId,
+        requestId,
+        claimId,
+      ),
+  ]);
+  const row = await db
+    .prepare("SELECT claim_id FROM support_quota_grants WHERE id = ?")
+    .bind(requestId)
+    .first();
+  return { duplicate: row?.claim_id !== claimId };
+}
+
+/** 上级赠送 58 扶持给直属下级：扣 1 名额，下级 +58，requestId 幂等。 */
+export async function giftSupport58(db, fromUser, toUid, requestId) {
+  const toUser = await db.prepare("SELECT * FROM users WHERE uid = ?").bind(String(toUid)).first();
+  if (!toUser) return { error: apiError("USER_NOT_FOUND", "找不到这个 UID", 404) };
+  if (toUser.id === fromUser.id) return { error: apiError("SELF_GIFT", "不能给自己赠送扶持", 400) };
+  if (toUser.parent_id !== fromUser.id) {
+    return { error: apiError("NOT_DOWNLINE", "只能给自己的直属下级赠送扶持", 403) };
+  }
+  const existing = await db
+    .prepare("SELECT * FROM support_grants WHERE id = ?")
+    .bind(requestId)
+    .first();
+  if (existing) {
+    if (existing.from_user_id !== fromUser.id || existing.to_user_id !== toUser.id) {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409) };
+    }
+    return { duplicate: true, toUser };
+  }
+  const claimId = randomId("support_");
+  const now = Date.now();
+  const marker = `support58:${requestId}`;
+  await db.batch([
+    // 先条件扣名额（名额不足或请求已处理时不扣），再凭标记写赠送记录。
+    db
+      .prepare(
+        `UPDATE users
+         SET support_quota = support_quota - 1, last_round_id = ?, updated_at = ?
+         WHERE id = ? AND support_quota >= 1
+           AND NOT EXISTS (SELECT 1 FROM support_grants WHERE id = ?)`,
+      )
+      .bind(marker, now, fromUser.id, requestId),
+    db
+      .prepare(
+        `INSERT INTO support_grants (id, from_user_id, to_user_id, amount_cents, claim_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ? FROM users
+         WHERE id = ? AND last_round_id = ?
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, fromUser.id, toUser.id, SUPPORT58_CENTS, claimId, now, fromUser.id, marker),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM support_grants WHERE id = ? AND claim_id = ?
+         ) AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(SUPPORT58_CENTS, now, toUser.id, requestId, claimId, `support58-in:${requestId}`),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'support58', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM support_grants WHERE id = ? AND claim_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        `support58-in:${requestId}`,
+        toUser.id,
+        SUPPORT58_CENTS,
+        requestId,
+        JSON.stringify({ note: "上级58扶持", fromUid: fromUser.uid || null }),
+        now,
+        toUser.id,
+        requestId,
+        claimId,
+      ),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'support58_quota', 0, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM support_grants WHERE id = ? AND claim_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        `support58-out:${requestId}`,
+        fromUser.id,
+        requestId,
+        JSON.stringify({ note: "赠送58扶持消耗1个名额", toUid: toUser.uid || null, quotaDelta: -1 }),
+        now,
+        fromUser.id,
+        requestId,
+        claimId,
+      ),
+  ]);
+  const grant = await db
+    .prepare("SELECT claim_id FROM support_grants WHERE id = ?")
+    .bind(requestId)
+    .first();
+  if (!grant) {
+    return { error: apiError("NO_QUOTA", "扶持名额不足，请联系管理员赠送名额", 402) };
+  }
+  return { duplicate: grant.claim_id !== claimId, toUser };
+}
+
+/** 扶持兑换门槛：收到过 58 扶持者累计流水满 ¥500 才可兑换。 */
+export async function supportExchangeGate(db, userId) {
+  const received = await db
+    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS total FROM support_grants WHERE to_user_id = ?")
+    .bind(userId)
+    .first();
+  const receivedCount = Number(received?.n || 0);
+  const turnoverCents = await userTurnoverCents(db, userId);
+  const blocked = receivedCount > 0 && turnoverCents < SUPPORT_EXCHANGE_TURNOVER_CENTS;
+  return {
+    receivedCount,
+    receivedCents: Number(received?.total || 0),
+    turnoverCents,
+    requiredTurnoverCents: SUPPORT_EXCHANGE_TURNOVER_CENTS,
+    remainingTurnoverCents: Math.max(0, SUPPORT_EXCHANGE_TURNOVER_CENTS - turnoverCents),
+    blocked,
+  };
+}
+
+export async function referralState(db, user) {
+  const fresh = (await getUserById(db, user.id)) || user;
+  const parent = fresh.parent_id ? await getUserById(db, fresh.parent_id) : null;
+  const downlinesResult = await db
+    .prepare(
+      `SELECT u.uid, u.username, u.created_at,
+              COALESCE((SELECT SUM(amount_cents) FROM ledger WHERE user_id = u.id AND type = 'redeem'),0) AS recharge_cents,
+              COALESCE((SELECT SUM(bet_cents) FROM game_rounds WHERE user_id = u.id AND applied = 1),0) AS turnover_cents,
+              (SELECT COUNT(*) FROM support_grants WHERE to_user_id = u.id AND from_user_id = ?) AS support_count
+       FROM users u WHERE u.parent_id = ?
+       ORDER BY u.created_at ASC LIMIT 200`,
+    )
+    .bind(user.id, user.id)
+    .all();
+  const [givenResult, receivedResult, quotaResult, rebateResult, autoRow] = await db.batch([
+    db
+      .prepare(
+        `SELECT g.amount_cents, g.created_at, u.uid AS to_uid, u.username AS to_username
+         FROM support_grants g JOIN users u ON u.id = g.to_user_id
+         WHERE g.from_user_id = ? ORDER BY g.created_at DESC LIMIT 30`,
+      )
+      .bind(user.id),
+    db
+      .prepare(
+        `SELECT g.amount_cents, g.created_at, u.uid AS from_uid, u.username AS from_username
+         FROM support_grants g JOIN users u ON u.id = g.from_user_id
+         WHERE g.to_user_id = ? ORDER BY g.created_at DESC LIMIT 30`,
+      )
+      .bind(user.id),
+    db
+      .prepare(
+        `SELECT quota, source, note, created_at FROM support_quota_grants
+         WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`,
+      )
+      .bind(user.id),
+    db
+      .prepare(
+        `SELECT date_key, type, turnover_cents, amount_cents, created_at
+         FROM rebate_settlements WHERE user_id = ? AND amount_cents > 0
+         ORDER BY date_key DESC, type ASC LIMIT 30`,
+      )
+      .bind(user.id),
+    db.prepare("SELECT * FROM referral_auto_rewards WHERE user_id = ?").bind(user.id),
+  ]);
+  const todayKey = shanghaiDateKey(Date.now());
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+  const today = shanghaiDateBounds(todayKey);
+  const yesterday = shanghaiDateBounds(yesterdayKey);
+  const [todayTurnover, yesterdayTurnover, yesterdayDownlineTurnover, gate, downlineRechargeRow] =
+    await Promise.all([
+      userTurnoverCents(db, user.id, today.start, today.end),
+      userTurnoverCents(db, user.id, yesterday.start, yesterday.end),
+      downlineTurnoverCents(db, user.id, yesterday.start, yesterday.end),
+      supportExchangeGate(db, user.id),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(l.amount_cents),0) AS n
+           FROM ledger l JOIN users u ON u.id = l.user_id
+           WHERE u.parent_id = ? AND l.type = 'redeem'`,
+        )
+        .bind(user.id)
+        .first(),
+    ]);
+  const iso = (ts) => new Date(Number(ts)).toISOString();
+  return {
+    uid: fresh.uid || null,
+    inviteCode: fresh.uid || null,
+    inviteLink: fresh.uid ? `https://sss-game.pages.dev/?ref=${fresh.uid}` : null,
+    parent: parent ? { uid: parent.uid || null, username: parent.username } : null,
+    supportQuota: Number(fresh.support_quota || 0),
+    downlineCount: (downlinesResult?.results || []).length,
+    downlines: (downlinesResult?.results || []).map((row) => ({
+      uid: row.uid,
+      username: row.username,
+      rechargeCents: Number(row.recharge_cents || 0),
+      turnoverCents: Number(row.turnover_cents || 0),
+      supportCount: Number(row.support_count || 0),
+      createdAt: iso(row.created_at),
+    })),
+    supportGiven: (givenResult?.results || []).map((row) => ({
+      toUid: row.to_uid,
+      toUsername: row.to_username,
+      amountCents: Number(row.amount_cents || 0),
+      createdAt: iso(row.created_at),
+    })),
+    supportReceived: (receivedResult?.results || []).map((row) => ({
+      fromUid: row.from_uid,
+      fromUsername: row.from_username,
+      amountCents: Number(row.amount_cents || 0),
+      createdAt: iso(row.created_at),
+    })),
+    quotaGrants: (quotaResult?.results || []).map((row) => ({
+      quota: Number(row.quota || 0),
+      source: row.source,
+      note: row.note || "",
+      createdAt: iso(row.created_at),
+    })),
+    autoReward: {
+      claimed: Boolean(autoRow?.results?.[0]),
+      claimedAt: autoRow?.results?.[0] ? iso(autoRow.results[0].created_at) : null,
+      downlineRechargeCents: Number(downlineRechargeRow?.n || 0),
+      downlineRechargeRequiredCents: REFERRAL_AUTO_DOWNLINE_RECHARGE_CENTS,
+      turnoverCents: gate.turnoverCents,
+      turnoverRequiredCents: REFERRAL_AUTO_TURNOVER_CENTS,
+      rewardCents: REFERRAL_AUTO_REWARD_CENTS,
+      quota: REFERRAL_AUTO_QUOTA,
+    },
+    supportExchange: gate,
+    rebate: {
+      todayTurnoverCents: todayTurnover,
+      yesterdayTurnoverCents: yesterdayTurnover,
+      yesterdayDownlineTurnoverCents: yesterdayDownlineTurnover,
+      yesterdayEstimatedCents:
+        Math.floor((yesterdayTurnover * REBATE_SELF_BPS) / 10000) +
+        Math.floor((yesterdayDownlineTurnover * REBATE_DOWNLINE_BPS) / 10000),
+      records: (rebateResult?.results || []).map((row) => ({
+        dateKey: row.date_key,
+        type: row.type,
+        turnoverCents: Number(row.turnover_cents || 0),
+        amountCents: Number(row.amount_cents || 0),
+        createdAt: iso(row.created_at),
+      })),
+    },
+  };
+}
+
 export async function stateForUser(db, user) {
   const slotRoom = await slotRoomState(db, user?.id || null);
   if (!user) {
@@ -1555,8 +2162,13 @@ export async function stateForUser(db, user) {
       cardGameHistory: {},
       exchangeRequests: [],
       slotRoom,
+      referral: null,
     };
   }
+  // 懒结算返水与自动奖励（幂等），确保打开游戏/结算后最终发放。
+  await settleRebates(db, user);
+  await checkReferralAutoReward(db, user.id);
+  if (user.parent_id) await checkReferralAutoReward(db, user.parent_id);
   // 房间奖金可能在本次状态读取时完成补记/瓜分，余额必须重新读取。
   const freshUser = (await getUserById(db, user.id)) || user;
   const [ordersResult, historyResult, exchangeResult, cardHistoryResult] = await db.batch([
@@ -1646,6 +2258,7 @@ export async function stateForUser(db, user) {
     cardGameHistory,
     exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
     slotRoom,
+    referral: await referralState(db, freshUser),
   };
 }
 
