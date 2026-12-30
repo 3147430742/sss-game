@@ -232,6 +232,30 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS redeem_count_cards (
+          card_hash TEXT PRIMARY KEY,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          lock_request_id TEXT,
+          lock_user_id TEXT,
+          lock_expires_at INTEGER NOT NULL DEFAULT 0,
+          redeemed_count INTEGER NOT NULL DEFAULT 0,
+          redeemed_amount_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS redeem_count_requests (
+          request_id TEXT PRIMARY KEY,
+          card_hash TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          device_hash TEXT,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          balance_after_cents INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_redeem_count_requests_card ON redeem_count_requests(card_hash, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_redeem_count_requests_user ON redeem_count_requests(user_id, created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS redeem_attempts (
           bucket_key TEXT PRIMARY KEY,
           count INTEGER NOT NULL,
