@@ -6,6 +6,7 @@ import {
   ensureSchema,
   getSessionUser,
   getUserById,
+  isValidCgAddress,
   hashPassword,
   json,
   parseJsonBody,
@@ -18,7 +19,6 @@ import {
   verifyPassword,
 } from "../_lib/shared.js";
 
-const REGISTER_GIFT_CENTS = 100000; // ¥1000 娱乐余额
 
 async function register(request, env, payload) {
   const usernameCheck = validateUsername(payload?.username);
@@ -48,41 +48,24 @@ async function register(request, env, payload) {
   const passwordHash = await hashPassword(passwordCheck.password);
 
   try {
-    await env.DB.batch([
-      env.DB
-        .prepare(
-          `INSERT INTO users
-            (id, username, username_key, cg_address, cg_address_key, password_hash, balance_cents,
-             free_left, free_bet_cents, free_win_cents, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
-        )
-        .bind(
-          userId,
-          usernameCheck.username,
-          usernameCheck.usernameKey,
-          cgCheck.cgAddress,
-          cgCheck.cgAddressKey,
-          passwordHash,
-          REGISTER_GIFT_CENTS,
-          now,
-          now,
-        ),
-      env.DB
-        .prepare(
-          `INSERT INTO ledger
-            (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-           VALUES (?, ?, 'register_gift', ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          `gift:${userId}`,
-          userId,
-          REGISTER_GIFT_CENTS,
-          REGISTER_GIFT_CENTS,
-          userId,
-          JSON.stringify({ note: "注册赠送" }),
-          now,
-        ),
-    ]);
+    await env.DB
+      .prepare(
+        `INSERT INTO users
+          (id, username, username_key, cg_address, cg_address_key, password_hash, balance_cents,
+           free_left, free_bet_cents, free_win_cents, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?)`,
+      )
+      .bind(
+        userId,
+        usernameCheck.username,
+        usernameCheck.usernameKey,
+        cgCheck.cgAddress,
+        cgCheck.cgAddressKey,
+        passwordHash,
+        now,
+        now,
+      )
+      .run();
   } catch {
     // 并发注册时以数据库唯一约束为准，再区分冲突字段。
     const [usernameRow, cgRow] = await Promise.all([
@@ -97,7 +80,7 @@ async function register(request, env, payload) {
   const cookie = await createSession(env.DB, request, userId);
   const user = await getUserById(env.DB, userId);
   return json(
-    { ...(await stateForUser(env.DB, user)), message: "注册成功，已赠送 ¥1000 娱乐余额" },
+    { ...(await stateForUser(env.DB, user)), message: "注册成功" },
     201,
     { "Set-Cookie": cookie },
   );
@@ -106,8 +89,8 @@ async function register(request, env, payload) {
 async function bindCg(request, env, payload) {
   const user = await getSessionUser(env.DB, request);
   if (!user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
-  if (String(user.cg_address || "").trim()) {
-    return apiError("CG_ALREADY_BOUND", "CG 地址已绑定，不能自行修改", 409);
+  if (isValidCgAddress(user.cg_address)) {
+    return apiError("CG_ALREADY_BOUND", "19 位 CG 地址已绑定，不能自行修改", 409);
   }
   const cgCheck = validateCgAddress(payload?.cgAddress);
   if (!cgCheck.ok) return apiError("BAD_CG", cgCheck.message, 400);
@@ -119,14 +102,14 @@ async function bindCg(request, env, payload) {
       .prepare(
         `UPDATE users
          SET cg_address = ?, cg_address_key = ?, updated_at = ?
-         WHERE id = ? AND (cg_address IS NULL OR TRIM(cg_address) = '')`,
+         WHERE id = ? AND (cg_address IS NULL OR TRIM(cg_address) = '' OR LENGTH(TRIM(cg_address)) <> 19)`,
       )
       .bind(cgCheck.cgAddress, cgCheck.cgAddressKey, Date.now(), user.id)
       .run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       const fresh = await getUserById(env.DB, user.id);
-      if (String(fresh?.cg_address || "").trim()) {
-        return apiError("CG_ALREADY_BOUND", "CG 地址已绑定，不能自行修改", 409);
+      if (isValidCgAddress(fresh?.cg_address)) {
+        return apiError("CG_ALREADY_BOUND", "19 位 CG 地址已绑定，不能自行修改", 409);
       }
       return apiError("CG_EXISTS", "该 CG 地址已被其他账号绑定", 409);
     }
@@ -183,7 +166,7 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "logout") {
       const cookie = await destroySession(env.DB, request);
       return json(
-        { ok: true, authenticated: false, user: null, orders: [], g28History: [], message: "已退出登录" },
+        { ok: true, authenticated: false, user: null, orders: [], g28History: [], exchangeRequests: [], message: "已退出登录" },
         200,
         { "Set-Cookie": cookie },
       );

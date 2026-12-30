@@ -1,0 +1,171 @@
+// SSS娱乐本人流水/明细接口：只返回当前登录账号自己的记录。
+import {
+  apiError,
+  ensureSchema,
+  json,
+  requireSameOrigin,
+  requireUser,
+} from "../_lib/shared.js";
+
+const GAME_NAMES = {
+  nr: "NEON REELS",
+  mj: "麻将夺宝",
+  g28: "大小单双 28",
+  "nr-buy": "NEON REELS 购买免费旋转",
+};
+
+const LEDGER_NAMES = {
+  register_gift: "注册赠送",
+  redeem: "卡密充值",
+  admin_grant: "管理员下发",
+  admin_deduct: "管理员扣减",
+  exchange_request: "兑换扣除",
+  exchange_refund: "兑换退款",
+  slot_spin: "老虎机结算",
+  slot_free_spin: "免费旋转结算",
+  g28: "大小单双 28 结算",
+  buy_free: "购买免费旋转",
+};
+
+function parseJson(value) {
+  try {
+    return JSON.parse(value || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function pageParams(url) {
+  const limitRaw = Number(url.searchParams.get("limit") || 20);
+  const offsetRaw = Number(url.searchParams.get("offset") || 0);
+  return {
+    limit: Number.isInteger(limitRaw) ? Math.min(50, Math.max(1, limitRaw)) : 20,
+    offset: Number.isInteger(offsetRaw) ? Math.min(100000, Math.max(0, offsetRaw)) : 0,
+  };
+}
+
+function gameDetail(row) {
+  const result = parseJson(row.result_json);
+  const detail = {
+    mode: result.mode || null,
+    event: result.event || null,
+    freeSpins: Number(result.freeSpins || 0),
+    barrel: result.barrel ?? null,
+    capped: Boolean(result.capped),
+    priceCents: Number(result.priceCents || 0),
+  };
+  if (row.game === "g28") {
+    detail.digits = Array.isArray(result.digits) ? result.digits : [];
+    detail.sum = result.sum ?? null;
+    detail.tagName = result.tagName || "";
+    detail.winKeys = Array.isArray(result.winKeys) ? result.winKeys : [];
+    detail.betsCents = result.betsCents || {};
+    detail.totalBetCents = Number(result.totalBetCents || row.bet_cents || 0);
+    detail.payoutCents = Number(result.payoutCents ?? row.win_cents ?? 0);
+  }
+  return detail;
+}
+
+async function gameHistory(db, user, limit, offset) {
+  const [rows, countRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT request_id, game, bet_cents, win_cents, delta_cents,
+                balance_after_cents, result_json, created_at
+         FROM game_rounds
+         WHERE user_id = ? AND applied = 1
+         ORDER BY created_at DESC, request_id DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(user.id, limit, offset)
+      .all(),
+    db
+      .prepare("SELECT COUNT(*) AS n FROM game_rounds WHERE user_id = ? AND applied = 1")
+      .bind(user.id)
+      .first(),
+  ]);
+  const total = Number(countRow?.n || 0);
+  return {
+    items: (rows?.results || []).map((row) => ({
+      id: row.request_id,
+      game: row.game,
+      gameName: GAME_NAMES[row.game] || row.game,
+      betCents: Number(row.bet_cents || 0),
+      winCents: Number(row.win_cents || 0),
+      deltaCents: Number(row.delta_cents || 0),
+      balanceAfterCents:
+        row.balance_after_cents === null ? null : Number(row.balance_after_cents || 0),
+      detail: gameDetail(row),
+      createdAt: new Date(Number(row.created_at)).toISOString(),
+    })),
+    total,
+    hasMore: offset + (rows?.results || []).length < total,
+    nextOffset: offset + (rows?.results || []).length,
+  };
+}
+
+async function ledgerHistory(db, user, limit, offset) {
+  const [rows, countRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at
+         FROM ledger
+         WHERE user_id = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(user.id, limit, offset)
+      .all(),
+    db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ?").bind(user.id).first(),
+  ]);
+  const total = Number(countRow?.n || 0);
+  return {
+    items: (rows?.results || []).map((row) => {
+      const metadata = parseJson(row.metadata_json);
+      return {
+        id: row.id,
+        type: row.type,
+        typeName: LEDGER_NAMES[row.type] || row.type,
+        amountCents: Number(row.amount_cents || 0),
+        balanceAfterCents: Number(row.balance_after_cents || 0),
+        refId: row.ref_id || null,
+        note: String(metadata.note || ""),
+        cardMask: metadata.cardMask || null,
+        exchangeId: metadata.exchangeId || null,
+        units: metadata.units ?? null,
+        cgAmount: metadata.cgAmount ?? null,
+        createdAt: new Date(Number(row.created_at)).toISOString(),
+      };
+    }),
+    total,
+    hasMore: offset + (rows?.results || []).length < total,
+    nextOffset: offset + (rows?.results || []).length,
+  };
+}
+
+export async function onRequestGet({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
+  try {
+    await ensureSchema(env.DB);
+    const { user, error } = await requireUser(env, request);
+    if (error) return error;
+    const url = new URL(request.url);
+    const type = url.searchParams.get("type") || "game";
+    const { limit, offset } = pageParams(url);
+    if (type === "game") {
+      return json({ ok: true, type, ...(await gameHistory(env.DB, user, limit, offset)) });
+    }
+    if (type === "ledger") {
+      return json({ ok: true, type, ...(await ledgerHistory(env.DB, user, limit, offset)) });
+    }
+    return apiError("BAD_TYPE", "记录类型不正确", 400);
+  } catch {
+    return apiError("SERVER_ERROR", "记录服务暂时不可用，请稍后再试", 500);
+  }
+}
+
+export async function onRequestPost() {
+  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+}

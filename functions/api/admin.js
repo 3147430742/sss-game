@@ -8,6 +8,7 @@ import {
   json,
   parseCookies,
   parseJsonBody,
+  publicExchangeRequest,
   randomBytes,
   requireSameOrigin,
   sha256Hex,
@@ -78,7 +79,7 @@ function publicAdminUser(row) {
 }
 
 async function dashboardData(db) {
-  const [usersResult, recordsResult] = await db.batch([
+  const [usersResult, recordsResult, exchangeResult, pendingResult] = await db.batch([
     db.prepare(
       `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
        FROM users ORDER BY created_at DESC LIMIT 30`,
@@ -89,6 +90,14 @@ async function dashboardData(db) {
        FROM ledger l JOIN users u ON u.id = l.user_id
        WHERE l.type IN ('admin_grant', 'admin_deduct')
        ORDER BY l.created_at DESC LIMIT 30`,
+    ),
+    db.prepare(
+      `SELECT * FROM exchange_requests
+       ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
+       LIMIT 50`,
+    ),
+    db.prepare(
+      "SELECT COUNT(*) AS n FROM exchange_requests WHERE status = 'pending'",
     ),
   ]);
   return {
@@ -109,7 +118,139 @@ async function dashboardData(db) {
         createdAt: new Date(Number(row.created_at)).toISOString(),
       };
     }),
+    exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
+    pendingExchangeCount: Number(pendingResult?.results?.[0]?.n || 0),
   };
+}
+
+async function processExchange(request, env, payload) {
+  const id = String(payload?.id || "").trim();
+  const decision = payload?.decision === "approve" ? "approve" : payload?.decision === "reject" ? "reject" : "";
+  const note = String(payload?.note || "").trim().slice(0, 120);
+  if (!validRequestId(id)) return apiError("BAD_REQUEST", "兑换申请编号不正确", 400);
+  if (!decision) return apiError("BAD_DECISION", "请选择标记已发放或拒绝退款", 400);
+  if (!(await checkRateLimit(env.DB, request, "admin-exchange", 120, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "兑换处理过于频繁，请稍后再试", 429);
+  }
+  const existing = await env.DB
+    .prepare("SELECT * FROM exchange_requests WHERE id = ?")
+    .bind(id)
+    .first();
+  if (!existing) return apiError("EXCHANGE_NOT_FOUND", "找不到这条兑换申请", 404);
+  if (existing.status === "completed") {
+    if (decision === "approve") {
+      return json({
+        ok: true,
+        duplicate: true,
+        exchangeRequest: publicExchangeRequest(existing),
+        ...(await dashboardData(env.DB)),
+        message: "该兑换申请已标记发放，未重复处理",
+      });
+    }
+    return apiError("EXCHANGE_ALREADY_COMPLETED", "该兑换申请已发放，不能再拒绝退款", 409);
+  }
+  if (existing.status === "rejected") {
+    if (decision === "reject") {
+      return json({
+        ok: true,
+        duplicate: true,
+        exchangeRequest: publicExchangeRequest(existing),
+        ...(await dashboardData(env.DB)),
+        message: "该兑换申请已拒绝退款，未重复退款",
+      });
+    }
+    return apiError("EXCHANGE_ALREADY_REJECTED", "该兑换申请已拒绝退款，不能再标记发放", 409);
+  }
+
+  const now = Date.now();
+  if (decision === "approve") {
+    await env.DB
+      .prepare(
+        `UPDATE exchange_requests
+         SET status = 'completed', admin_note = ?, processed_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'pending'`,
+      )
+      .bind(note || "已发放 CG 币", now, now, id)
+      .run();
+  } else {
+    const refundLedgerId = `exchange-refund:${id}`;
+    const metadata = JSON.stringify({
+      note: note || "兑换申请拒绝退款",
+      exchangeId: id,
+      units: Number(existing.units || 0),
+      cgAmount: Number(existing.cg_amount || 0),
+      cgAddress: existing.cg_address,
+    });
+    await env.DB.batch([
+      env.DB
+        .prepare(
+          `UPDATE exchange_requests
+           SET status = 'rejected', admin_note = ?, processed_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'pending'`,
+        )
+        .bind(note || "已拒绝并退款", now, now, id),
+      env.DB
+        .prepare(
+          `UPDATE users
+           SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+           WHERE id = ?
+             AND EXISTS (
+               SELECT 1 FROM exchange_requests
+               WHERE id = ? AND user_id = users.id AND status = 'rejected'
+             )
+             AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+        )
+        .bind(Number(existing.points_cents || 0), refundLedgerId, now, existing.user_id, id, refundLedgerId),
+      env.DB
+        .prepare(
+          `INSERT INTO ledger
+            (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+           SELECT ?, ?, 'exchange_refund', ?, balance_cents, ?, ?, ?
+           FROM users
+           WHERE id = ? AND last_round_id = ?
+             AND EXISTS (
+               SELECT 1 FROM exchange_requests
+               WHERE id = ? AND user_id = ? AND status = 'rejected'
+             )
+           ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(
+          refundLedgerId,
+          existing.user_id,
+          Number(existing.points_cents || 0),
+          id,
+          metadata,
+          now,
+          existing.user_id,
+          refundLedgerId,
+          id,
+          existing.user_id,
+        ),
+    ]);
+  }
+
+  const fresh = await env.DB
+    .prepare("SELECT * FROM exchange_requests WHERE id = ?")
+    .bind(id)
+    .first();
+  const expectedStatus = decision === "approve" ? "completed" : "rejected";
+  if (!fresh || fresh.status !== expectedStatus) {
+    return apiError("STATE_CONFLICT", "兑换申请状态已变化，请刷新后台", 409);
+  }
+  if (decision === "reject") {
+    const refund = await env.DB
+      .prepare("SELECT id FROM ledger WHERE id = ?")
+      .bind(`exchange-refund:${id}`)
+      .first();
+    if (!refund) return apiError("STATE_CONFLICT", "退款状态确认中，请刷新后台", 409);
+  }
+  return json({
+    ok: true,
+    duplicate: false,
+    exchangeRequest: publicExchangeRequest(fresh),
+    ...(await dashboardData(env.DB)),
+    message: decision === "approve" ? "已标记发放 CG 币" : "已拒绝兑换并退回扣除分数",
+  });
 }
 
 async function login(request, env, payload) {
@@ -336,6 +477,7 @@ export async function onRequestPost({ request, env }) {
     }
     if (payload?.action === "search") return searchUsers(env, payload);
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
+    if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);
