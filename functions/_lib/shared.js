@@ -13,6 +13,21 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 const schemaPromises = new WeakMap();
 
+// 老虎机全员同房间奖金：NEON REELS 与麻将夺宝共用一个周期。
+// 触发口径为“玩家累计净输”（有效投注 - 派彩），达到 ¥250,000 后
+// 自动拿出 ¥100,000，按本周期有效投注比例瓜分到分。
+export const SLOT_ROOM_THRESHOLD_CENTS = 25000000;
+export const SLOT_ROOM_PRIZE_CENTS = 10000000;
+// 输额补偿：同一共享房间周期内，玩家累计净输每满 ¥5,000 排队一次；
+// 下一次付费老虎机投注结算后发放 ¥500~¥1,500，2% 概率发放 ¥5,500~¥7,500。
+export const SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS = 500000;
+export const SLOT_LOSS_COMPENSATION_MIN_CENTS = 50000;
+export const SLOT_LOSS_COMPENSATION_MAX_CENTS = 150000;
+export const SLOT_LOSS_COMPENSATION_JACKPOT_MIN_CENTS = 550000;
+export const SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS = 750000;
+export const SLOT_LOSS_COMPENSATION_JACKPOT_BPS = 200;
+const SLOT_ROOM_GAMES = ["nr", "mj", "nr-buy"];
+
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -273,6 +288,93 @@ export async function ensureSchema(db) {
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_house_banker_ledger_time ON house_banker_ledger(created_at DESC)"),
         db.prepare("INSERT OR IGNORE INTO house_banker (id, balance_cents, updated_at) VALUES (1, 0, 0)"),
+        // 老虎机共享房间奖金。open_key=1 表示当前未完成周期；完成后置 NULL。
+        // 唯一索引允许多个 NULL，因此同一时间最多只有一个 active/distributing 周期。
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_room_cycles (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          cycle_no INTEGER NOT NULL UNIQUE,
+          status TEXT NOT NULL CHECK (status IN ('active','distributing','completed')),
+          open_key INTEGER UNIQUE,
+          threshold_cents INTEGER NOT NULL,
+          prize_cents INTEGER NOT NULL,
+          total_bet_cents INTEGER NOT NULL DEFAULT 0,
+          total_payout_cents INTEGER NOT NULL DEFAULT 0,
+          total_rounds INTEGER NOT NULL DEFAULT 0,
+          trigger_request_id TEXT,
+          started_at INTEGER NOT NULL,
+          distributing_at INTEGER,
+          completed_at INTEGER,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_room_entries (
+          cycle_id INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          bet_cents INTEGER NOT NULL DEFAULT 0,
+          payout_cents INTEGER NOT NULL DEFAULT 0,
+          rounds INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (cycle_id, user_id)
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_slot_room_entries_cycle_bet ON slot_room_entries(cycle_id, bet_cents DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_room_rounds (
+          request_id TEXT PRIMARY KEY,
+          cycle_id INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          game TEXT NOT NULL,
+          bet_cents INTEGER NOT NULL,
+          payout_cents INTEGER NOT NULL,
+          accounting_claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_slot_room_rounds_cycle_time ON slot_room_rounds(cycle_id, created_at)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_room_payouts (
+          id TEXT PRIMARY KEY,
+          cycle_id INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          bet_cents INTEGER NOT NULL,
+          total_bet_cents INTEGER NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('pending','paid')),
+          claim_id TEXT,
+          balance_after_cents INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          paid_at INTEGER,
+          UNIQUE (cycle_id, user_id)
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_slot_room_payouts_cycle_status ON slot_room_payouts(cycle_id, status)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_loss_compensations (
+          id TEXT PRIMARY KEY,
+          cycle_id INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          milestone_no INTEGER NOT NULL,
+          threshold_cents INTEGER NOT NULL,
+          trigger_request_id TEXT,
+          status TEXT NOT NULL CHECK (status IN ('pending','paid')),
+          amount_cents INTEGER,
+          jackpot INTEGER NOT NULL DEFAULT 0,
+          paid_request_id TEXT,
+          claim_id TEXT,
+          balance_after_cents INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          paid_at INTEGER,
+          UNIQUE (cycle_id, user_id, milestone_no)
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_slot_loss_comp_user_status ON slot_loss_compensations(user_id, status, created_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_slot_loss_comp_cycle_status ON slot_loss_compensations(cycle_id, status)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_loss_compensation_events (
+          request_id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          cycle_id INTEGER,
+          compensation_id TEXT,
+          claim_id TEXT NOT NULL,
+          amount_cents INTEGER,
+          jackpot INTEGER NOT NULL DEFAULT 0,
+          balance_after_cents INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
@@ -288,6 +390,11 @@ export async function ensureSchema(db) {
       await db
         .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
         .bind(bytesToHex(randomBytes(32)))
+        .run();
+      // 房间奖金只统计功能上线后的老虎机局，历史局不回溯计入第一周期。
+      await db
+        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('slot_room_started_at', ?)")
+        .bind(String(Date.now()))
         .run();
     })().catch((error) => {
       schemaPromises.delete(db);
@@ -449,10 +556,979 @@ export async function getUserById(db, userId) {
   return db.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
 }
 
-export async function stateForUser(db, user) {
-  if (!user) {
-    return { ok: true, authenticated: false, user: null, orders: [], g28History: [], cardGameHistory: {}, exchangeRequests: [] };
+// ================= 老虎机全员同房间奖金 =================
+// 有效投注口径：普通旋转按投注额，购买免费旋转按购买价，免费旋转投注为 0；
+// 免费旋转派彩仍计入派彩，因此会降低玩家累计净输。瓜分权重只看有效投注。
+async function slotRoomStartedAt(db) {
+  const row = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'slot_room_started_at'")
+    .first();
+  const value = Number(row?.value || 0);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+async function ensureSlotRoomCycle(db) {
+  const now = Date.now();
+  await db
+    .prepare(
+      `INSERT INTO slot_room_cycles
+        (cycle_no, status, open_key, threshold_cents, prize_cents,
+         total_bet_cents, total_payout_cents, total_rounds, started_at, updated_at)
+       SELECT COALESCE((SELECT MAX(cycle_no) FROM slot_room_cycles), 0) + 1,
+              'active', 1, ?, ?, 0, 0, 0, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM slot_room_cycles WHERE open_key = 1)
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(SLOT_ROOM_THRESHOLD_CENTS, SLOT_ROOM_PRIZE_CENTS, now, now)
+    .run();
+  return db.prepare("SELECT * FROM slot_room_cycles WHERE open_key = 1").first();
+}
+
+export function allocateSlotRoomPrize(entries, totalBetCents, prizeCents) {
+  const totalBet = BigInt(Math.max(0, Math.trunc(Number(totalBetCents || 0))));
+  const prize = BigInt(Math.max(0, Math.trunc(Number(prizeCents || 0))));
+  if (totalBet <= 0n || prize <= 0n) return [];
+  const allocations = entries
+    .filter((entry) => Number(entry.bet_cents || 0) > 0)
+    .map((entry) => {
+      const bet = BigInt(Math.trunc(Number(entry.bet_cents || 0)));
+      const numerator = prize * bet;
+      return {
+        userId: entry.user_id,
+        betCents: Number(bet),
+        amountCents: Number(numerator / totalBet),
+        remainder: numerator % totalBet,
+      };
+    });
+  let assigned = allocations.reduce((sum, item) => sum + item.amountCents, 0);
+  let remaining = Number(prize) - assigned;
+  const byRemainder = [...allocations].sort((a, b) => {
+    if (a.remainder === b.remainder) return String(a.userId).localeCompare(String(b.userId));
+    return a.remainder > b.remainder ? -1 : 1;
+  });
+  for (const item of byRemainder) {
+    if (remaining <= 0) break;
+    item.amountCents += 1;
+    remaining -= 1;
+    assigned += 1;
   }
+  return allocations.map(({ remainder, ...item }) => item);
+}
+
+async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
+  const now = Date.now();
+  const payoutId = `slot-room-prize:${cycle.id}:${allocation.userId}`;
+  if (allocation.amountCents <= 0) {
+    await db
+      .prepare(
+        `INSERT INTO slot_room_payouts
+          (id, cycle_id, user_id, amount_cents, bet_cents, total_bet_cents,
+           status, claim_id, balance_after_cents, created_at, updated_at, paid_at)
+         SELECT ?, ?, ?, 0, ?, ?, 'paid', NULL, balance_cents, ?, ?, ?
+         FROM users WHERE id = ?
+         ON CONFLICT(cycle_id, user_id) DO NOTHING`,
+      )
+      .bind(
+        payoutId,
+        cycle.id,
+        allocation.userId,
+        allocation.betCents,
+        totalBetCents,
+        now,
+        now,
+        now,
+        allocation.userId,
+      )
+      .run();
+    return;
+  }
+
+  const existing = await db
+    .prepare("SELECT * FROM slot_room_payouts WHERE cycle_id = ? AND user_id = ?")
+    .bind(cycle.id, allocation.userId)
+    .first();
+  if (existing?.status === "paid") return;
+
+  const claimId = randomId("slot-room-claim-");
+  if (existing?.status === "pending") {
+    // 正常情况下 pending 只存在于同一个原子 batch 内，不会单独落库；
+    // 若异常留下 pending 且没有账本，可接管 claim 后继续，避免周期永久卡住。
+    const ledger = await db.prepare("SELECT id FROM ledger WHERE id = ?").bind(payoutId).first();
+    if (ledger) {
+      await db
+        .prepare(
+          `UPDATE slot_room_payouts
+           SET status = 'paid',
+               balance_after_cents = (SELECT balance_after_cents FROM ledger WHERE id = ?),
+               paid_at = COALESCE(paid_at, ?), updated_at = ?
+           WHERE id = ? AND status = 'pending'`,
+        )
+        .bind(payoutId, now, now, payoutId)
+        .run();
+      return;
+    }
+    const takeover = await db
+      .prepare(
+        `UPDATE slot_room_payouts SET claim_id = ?, updated_at = ?
+         WHERE id = ? AND status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(claimId, now, payoutId, payoutId)
+      .run();
+    if (changes(takeover) !== 1) return;
+  }
+
+  const metadata = JSON.stringify({
+    note: `老虎机房间第 ${cycle.cycle_no} 周期瓜分：本周期投注 ¥${(allocation.betCents / 100).toFixed(2)}，全房间投注 ¥${(totalBetCents / 100).toFixed(2)}`,
+    cycleId: cycle.id,
+    cycleNo: cycle.cycle_no,
+    betCents: allocation.betCents,
+    totalBetCents,
+    prizeCents: Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS),
+    thresholdCents: Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS),
+  });
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO slot_room_payouts
+          (id, cycle_id, user_id, amount_cents, bet_cents, total_bet_cents,
+           status, claim_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+         ON CONFLICT(cycle_id, user_id) DO NOTHING`,
+      )
+      .bind(
+        payoutId,
+        cycle.id,
+        allocation.userId,
+        allocation.amountCents,
+        allocation.betCents,
+        totalBetCents,
+        claimId,
+        now,
+        now,
+      ),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM slot_room_payouts
+           WHERE id = ? AND claim_id = ? AND status = 'pending'
+         )`,
+      )
+      .bind(allocation.amountCents, now, allocation.userId, payoutId, claimId),
+    db
+      .prepare(
+        `INSERT INTO ledger
+          (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, id, 'slot_room_prize', ?, balance_cents, ?, ?, ?
+         FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM slot_room_payouts
+           WHERE id = ? AND claim_id = ? AND status = 'pending'
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        payoutId,
+        allocation.amountCents,
+        `slot-room-cycle:${cycle.id}`,
+        metadata,
+        now,
+        allocation.userId,
+        payoutId,
+        claimId,
+      ),
+    db
+      .prepare(
+        `UPDATE slot_room_payouts
+         SET status = 'paid',
+             balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?),
+             paid_at = ?, updated_at = ?
+         WHERE id = ? AND claim_id = ? AND status = 'pending'
+           AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(allocation.userId, now, now, payoutId, claimId, payoutId),
+  ]);
+}
+
+export async function processSlotRoomDistribution(db, triggerRequestId = null) {
+  await ensureSchema(db);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    let cycle = await ensureSlotRoomCycle(db);
+    if (!cycle) return null;
+    const playerNetLossCents = Number(cycle.total_bet_cents || 0) - Number(cycle.total_payout_cents || 0);
+    if (cycle.status === "active" && playerNetLossCents < Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS)) {
+      return null;
+    }
+    if (cycle.status === "active") {
+      const now = Date.now();
+      const claimed = await db
+        .prepare(
+          `UPDATE slot_room_cycles
+           SET status = 'distributing', distributing_at = COALESCE(distributing_at, ?),
+               trigger_request_id = COALESCE(trigger_request_id, ?), updated_at = ?
+           WHERE id = ? AND status = 'active'
+             AND total_bet_cents - total_payout_cents >= threshold_cents`,
+        )
+        .bind(now, triggerRequestId || null, now, cycle.id)
+        .run();
+      if (changes(claimed) !== 1) continue;
+      cycle = await db.prepare("SELECT * FROM slot_room_cycles WHERE id = ?").bind(cycle.id).first();
+    }
+    if (!cycle || cycle.status !== "distributing") continue;
+
+    const entriesResult = await db
+      .prepare(
+        `SELECT user_id, bet_cents, payout_cents, rounds
+         FROM slot_room_entries WHERE cycle_id = ? AND bet_cents > 0
+         ORDER BY user_id ASC`,
+      )
+      .bind(cycle.id)
+      .all();
+    const entries = entriesResult?.results || [];
+    const totalBetCents = entries.reduce((sum, entry) => sum + Number(entry.bet_cents || 0), 0);
+    if (totalBetCents <= 0) {
+      return { status: "blocked", cycleId: cycle.id, cycleNo: cycle.cycle_no, reason: "NO_BETS" };
+    }
+    const allocations = allocateSlotRoomPrize(entries, totalBetCents, Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS));
+    for (const allocation of allocations) {
+      await paySlotRoomPrize(db, cycle, allocation, totalBetCents);
+    }
+    const paid = await db
+      .prepare(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS amount_cents
+         FROM slot_room_payouts WHERE cycle_id = ? AND status = 'paid'`,
+      )
+      .bind(cycle.id)
+      .first();
+    if (Number(paid?.n || 0) < allocations.length || Number(paid?.amount_cents || 0) !== Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS)) {
+      return {
+        status: "distributing",
+        cycleId: cycle.id,
+        cycleNo: cycle.cycle_no,
+        paidCount: Number(paid?.n || 0),
+        eligibleCount: allocations.length,
+        paidCents: Number(paid?.amount_cents || 0),
+      };
+    }
+
+    const now = Date.now();
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE slot_room_cycles
+           SET status = 'completed', open_key = NULL, completed_at = COALESCE(completed_at, ?), updated_at = ?
+           WHERE id = ? AND status = 'distributing'`,
+        )
+        .bind(now, now, cycle.id),
+      db
+        .prepare(
+          `INSERT INTO slot_room_cycles
+            (cycle_no, status, open_key, threshold_cents, prize_cents,
+             total_bet_cents, total_payout_cents, total_rounds, started_at, updated_at)
+           SELECT COALESCE((SELECT MAX(cycle_no) FROM slot_room_cycles), 0) + 1,
+                  'active', 1, ?, ?, 0, 0, 0, ?, ?
+           WHERE NOT EXISTS (SELECT 1 FROM slot_room_cycles WHERE open_key = 1)
+           ON CONFLICT DO NOTHING`,
+        )
+        .bind(SLOT_ROOM_THRESHOLD_CENTS, SLOT_ROOM_PRIZE_CENTS, now, now),
+    ]);
+    const completed = await db.prepare("SELECT * FROM slot_room_cycles WHERE id = ?").bind(cycle.id).first();
+    if (completed?.status === "completed") {
+      return {
+        status: "completed",
+        cycleId: completed.id,
+        cycleNo: completed.cycle_no,
+        totalBetCents: Number(completed.total_bet_cents || 0),
+        totalPayoutCents: Number(completed.total_payout_cents || 0),
+        playerNetLossCents: Number(completed.total_bet_cents || 0) - Number(completed.total_payout_cents || 0),
+        prizeCents: Number(completed.prize_cents || SLOT_ROOM_PRIZE_CENTS),
+        paidCount: allocations.length,
+        completedAt: completed.completed_at ? new Date(Number(completed.completed_at)).toISOString() : null,
+      };
+    }
+  }
+  return null;
+}
+
+async function accountSlotRoomRoundInternal(db, requestId) {
+  await ensureSchema(db);
+  const startedAt = await slotRoomStartedAt(db);
+  const round = await getRound(db, requestId);
+  if (
+    !round ||
+    Number(round.applied) !== 1 ||
+    !SLOT_ROOM_GAMES.includes(round.game) ||
+    Number(round.created_at || 0) < startedAt
+  ) {
+    return { accounted: false, ignored: true };
+  }
+  const existing = await db
+    .prepare("SELECT * FROM slot_room_rounds WHERE request_id = ?")
+    .bind(requestId)
+    .first();
+  if (existing) {
+    const distribution = await processSlotRoomDistribution(db, requestId);
+    return { accounted: true, duplicate: true, cycleId: existing.cycle_id, distribution };
+  }
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const cycle = await ensureSlotRoomCycle(db);
+    if (!cycle) continue;
+    if (cycle.status === "distributing") {
+      const distribution = await processSlotRoomDistribution(db, requestId);
+      if (distribution?.status === "completed") continue;
+      return { accounted: false, pending: true, distribution };
+    }
+    const claimId = randomId("slot-room-account-");
+    const now = Date.now();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO slot_room_rounds
+            (request_id, cycle_id, user_id, game, bet_cents, payout_cents, accounting_claim_id, created_at)
+           SELECT gr.request_id, c.id, gr.user_id, gr.game, gr.bet_cents, gr.win_cents, ?, ?
+           FROM game_rounds gr
+           JOIN slot_room_cycles c ON c.open_key = 1 AND c.status = 'active'
+           WHERE gr.request_id = ? AND gr.applied = 1
+             AND gr.game IN ('nr', 'mj', 'nr-buy') AND gr.created_at >= ?
+           ON CONFLICT(request_id) DO NOTHING`,
+        )
+        .bind(claimId, now, requestId, startedAt),
+      db
+        .prepare(
+          `INSERT INTO slot_room_entries
+            (cycle_id, user_id, bet_cents, payout_cents, rounds, updated_at)
+           SELECT cycle_id, user_id, bet_cents, payout_cents, 1, ?
+           FROM slot_room_rounds
+           WHERE request_id = ? AND accounting_claim_id = ?
+           ON CONFLICT(cycle_id, user_id) DO UPDATE SET
+             bet_cents = slot_room_entries.bet_cents + excluded.bet_cents,
+             payout_cents = slot_room_entries.payout_cents + excluded.payout_cents,
+             rounds = slot_room_entries.rounds + 1,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(now, requestId, claimId),
+      db
+        .prepare(
+          `UPDATE slot_room_cycles
+           SET total_bet_cents = total_bet_cents + COALESCE((
+                 SELECT bet_cents FROM slot_room_rounds
+                 WHERE request_id = ? AND accounting_claim_id = ?
+               ), 0),
+               total_payout_cents = total_payout_cents + COALESCE((
+                 SELECT payout_cents FROM slot_room_rounds
+                 WHERE request_id = ? AND accounting_claim_id = ?
+               ), 0),
+               total_rounds = total_rounds + CASE WHEN EXISTS (
+                 SELECT 1 FROM slot_room_rounds
+                 WHERE request_id = ? AND accounting_claim_id = ?
+               ) THEN 1 ELSE 0 END,
+               updated_at = ?
+           WHERE id = (SELECT cycle_id FROM slot_room_rounds WHERE request_id = ?)
+             AND EXISTS (
+               SELECT 1 FROM slot_room_rounds
+               WHERE request_id = ? AND accounting_claim_id = ?
+             )`,
+        )
+        .bind(requestId, claimId, requestId, claimId, requestId, claimId, now, requestId, requestId, claimId),
+    ]);
+    const inserted = await db
+      .prepare("SELECT * FROM slot_room_rounds WHERE request_id = ?")
+      .bind(requestId)
+      .first();
+    if (inserted) {
+      const distribution = await processSlotRoomDistribution(db, requestId);
+      return {
+        accounted: true,
+        duplicate: inserted.accounting_claim_id !== claimId,
+        cycleId: inserted.cycle_id,
+        distribution,
+      };
+    }
+    const distribution = await processSlotRoomDistribution(db, requestId);
+    if (distribution && distribution.status !== "completed") {
+      return { accounted: false, pending: true, distribution };
+    }
+  }
+  return { accounted: false, pending: true };
+}
+
+export async function accountSlotRoomRound(db, requestId) {
+  return accountSlotRoomRoundInternal(db, requestId);
+}
+
+export async function reconcileSlotRoomRounds(db, limit = 100) {
+  await ensureSchema(db);
+  const startedAt = await slotRoomStartedAt(db);
+  const rowsResult = await db
+    .prepare(
+      `SELECT gr.request_id
+       FROM game_rounds gr
+       LEFT JOIN slot_room_rounds srr ON srr.request_id = gr.request_id
+       WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'nr-buy')
+         AND gr.created_at >= ? AND srr.request_id IS NULL
+       ORDER BY gr.created_at ASC, gr.request_id ASC
+       LIMIT ?`,
+    )
+    .bind(startedAt, Math.max(1, Math.min(500, Number(limit) || 100)))
+    .all();
+  const distributions = [];
+  let accounted = 0;
+  for (const row of rowsResult?.results || []) {
+    const result = await accountSlotRoomRoundInternal(db, row.request_id);
+    if (result.accounted) accounted += 1;
+    if (result.distribution?.status === "completed") distributions.push(result.distribution);
+    if (result.pending) break;
+  }
+  return { checked: (rowsResult?.results || []).length, accounted, distributions };
+}
+
+export async function maintainSlotRoom(db) {
+  const reconciled = await reconcileSlotRoomRounds(db, 100);
+  const distribution = await processSlotRoomDistribution(db);
+  const compensationQueues = await reconcileSlotLossCompensationQueues(db);
+  return { ...reconciled, distribution, compensationQueues };
+}
+
+// ================= 老虎机输额补偿 =================
+// 补偿本身不计入共享房间的玩家累计净输，也不抵扣个人累计净输里程碑；
+// 里程碑只按老虎机有效投注与游戏派彩计算，避免同一 ¥5,000 被反复触发。
+function cryptoUnit() {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+}
+
+export function rollSlotLossCompensation(jackpotRoll = cryptoUnit(), amountRoll = cryptoUnit()) {
+  const jackpot = Number(jackpotRoll) < SLOT_LOSS_COMPENSATION_JACKPOT_BPS / 10000;
+  const min = jackpot ? SLOT_LOSS_COMPENSATION_JACKPOT_MIN_CENTS : SLOT_LOSS_COMPENSATION_MIN_CENTS;
+  const max = jackpot ? SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS : SLOT_LOSS_COMPENSATION_MAX_CENTS;
+  const unit = Math.max(0, Math.min(0.999999999, Number(amountRoll) || 0));
+  return {
+    amountCents: min + Math.floor(unit * (max - min + 1)),
+    jackpot,
+  };
+}
+
+async function queueSlotLossCompensations(db, cycleId, userId, netLossCents, triggerRequestId = null) {
+  const milestoneCount = Math.floor(Math.max(0, Number(netLossCents || 0)) / SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS);
+  if (milestoneCount <= 0) return 0;
+  const existing = await db
+    .prepare(
+      `SELECT COALESCE(MAX(milestone_no), 0) AS max_milestone
+       FROM slot_loss_compensations WHERE cycle_id = ? AND user_id = ?`,
+    )
+    .bind(cycleId, userId)
+    .first();
+  const start = Number(existing?.max_milestone || 0) + 1;
+  if (start > milestoneCount) return 0;
+  const now = Date.now();
+  const statements = [];
+  for (let milestoneNo = start; milestoneNo <= milestoneCount; milestoneNo += 1) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO slot_loss_compensations
+            (id, cycle_id, user_id, milestone_no, threshold_cents, trigger_request_id,
+             status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+           ON CONFLICT(cycle_id, user_id, milestone_no) DO NOTHING`,
+        )
+        .bind(
+          `slot-loss-comp:${cycleId}:${userId}:${milestoneNo}`,
+          cycleId,
+          userId,
+          milestoneNo,
+          SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+          triggerRequestId || null,
+          now,
+          now,
+        ),
+    );
+  }
+  await db.batch(statements);
+  return milestoneCount - start + 1;
+}
+
+export async function reconcileSlotLossCompensationQueues(db) {
+  await ensureSchema(db);
+  const rowsResult = await db
+    .prepare(
+      `SELECT e.cycle_id, e.user_id, e.bet_cents - e.payout_cents AS net_loss_cents,
+              COALESCE(MAX(c.milestone_no), 0) AS max_milestone
+       FROM slot_room_entries e
+       LEFT JOIN slot_loss_compensations c
+         ON c.cycle_id = e.cycle_id AND c.user_id = e.user_id
+       WHERE e.bet_cents - e.payout_cents >= ?
+       GROUP BY e.cycle_id, e.user_id, e.bet_cents, e.payout_cents
+       HAVING CAST((e.bet_cents - e.payout_cents) / ? AS INTEGER) > COALESCE(MAX(c.milestone_no), 0)
+       LIMIT 500`,
+    )
+    .bind(SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS, SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS)
+    .all();
+  let queued = 0;
+  for (const row of rowsResult?.results || []) {
+    queued += await queueSlotLossCompensations(db, row.cycle_id, row.user_id, Number(row.net_loss_cents || 0), null);
+  }
+  return { candidates: (rowsResult?.results || []).length, queued };
+}
+
+function publicSlotLossCompensation(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    cycleId: row.cycle_id,
+    cycleNo: row.cycle_no ?? null,
+    milestoneNo: Number(row.milestone_no || 0),
+    thresholdCents: Number(row.threshold_cents || SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS),
+    amountCents: row.amount_cents === null || row.amount_cents === undefined ? null : Number(row.amount_cents || 0),
+    jackpot: Boolean(row.jackpot),
+    status: row.status,
+    balanceAfterCents: row.balance_after_cents === null || row.balance_after_cents === undefined
+      ? null
+      : Number(row.balance_after_cents || 0),
+    createdAt: row.created_at ? new Date(Number(row.created_at)).toISOString() : null,
+    paidAt: row.paid_at ? new Date(Number(row.paid_at)).toISOString() : null,
+  };
+}
+
+async function slotLossCompensationById(db, id) {
+  if (!id) return null;
+  return db
+    .prepare(
+      `SELECT c.*, cy.cycle_no
+       FROM slot_loss_compensations c
+       LEFT JOIN slot_room_cycles cy ON cy.id = c.cycle_id
+       WHERE c.id = ?`,
+    )
+    .bind(id)
+    .first();
+}
+
+export async function processSlotLossCompensationForRound(db, requestId) {
+  await ensureSchema(db);
+  const slotRound = await db
+    .prepare("SELECT * FROM slot_room_rounds WHERE request_id = ?")
+    .bind(requestId)
+    .first();
+  if (!slotRound) return null;
+  const entry = await db
+    .prepare("SELECT * FROM slot_room_entries WHERE cycle_id = ? AND user_id = ?")
+    .bind(slotRound.cycle_id, slotRound.user_id)
+    .first();
+  const netAfterCents = Number(entry?.bet_cents || 0) - Number(entry?.payout_cents || 0);
+
+  // 免费旋转不是付费投注，不发放补偿；但仍补记此前已达到的里程碑。
+  if (Number(slotRound.bet_cents || 0) <= 0) {
+    await queueSlotLossCompensations(db, slotRound.cycle_id, slotRound.user_id, netAfterCents, requestId);
+    return null;
+  }
+
+  const existingEvent = await db
+    .prepare("SELECT * FROM slot_loss_compensation_events WHERE request_id = ?")
+    .bind(requestId)
+    .first();
+  if (existingEvent) {
+    const existingCompensation = await slotLossCompensationById(db, existingEvent.compensation_id);
+    return existingCompensation?.paid_request_id === requestId
+      ? publicSlotLossCompensation(existingCompensation)
+      : null;
+  }
+
+  // 先补记本局之前已经达到、但可能因中断尚未排队的里程碑，确保本局作为“下一次投注”可以发放。
+  const currentNetCents = Number(slotRound.bet_cents || 0) - Number(slotRound.payout_cents || 0);
+  const netBeforeCents = netAfterCents - currentNetCents;
+  await queueSlotLossCompensations(db, slotRound.cycle_id, slotRound.user_id, netBeforeCents, null);
+
+  const pending = await db
+    .prepare(
+      `SELECT c.*, cy.cycle_no
+       FROM slot_loss_compensations c
+       LEFT JOIN slot_room_cycles cy ON cy.id = c.cycle_id
+       WHERE c.user_id = ? AND c.status = 'pending'
+         AND COALESCE(c.trigger_request_id, '') <> ?
+       ORDER BY c.created_at ASC, c.cycle_id ASC, c.milestone_no ASC
+       LIMIT 1`,
+    )
+    .bind(slotRound.user_id, requestId)
+    .first();
+
+  const now = Date.now();
+  const claimId = randomId("slot-loss-comp-claim-");
+  if (!pending) {
+    await db
+      .prepare(
+        `INSERT INTO slot_loss_compensation_events
+          (request_id, user_id, cycle_id, compensation_id, claim_id, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, ?, ?)
+         ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(requestId, slotRound.user_id, slotRound.cycle_id, claimId, now, now)
+      .run();
+    await queueSlotLossCompensations(db, slotRound.cycle_id, slotRound.user_id, netAfterCents, requestId);
+    const event = await db
+      .prepare("SELECT * FROM slot_loss_compensation_events WHERE request_id = ?")
+      .bind(requestId)
+      .first();
+    const eventCompensation = await slotLossCompensationById(db, event?.compensation_id);
+    return eventCompensation?.paid_request_id === requestId
+      ? publicSlotLossCompensation(eventCompensation)
+      : null;
+  }
+
+  const rolled = rollSlotLossCompensation();
+  const ledgerId = pending.id;
+  const metadata = JSON.stringify({
+    note: `老虎机输额补偿：第 ${pending.cycle_no ?? pending.cycle_id} 周期累计净输满 ¥5,000（第 ${pending.milestone_no} 次）${rolled.jackpot ? "，触发小概率高额补偿" : ""}`,
+    cycleId: pending.cycle_id,
+    cycleNo: pending.cycle_no ?? null,
+    milestoneNo: pending.milestone_no,
+    thresholdCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+    jackpot: rolled.jackpot,
+    paidRequestId: requestId,
+  });
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO slot_loss_compensation_events
+          (request_id, user_id, cycle_id, compensation_id, claim_id, amount_cents, jackpot, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(
+        requestId,
+        slotRound.user_id,
+        slotRound.cycle_id,
+        pending.id,
+        claimId,
+        rolled.amountCents,
+        rolled.jackpot ? 1 : 0,
+        now,
+        now,
+      ),
+    db
+      .prepare(
+        `UPDATE slot_loss_compensations
+         SET status = 'paid', amount_cents = ?, jackpot = ?, paid_request_id = ?,
+             claim_id = ?, paid_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'pending'
+           AND EXISTS (
+             SELECT 1 FROM slot_loss_compensation_events
+             WHERE request_id = ? AND compensation_id = ? AND claim_id = ?
+           )`,
+      )
+      .bind(rolled.amountCents, rolled.jackpot ? 1 : 0, requestId, claimId, now, now, pending.id, requestId, pending.id, claimId),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM slot_loss_compensations
+           WHERE id = ? AND status = 'paid' AND claim_id = ? AND paid_request_id = ?
+         )`,
+      )
+      .bind(rolled.amountCents, now, slotRound.user_id, pending.id, claimId, requestId),
+    db
+      .prepare(
+        `INSERT INTO ledger
+          (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, id, 'slot_loss_compensation', ?, balance_cents, ?, ?, ?
+         FROM users
+         WHERE id = ? AND EXISTS (
+           SELECT 1 FROM slot_loss_compensations
+           WHERE id = ? AND status = 'paid' AND claim_id = ? AND paid_request_id = ?
+         )
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, rolled.amountCents, requestId, metadata, now, slotRound.user_id, pending.id, claimId, requestId),
+    db
+      .prepare(
+        `UPDATE slot_loss_compensations
+         SET balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+         WHERE id = ? AND claim_id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(slotRound.user_id, now, pending.id, claimId, ledgerId),
+    db
+      .prepare(
+        `UPDATE slot_loss_compensation_events
+         SET balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+         WHERE request_id = ? AND claim_id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(slotRound.user_id, now, requestId, claimId, ledgerId),
+  ]);
+
+  const paidCompensation = await slotLossCompensationById(db, pending.id);
+  if (paidCompensation?.paid_request_id !== requestId) {
+    // 并发付费投注中只有一笔能领取同一补偿；未领取的事件清空补偿引用，避免误报到账。
+    await db
+      .prepare(
+        `UPDATE slot_loss_compensation_events
+         SET compensation_id = NULL, amount_cents = NULL, jackpot = 0, updated_at = ?
+         WHERE request_id = ? AND claim_id = ?`,
+      )
+      .bind(Date.now(), requestId, claimId)
+      .run();
+  }
+  await queueSlotLossCompensations(db, slotRound.cycle_id, slotRound.user_id, netAfterCents, requestId);
+  const event = await db
+    .prepare("SELECT * FROM slot_loss_compensation_events WHERE request_id = ?")
+    .bind(requestId)
+    .first();
+  const eventCompensation = await slotLossCompensationById(db, event?.compensation_id);
+  return eventCompensation?.paid_request_id === requestId
+    ? publicSlotLossCompensation(eventCompensation)
+    : null;
+}
+
+async function slotLossCompensationState(db, userId, cycle, entry) {
+  const base = {
+    thresholdCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+    minCents: SLOT_LOSS_COMPENSATION_MIN_CENTS,
+    maxCents: SLOT_LOSS_COMPENSATION_MAX_CENTS,
+    jackpotMinCents: SLOT_LOSS_COMPENSATION_JACKPOT_MIN_CENTS,
+    jackpotMaxCents: SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS,
+    jackpotBps: SLOT_LOSS_COMPENSATION_JACKPOT_BPS,
+    pendingCount: 0,
+    nextMilestoneNo: 1,
+    nextMilestoneNetLossCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+    remainingToNextCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+    lastPaid: null,
+  };
+  if (!userId || !cycle) return base;
+  const [pendingRow, maxRow, lastPaidRow] = await Promise.all([
+    db
+      .prepare("SELECT COUNT(*) AS n FROM slot_loss_compensations WHERE user_id = ? AND status = 'pending'")
+      .bind(userId)
+      .first(),
+    db
+      .prepare(
+        `SELECT COALESCE(MAX(milestone_no), 0) AS max_milestone
+         FROM slot_loss_compensations WHERE cycle_id = ? AND user_id = ?`,
+      )
+      .bind(cycle.id, userId)
+      .first(),
+    db
+      .prepare(
+        `SELECT c.*, cy.cycle_no
+         FROM slot_loss_compensations c
+         LEFT JOIN slot_room_cycles cy ON cy.id = c.cycle_id
+         WHERE c.user_id = ? AND c.status = 'paid'
+         ORDER BY c.paid_at DESC, c.id DESC LIMIT 1`,
+      )
+      .bind(userId)
+      .first(),
+  ]);
+  const myNetLossCents = Number(entry?.bet_cents || 0) - Number(entry?.payout_cents || 0);
+  const nextMilestoneNo = Number(maxRow?.max_milestone || 0) + 1;
+  const nextMilestoneNetLossCents = nextMilestoneNo * SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS;
+  return {
+    ...base,
+    pendingCount: Number(pendingRow?.n || 0),
+    nextMilestoneNo,
+    nextMilestoneNetLossCents,
+    remainingToNextCents: Math.max(0, nextMilestoneNetLossCents - myNetLossCents),
+    lastPaid: publicSlotLossCompensation(lastPaidRow),
+  };
+}
+
+function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
+  if (!cycle) return null;
+  const totalBetCents = Number(cycle.total_bet_cents || 0);
+  const totalPayoutCents = Number(cycle.total_payout_cents || 0);
+  const playerNetLossCents = totalBetCents - totalPayoutCents;
+  const thresholdCents = Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS);
+  const prizeCents = Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS);
+  const myBetCents = Number(entry?.bet_cents || 0);
+  const estimatedPrizeCents =
+    totalBetCents > 0 && myBetCents > 0
+      ? Number((BigInt(prizeCents) * BigInt(myBetCents)) / BigInt(totalBetCents))
+      : 0;
+  return {
+    cycleId: cycle.id,
+    cycleNo: cycle.cycle_no,
+    status: cycle.status,
+    thresholdCents,
+    prizeCents,
+    totalBetCents,
+    totalPayoutCents,
+    playerNetLossCents,
+    remainingCents: Math.max(0, thresholdCents - playerNetLossCents),
+    progressBps: Math.max(0, Math.min(10000, Math.floor((Math.max(0, playerNetLossCents) * 10000) / thresholdCents))),
+    totalRounds: Number(cycle.total_rounds || 0),
+    playerCount: Number(playerCount || 0),
+    myBetCents,
+    myPayoutCents: Number(entry?.payout_cents || 0),
+    myNetLossCents: myBetCents - Number(entry?.payout_cents || 0),
+    myRounds: Number(entry?.rounds || 0),
+    estimatedPrizeCents,
+    startedAt: cycle.started_at ? new Date(Number(cycle.started_at)).toISOString() : null,
+    completedAt: cycle.completed_at ? new Date(Number(cycle.completed_at)).toISOString() : null,
+  };
+}
+
+export async function slotRoomState(db, userId = null, options = {}) {
+  await ensureSchema(db);
+  if (options.maintain !== false) await maintainSlotRoom(db);
+  const cycle = await ensureSlotRoomCycle(db);
+  const [entry, countRow, lastCycle] = await Promise.all([
+    userId
+      ? db.prepare("SELECT * FROM slot_room_entries WHERE cycle_id = ? AND user_id = ?").bind(cycle.id, userId).first()
+      : Promise.resolve(null),
+    db
+      .prepare("SELECT COUNT(*) AS n FROM slot_room_entries WHERE cycle_id = ? AND bet_cents > 0")
+      .bind(cycle.id)
+      .first(),
+    db
+      .prepare("SELECT * FROM slot_room_cycles WHERE status = 'completed' ORDER BY cycle_no DESC LIMIT 1")
+      .first(),
+  ]);
+  let last = null;
+  if (lastCycle) {
+    const [lastEntry, lastCount, lastPayout] = await Promise.all([
+      userId
+        ? db.prepare("SELECT * FROM slot_room_entries WHERE cycle_id = ? AND user_id = ?").bind(lastCycle.id, userId).first()
+        : Promise.resolve(null),
+      db
+        .prepare("SELECT COUNT(*) AS n FROM slot_room_entries WHERE cycle_id = ? AND bet_cents > 0")
+        .bind(lastCycle.id)
+        .first(),
+      userId
+        ? db.prepare("SELECT * FROM slot_room_payouts WHERE cycle_id = ? AND user_id = ?").bind(lastCycle.id, userId).first()
+        : Promise.resolve(null),
+    ]);
+    last = {
+      ...publicSlotRoomCycle(lastCycle, lastEntry, Number(lastCount?.n || 0)),
+      myPrizeCents: Number(lastPayout?.amount_cents || 0),
+    };
+  }
+  return {
+    ...publicSlotRoomCycle(cycle, entry, Number(countRow?.n || 0)),
+    compensation: await slotLossCompensationState(db, userId, cycle, entry),
+    lastCycle: last,
+  };
+}
+
+export async function slotRoomAdminData(db) {
+  await ensureSchema(db);
+  const cycle = await ensureSlotRoomCycle(db);
+  const startedAt = await slotRoomStartedAt(db);
+  const [entriesResult, cyclesResult, payoutsResult, countRow, unaccountedRow, compensationSummaryRow, compensationsResult] = await db.batch([
+    db
+      .prepare(
+        `SELECT e.*, u.username, u.cg_address
+         FROM slot_room_entries e JOIN users u ON u.id = e.user_id
+         WHERE e.cycle_id = ?
+         ORDER BY e.bet_cents DESC, e.updated_at DESC
+         LIMIT 100`,
+      )
+      .bind(cycle.id),
+    db.prepare("SELECT * FROM slot_room_cycles ORDER BY cycle_no DESC LIMIT 20"),
+    db
+      .prepare(
+        `SELECT p.*, c.cycle_no, u.username, u.cg_address
+         FROM slot_room_payouts p
+         JOIN slot_room_cycles c ON c.id = p.cycle_id
+         JOIN users u ON u.id = p.user_id
+         ORDER BY p.created_at DESC, p.id DESC
+         LIMIT 100`,
+      ),
+    db
+      .prepare("SELECT COUNT(*) AS n FROM slot_room_entries WHERE cycle_id = ? AND bet_cents > 0")
+      .bind(cycle.id),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM game_rounds gr
+         LEFT JOIN slot_room_rounds srr ON srr.request_id = gr.request_id
+         WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'nr-buy')
+           AND gr.created_at >= ? AND srr.request_id IS NULL`,
+      )
+      .bind(startedAt),
+    db.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid_count,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_cents ELSE 0 END), 0) AS paid_cents,
+         COALESCE(SUM(CASE WHEN status = 'paid' AND jackpot = 1 THEN 1 ELSE 0 END), 0) AS jackpot_count
+       FROM slot_loss_compensations`,
+    ),
+    db.prepare(
+      `SELECT c.*, cy.cycle_no, u.username, u.cg_address
+       FROM slot_loss_compensations c
+       LEFT JOIN slot_room_cycles cy ON cy.id = c.cycle_id
+       JOIN users u ON u.id = c.user_id
+       ORDER BY CASE WHEN c.status = 'pending' THEN 0 ELSE 1 END, c.created_at DESC, c.id DESC
+       LIMIT 100`,
+    ),
+  ]);
+  const totalBetCents = Number(cycle.total_bet_cents || 0);
+  const entries = (entriesResult?.results || []).map((row) => ({
+    username: row.username,
+    cgAddress: row.cg_address || null,
+    betCents: Number(row.bet_cents || 0),
+    payoutCents: Number(row.payout_cents || 0),
+    netLossCents: Number(row.bet_cents || 0) - Number(row.payout_cents || 0),
+    rounds: Number(row.rounds || 0),
+    shareBps: totalBetCents > 0 ? Math.floor((Number(row.bet_cents || 0) * 10000) / totalBetCents) : 0,
+    estimatedPrizeCents:
+      totalBetCents > 0 && Number(row.bet_cents || 0) > 0
+        ? Number((BigInt(SLOT_ROOM_PRIZE_CENTS) * BigInt(Number(row.bet_cents || 0))) / BigInt(totalBetCents))
+        : 0,
+    updatedAt: row.updated_at ? new Date(Number(row.updated_at)).toISOString() : null,
+  }));
+  return {
+    current: publicSlotRoomCycle(cycle, null, Number(countRow?.n || 0)),
+    entries,
+    cycles: (cyclesResult?.results || []).map((row) => publicSlotRoomCycle(row)),
+    payouts: (payoutsResult?.results || []).map((row) => ({
+      id: row.id,
+      cycleId: row.cycle_id,
+      cycleNo: row.cycle_no,
+      username: row.username,
+      cgAddress: row.cg_address || null,
+      amountCents: Number(row.amount_cents || 0),
+      betCents: Number(row.bet_cents || 0),
+      totalBetCents: Number(row.total_bet_cents || 0),
+      status: row.status,
+      balanceAfterCents: row.balance_after_cents === null ? null : Number(row.balance_after_cents || 0),
+      createdAt: row.created_at ? new Date(Number(row.created_at)).toISOString() : null,
+      paidAt: row.paid_at ? new Date(Number(row.paid_at)).toISOString() : null,
+    })),
+    unaccountedRounds: Number(unaccountedRow?.results?.[0]?.n || 0),
+    compensation: {
+      thresholdCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
+      minCents: SLOT_LOSS_COMPENSATION_MIN_CENTS,
+      maxCents: SLOT_LOSS_COMPENSATION_MAX_CENTS,
+      jackpotMinCents: SLOT_LOSS_COMPENSATION_JACKPOT_MIN_CENTS,
+      jackpotMaxCents: SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS,
+      jackpotBps: SLOT_LOSS_COMPENSATION_JACKPOT_BPS,
+      pendingCount: Number(compensationSummaryRow?.results?.[0]?.pending_count || 0),
+      paidCount: Number(compensationSummaryRow?.results?.[0]?.paid_count || 0),
+      paidCents: Number(compensationSummaryRow?.results?.[0]?.paid_cents || 0),
+      jackpotCount: Number(compensationSummaryRow?.results?.[0]?.jackpot_count || 0),
+      recent: (compensationsResult?.results || []).map((row) => ({
+        ...publicSlotLossCompensation(row),
+        username: row.username,
+        cgAddress: row.cg_address || null,
+      })),
+    },
+  };
+}
+
+export async function stateForUser(db, user) {
+  const slotRoom = await slotRoomState(db, user?.id || null);
+  if (!user) {
+    return {
+      ok: true,
+      authenticated: false,
+      user: null,
+      orders: [],
+      g28History: [],
+      cardGameHistory: {},
+      exchangeRequests: [],
+      slotRoom,
+    };
+  }
+  // 房间奖金可能在本次状态读取时完成补记/瓜分，余额必须重新读取。
+  const freshUser = (await getUserById(db, user.id)) || user;
   const [ordersResult, historyResult, exchangeResult, cardHistoryResult] = await db.batch([
     db
       .prepare(
@@ -534,11 +1610,12 @@ export async function stateForUser(db, user) {
   return {
     ok: true,
     authenticated: true,
-    user: publicUser(user),
+    user: publicUser(freshUser),
     orders,
     g28History,
     cardGameHistory,
     exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
+    slotRoom,
   };
 }
 
