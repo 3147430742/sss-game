@@ -3,27 +3,129 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SSS娱乐 · 云端下发余额</title>
+<title>SSS娱乐 · 运营管理后台</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100vh;padding:18px 14px 42px}.wrap{max-width:760px;margin:0 auto}h1{font-size:25px;margin:4px 0}.sub{color:#aebcf0;font-size:13px;line-height:1.7;margin-bottom:16px}.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28)}label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}label:first-child{margin-top:0}input,select{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px}button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404}.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}.danger{background:linear-gradient(180deg,#ff9a8a,#d94b3d);color:#fff}.row{display:flex;gap:10px}.row>*{flex:1}.hidden{display:none!important}.msg{white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;color:#d9f5e3}.warn{color:#ffd0c7}.user,.record{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12);line-height:1.65;font-size:13px}.user:last-child,.record:last-child{border-bottom:0}.name{font-size:16px;font-weight:900;color:#ffd873}.muted{color:#aebcf0}.money{font-weight:900;color:#7cf7c8}.smallbtn{width:auto;padding:8px 12px;font-size:13px;margin-top:7px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#fff3d6;color:#7a5200;font-weight:900;font-size:12px}.badge.completed{background:#dcf7e8;color:#087a45}.badge.rejected{background:#ffe1dc;color:#b42318}.exchange-actions{display:flex;gap:8px;margin-top:9px}.exchange-actions button{flex:1}@media(max-width:560px){.grid{grid-template-columns:1fr}.row{flex-direction:column}h1{font-size:22px}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100vh;padding:18px 14px 42px}
+.wrap{max-width:900px;margin:0 auto;min-width:0}
+h1{font-size:25px;margin:4px 0;overflow-wrap:anywhere}
+h2{font-size:19px;margin:0 0 10px;overflow-wrap:anywhere}
+h3{font-size:16px;margin:18px 0 8px}
+.sub{color:#aebcf0;font-size:13px;line-height:1.7;margin-bottom:16px}
+.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28);min-width:0}
+label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}
+label:first-child{margin-top:0}
+input,select{width:100%;min-width:0;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px;font-family:inherit}
+button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.loading{opacity:.75}
+.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404}
+.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}
+.danger{background:linear-gradient(180deg,#ff9a8a,#d94b3d);color:#fff}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1 1 140px;min-width:0}
+.hidden{display:none!important}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:12px;color:#d9f5e3}
+.msg.error,.warn{color:#ffd0c7}
+.user,.record{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12);line-height:1.65;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.user:last-child,.record:last-child{border-bottom:0}
+.name{font-size:16px;font-weight:900;color:#ffd873;overflow-wrap:anywhere;word-break:break-word}
+.muted{color:#aebcf0}
+.money{font-weight:900;color:#7cf7c8;white-space:nowrap}
+.pos{color:#7cf7c8;font-weight:900;white-space:nowrap}
+.neg{color:#ff9a8a;font-weight:900;white-space:nowrap}
+.zero{color:#aebcf0;font-weight:900;white-space:nowrap}
+.smallbtn{width:auto;padding:9px 13px;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid>*{min-width:0}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#fff3d6;color:#7a5200;font-weight:900;font-size:12px;vertical-align:middle}
+.badge.completed{background:#dcf7e8;color:#087a45}
+.badge.rejected{background:#ffe1dc;color:#b42318}
+.exchange-actions,.card-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.exchange-actions button,.card-actions button{flex:1 1 130px;width:auto}
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.stat{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.13);border-radius:14px;padding:12px;min-width:0}
+.stat .k{color:#aebcf0;font-size:12px;line-height:1.5}
+.stat .v{font-size:19px;font-weight:900;margin-top:4px;overflow-wrap:anywhere}
+.kv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 14px;margin-top:10px}
+.kv{min-width:0;background:rgba(255,255,255,.045);border-radius:10px;padding:9px 10px;line-height:1.55;font-size:13px;overflow-wrap:anywhere}
+.kv .k{display:block;color:#aebcf0;font-size:12px}
+.kv .v{font-weight:800;overflow-wrap:anywhere}
+details{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:0 13px;margin:10px 0;background:rgba(0,0,0,.18);min-width:0}
+summary{cursor:pointer;font-weight:900;padding:13px 0;line-height:1.6;overflow-wrap:anywhere;list-style-position:outside}
+summary .sum-meta{font-weight:700;color:#c9d5ff;font-size:13px}
+details>div{padding-bottom:12px}
+.todo{border-radius:13px;padding:12px 13px;margin:9px 0;line-height:1.65;font-size:14px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);overflow-wrap:anywhere}
+.todo.danger-todo{background:rgba(217,75,61,.22);border-color:rgba(255,154,138,.75)}
+.todo.warn-todo{background:rgba(223,163,47,.2);border-color:rgba(255,216,115,.75)}
+.todo.info-todo{background:rgba(80,130,255,.16);border-color:rgba(140,175,255,.55)}
+.todo .todo-title{font-weight:900}
+.brief{background:rgba(255,216,115,.1);border:1px solid rgba(255,216,115,.4);border-radius:14px;padding:13px;line-height:1.75;overflow-wrap:anywhere}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+.filters>*{min-width:0}
+.pager{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.pager button{flex:1 1 110px;width:auto}
+.pager .page-info{flex:2 1 150px;text-align:center;color:#c9d5ff;font-size:13px;line-height:1.6}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap}
+.toolbar button{flex:1 1 130px;width:auto;padding:12px 10px;font-size:14px}
+.empty{color:#aebcf0;padding:12px 0;line-height:1.7}
+.definition{font-size:13px;color:#c9d5ff;line-height:1.75;background:rgba(0,0,0,.25);border-radius:12px;padding:11px 12px;overflow-wrap:anywhere}
+.long{overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:680px){
+  body{padding:14px 10px 36px}
+  .card{padding:14px}
+  h1{font-size:22px}
+  .grid{grid-template-columns:1fr}
+  .stat-grid{grid-template-columns:1fr 1fr}
+  .kv-grid{grid-template-columns:1fr 1fr}
+  .filters{grid-template-columns:1fr}
+  .stat .v{font-size:17px}
+}
+@media(max-width:380px){
+  .kv-grid{grid-template-columns:1fr}
+  .toolbar button{flex-basis:calc(50% - 5px)}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>💰 SSS娱乐 · 云端下发余额</h1>
-<div class="sub">管理员可按指定用户名下发或扣减服务器余额，处理 107 分换 100 CG 币的兑换申请，也可按用户名 / CG 地址搜索用户。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
+<h1>💰 SSS娱乐 · 运营管理后台</h1>
+<div class="sub">运营总览、用户与资金明细、下发 / 扣减、107 分换 100 CG 币兑换处理、龙虎斗庄家结算。所有时间按 <b>Asia/Shanghai（上海时间）</b> 显示。管理员密码只保存在 Cloudflare 加密 Secret <b>ADMIN_PASSWORD</b> 中，不要把密码发到聊天里。</div>
+
 <section class="card" id="loginCard">
 <label for="password">管理员密码</label>
 <input id="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码">
 <button class="main" id="loginBtn" style="margin-top:14px">登录后台</button>
 <div class="msg" id="loginMsg" style="margin-top:12px">正在检查后台配置…</div>
 </section>
+
 <main id="adminMain" class="hidden">
 <section class="card">
-<div class="row"><button class="subbtn" id="refreshBtn">刷新数据</button><button class="subbtn" id="logoutBtn">退出登录</button></div>
+<div class="toolbar">
+<button class="subbtn" id="refreshBtn">刷新数据</button>
+<button class="subbtn" id="expandAllBtn" type="button">全部展开</button>
+<button class="subbtn" id="collapseAllBtn" type="button">全部收起</button>
+<button class="subbtn" id="logoutBtn">退出登录</button>
+</div>
 <div class="msg" id="msg" style="margin-top:12px">已登录</div>
 </section>
-<section class="card">
+
+<section class="card" id="todoCard">
+<h2>📌 运营待办</h2>
+<div id="todos"><div class="empty">暂无待办</div></div>
+<h3>今日运营简报</h3>
+<div id="brief"><div class="empty">暂无简报</div></div>
+</section>
+
+<section class="card" id="overviewCard">
+<h2>📊 总览仪表盘</h2>
+<div id="overviewStats"></div>
+<div class="definition" id="overviewDefinition"></div>
+<div id="periods"></div>
+</section>
+
+<section class="card" id="adjustCard">
 <h2>下发 / 扣减余额</h2>
 <label for="targetUsername">指定用户名</label>
 <input id="targetUsername" autocomplete="off" placeholder="填写玩家用户名">
@@ -35,127 +137,690 @@
 <input id="note" maxlength="120" placeholder="例如 活动奖励 / 人工补发">
 <button class="main" id="adjustBtn" style="margin-top:16px">确认下发</button>
 </section>
-<section class="card">
-<h2>搜索用户</h2>
-<label for="query">用户名或 CG 地址</label>
-<input id="query" autocomplete="off" placeholder="输入完整或部分用户名 / CG 地址">
-<button class="subbtn" id="searchBtn" style="margin-top:12px">搜索</button>
-<div id="searchResults"></div>
+
+<section class="card" id="usersCard">
+<h2>👥 用户列表</h2>
+<div class="filters">
+<div><label for="query">搜索用户名 / CG 地址</label><input id="query" autocomplete="off" placeholder="完整或部分用户名 / CG 地址"></div>
+<div><label for="userRange">时间范围</label><select id="userRange">
+<option value="today">今天</option><option value="yesterday">昨天</option><option value="last7">近 7 天</option><option value="last30">近 30 天</option><option value="all" selected>全部</option>
+</select></div>
+<div><label for="userSort">排序</label><select id="userSort">
+<option value="turnover" selected>按总流水</option><option value="net">按玩家净输赢</option><option value="balance">按余额</option><option value="lastActive">按最后游戏</option><option value="created">按注册时间</option>
+</select></div>
+</div>
+<div class="row" style="margin-top:12px">
+<button class="subbtn" id="searchBtn">搜索用户</button>
+<button class="subbtn" id="exportUsersBtn">导出当前筛选 CSV</button>
+</div>
+<div id="userList"><div class="empty">正在加载用户…</div></div>
+<div class="pager">
+<button class="subbtn" id="prevPageBtn">上一页</button>
+<div class="page-info" id="pageInfo">第 1 页</div>
+<button class="subbtn" id="nextPageBtn">下一页</button>
+</div>
 </section>
+
+<section class="card hidden" id="userDetailCard">
+<h2 id="detailTitle">用户详情</h2>
+<div class="filters" style="grid-template-columns:1fr 1fr">
+<div><label for="detailRange">详情时间范围</label><select id="detailRange">
+<option value="today">今天</option><option value="yesterday">昨天</option><option value="last7">近 7 天</option><option value="last30">近 30 天</option><option value="all" selected>全部</option>
+</select></div>
+<div><label>&nbsp;</label><button class="subbtn" id="exportRoundsBtn">导出该用户下注 CSV</button></div>
+</div>
+<div id="userDetail"><div class="empty">正在加载详情…</div></div>
+</section>
+
+<section class="card"><h2>兑换申请 <span class="badge" id="pendingExchangeCount">待处理 0</span></h2><div id="exchangeRequests"></div></section>
+
 <section class="card" id="houseBankerCard"><h2>🐉 龙虎斗庄家结算（系统额度）</h2>
-<div class="muted" style="line-height:1.7">平台永远坐庄：玩家赢系统先赔付，输注归庄家。待结算净额正数=庄家赢（应收），负数=庄家亏（需补）。机器人输赢为模拟净额，不计入真实待结算。</div>
+<div class="muted" style="line-height:1.7;font-size:13px">平台永远坐庄：玩家赢系统先赔付，输注归庄家。待结算净额正数=庄家赢（应收），负数=庄家亏（需补）。机器人输赢为模拟净额，不计入真实待结算。</div>
 <div id="houseBanker" style="margin-top:10px"></div>
 <button class="main" id="houseSettleBtn" style="margin-top:12px">标记已结算 / 清零待结算</button>
 </section>
-<section class="card"><h2>兑换申请 <span class="badge" id="pendingExchangeCount">待处理 0</span></h2><div id="exchangeRequests"></div></section>
-<section class="card"><h2>最近用户</h2><div id="recentUsers"></div></section>
-<section class="card"><h2>最近下发记录</h2><div id="recentRecords"></div></section>
+
+<section class="card"><h2>管理员操作记录</h2><div id="recentRecords"></div></section>
+<section class="card"><h2>最近资金明细</h2><div id="recentLedger"></div></section>
+<section class="card"><h2>最近注册用户</h2><div id="recentUsers"></div></section>
 </main>
 </div>
+
 <script>
 var $=function(id){return document.getElementById(id)};
+var TZ="Asia/Shanghai";
+var RANGE_LABELS={today:"今天",yesterday:"昨天",last7:"近 7 天",last30:"近 30 天",all:"全部"};
+
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function money(cents){return "¥ "+(Number(cents||0)/100).toFixed(2)}
+function num(v){var n=Number(v);return isFinite(n)?n:0}
+function money(cents){return "¥ "+(num(cents)/100).toFixed(2)}
+function signedMoney(cents){
+  var c=num(cents);
+  var text=(c>0?"+":c<0?"-":"")+money(Math.abs(c));
+  return '<span class="'+(c>0?"pos":c<0?"neg":"zero")+'">'+esc(text)+'</span>';
+}
+function plainMoney(cents){return '<span class="money">'+esc(money(cents))+'</span>'}
 function requestId(){var a=new Uint8Array(16);crypto.getRandomValues(a);return "admin-"+Array.from(a,function(b){return b.toString(16).padStart(2,"0")}).join("")}
+
+function fmtTime(v){
+  if(v==null||v==="")return "—";
+  var d=new Date(v);
+  if(isNaN(d.getTime()))return String(v);
+  return new Intl.DateTimeFormat("zh-CN",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(d);
+}
+function shanghaiDateKey(v){
+  var d=v instanceof Date?v:new Date(v);
+  if(isNaN(d.getTime()))return "未知日期";
+  var parts=new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d);
+  var m={};parts.forEach(function(p){m[p.type]=p.value});
+  return m.year+"-"+m.month+"-"+m.day;
+}
+function todayKey(){return shanghaiDateKey(new Date())}
+function dateLabel(key){
+  if(key==="未知日期")return key;
+  if(key===todayKey())return key+"（今天）";
+  var yesterday=shanghaiDateKey(new Date(Date.now()-86400000));
+  if(key===yesterday)return key+"（昨天）";
+  return key;
+}
+
+function setLoading(btn,on,text){
+  if(!btn)return;
+  if(on){
+    if(btn.dataset.origText===undefined)btn.dataset.origText=btn.textContent;
+    btn.disabled=true;btn.classList.add("loading");btn.textContent=text||"处理中…";
+  }else{
+    btn.disabled=false;btn.classList.remove("loading");
+    if(btn.dataset.origText!==undefined){btn.textContent=btn.dataset.origText;delete btn.dataset.origText}
+  }
+}
+function showMsg(text,isError){
+  var el=$("msg");el.textContent=text;el.classList.toggle("error",!!isError);
+}
+
 async function api(payload){
- var res=await fetch("/api/admin",{method:payload?"POST":"GET",headers:payload?{"Content-Type":"application/json","X-SSS-Request":"1"}:{},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
- var data={};try{data=await res.json()}catch(e){}
- if(!res.ok||data.ok===false)throw new Error(data.message||("请求失败 HTTP "+res.status));
- return data;
+  var res=await fetch("/api/admin",{method:payload?"POST":"GET",headers:payload?{"Content-Type":"application/json","X-SSS-Request":"1"}:{},body:payload?JSON.stringify(payload):undefined,cache:"no-store"});
+  var data={};try{data=await res.json()}catch(e){}
+  if(!res.ok||data.ok===false)throw new Error(data.message||("请求失败 HTTP "+res.status));
+  return data;
 }
-function userHtml(u){
- return '<div class="user"><span class="name">'+esc(u.username)+'</span> · <span class="money">'+money(u.balanceCents)+'</span><br><span class="muted">CG：</span>'+esc(u.cgAddress||"未绑定")+'<br><span class="muted">注册：</span>'+esc(new Date(u.createdAt).toLocaleString("zh-CN",{hour12:false}))+'<br><button class="subbtn smallbtn" data-user="'+esc(u.username)+'">填入下发表单</button></div>';
+
+async function downloadCsv(payload,fallbackName,btn){
+  setLoading(btn,true,"导出中…");
+  try{
+    var res=await fetch("/api/admin",{method:"POST",headers:{"Content-Type":"application/json","X-SSS-Request":"1"},body:JSON.stringify(payload),cache:"no-store"});
+    if(!res.ok){
+      var msg="导出失败 HTTP "+res.status;
+      try{var data=await res.json();if(data&&data.message)msg=data.message}catch(e){}
+      throw new Error(msg);
+    }
+    var blob=await res.blob();
+    var name=fallbackName;
+    var cd=res.headers.get("Content-Disposition")||"";
+    var star=cd.match(/filename\*=UTF-8''([^;]+)/i);
+    var plain=cd.match(/filename="?([^";]+)"?/i);
+    if(star){try{name=decodeURIComponent(star[1])}catch(e){name=star[1]}}
+    else if(plain)name=plain[1];
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement("a");a.href=url;a.download=name;
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url)},4000);
+    showMsg("CSV 已导出："+name);
+  }catch(e){showMsg(e.message,true)}
+  finally{setLoading(btn,false)}
 }
-function bindUserButtons(root){
- root.querySelectorAll("[data-user]").forEach(function(btn){btn.onclick=function(){$("targetUsername").value=btn.dataset.user;$("amount").focus();window.scrollTo({top:0,behavior:"smooth"})}});
+
+/* ---------- 通用折叠分组（按上海日期） ---------- */
+function captureOpenKeys(container){
+  var open={};
+  if(container)container.querySelectorAll("details[data-collapsible][data-group-key]").forEach(function(d){if(d.open)open[d.dataset.groupKey]=true});
+  return open;
 }
+/* opts: {dateOf(item)->createdAt, sumHtml(items)->html, renderItem(item,index)->html, emptyText, preserveOpen:{key:true}|null} */
+function groupedHtml(items,opts){
+  if(!items||!items.length)return '<div class="empty">'+esc(opts.emptyText||"暂无数据")+'</div>';
+  var groups={},order=[];
+  items.forEach(function(item){
+    var key=shanghaiDateKey(opts.dateOf(item));
+    if(!groups[key]){groups[key]=[];order.push(key)}
+    groups[key].push(item);
+  });
+  order.sort(function(a,b){return a<b?1:a>b?-1:0});
+  var today=todayKey();
+  return order.map(function(key){
+    var list=groups[key];
+    var isOpen=opts.preserveOpen?!!opts.preserveOpen[key]:(key===today);
+    var sum=opts.sumHtml?opts.sumHtml(list):"";
+    return '<details data-collapsible data-group-key="'+esc(key)+'"'+(isOpen?" open":"")+'>'
+      +'<summary>'+esc(dateLabel(key))+' <span class="sum-meta">· '+list.length+' 条'+(sum?" · "+sum:"")+'</span></summary>'
+      +'<div>'+list.map(function(item,i){return opts.renderItem(item,i)}).join("")+'</div></details>';
+  }).join("");
+}
+function sumField(items,field){return items.reduce(function(s,it){return s+num(it[field])},0)}
+
+/* ---------- 待办与简报 ---------- */
+function renderTodosBrief(data){
+  var todos=Array.isArray(data.todos)?data.todos:[];
+  $("todos").innerHTML=todos.length?todos.map(function(t){
+    var level=(t.level==="danger"||t.level==="warn")?t.level:"info";
+    return '<div class="todo '+level+'-todo"><span class="todo-title">'
+      +(level==="danger"?"🔴 ":level==="warn"?"🟡 ":"🔵 ")+esc(t.title||"待办")+'</span>'
+      +(t.detail?'<br>'+esc(t.detail):"")
+      +(t.createdAt?'<br><span class="muted">'+esc(fmtTime(t.createdAt))+'</span>':"")
+      +'</div>';
+  }).join(""):'<div class="empty">暂无待办，运营状态正常 ✅</div>';
+
+  var b=data.brief;
+  if(!b){$("brief").innerHTML='<div class="empty">暂无简报</div>';return}
+  $("brief").innerHTML='<div class="brief">'
+    +(b.dateLabel?'<b>'+esc(b.dateLabel)+'</b><br>':"")
+    +(b.text?esc(b.text)+'<br>':"")
+    +'<span class="muted">新增用户</span> <b>'+esc(num(b.newUsers))+'</b> · '
+    +'<span class="muted">总流水</span> '+plainMoney(b.turnoverCents)+' · '
+    +'<span class="muted">平台毛利</span> '+signedMoney(b.platformGrossCents)+'<br>'
+    +'<span class="muted">待处理兑换</span> <b>'+esc(num(b.pendingExchangeCount))+'</b> 笔 · '
+    +'<span class="muted">庄家待结算</span> '+signedMoney(b.housePendingCents)
+    +'</div>';
+}
+
+/* ---------- 总览仪表盘 ---------- */
+function kv(label,valueHtml){return '<div class="kv"><span class="k">'+esc(label)+'</span><span class="v">'+valueHtml+'</span></div>'}
+function renderOverview(data){
+  var ov=data.overview;
+  if(!ov){
+    $("overviewStats").innerHTML='<div class="empty">后端暂未返回总览数据</div>';
+    $("overviewDefinition").textContent="";
+    $("periods").innerHTML="";
+    return;
+  }
+  var pending=ov.pendingExchangeCount!==undefined?ov.pendingExchangeCount:data.pendingExchangeCount;
+  var housePending=ov.housePendingCents!==undefined?ov.housePendingCents:(data.houseBanker?data.houseBanker.balanceCents:0);
+  $("overviewStats").innerHTML='<div class="stat-grid">'
+    +'<div class="stat"><div class="k">注册用户数</div><div class="v">'+esc(num(ov.totalUsers))+'</div></div>'
+    +'<div class="stat"><div class="k">用户总余额</div><div class="v">'+esc(money(ov.totalBalanceCents))+'</div></div>'
+    +'<div class="stat"><div class="k">待处理兑换</div><div class="v">'+esc(num(pending))+' 笔</div></div>'
+    +'<div class="stat"><div class="k">龙虎庄家待结算</div><div class="v">'+signedMoney(housePending)+'</div></div>'
+    +'</div>'
+    +(ov.generatedAt?'<div class="muted" style="font-size:12px;margin-bottom:10px">数据生成：'+esc(fmtTime(ov.generatedAt))+'（'+esc(ov.timezone||TZ)+'）</div>':"");
+  $("overviewDefinition").textContent=ov.definition
+    ||"流水口径：总流水为玩家实际投注金额合计；总派彩为返还 / 赢得金额合计；玩家净输赢 = 总派彩 − 总流水（正数=玩家赢，负数=玩家输）；平台毛利 = 总流水 − 总派彩，未扣除卡密充值、管理员下发、兑换等运营成本。";
+  var periods=Array.isArray(ov.periods)?ov.periods:[];
+  $("periods").innerHTML=periods.map(function(p){
+    var label=p.label||RANGE_LABELS[p.key]||p.key||"时段";
+    var range=(p.startAt||p.endAt)?' <span class="sum-meta">'+esc(fmtTime(p.startAt))+" ~ "+esc(fmtTime(p.endAt))+"</span>":"";
+    return '<details data-collapsible data-group-key="period-'+esc(p.key||label)+'"'+(p.key==="today"?" open":"")+'>'
+      +'<summary>'+esc(label)+' <span class="sum-meta">· 流水 '+esc(money(p.turnoverCents))+' · 平台毛利 </span>'+signedMoney(p.platformGrossCents)+range+'</summary>'
+      +'<div><div class="kv-grid">'
+      +kv("总流水",plainMoney(p.turnoverCents))
+      +kv("总派彩",plainMoney(p.payoutCents))
+      +kv("玩家净输赢",signedMoney(p.playerNetCents))
+      +kv("平台毛利",signedMoney(p.platformGrossCents))
+      +kv("卡密充值",plainMoney(p.redeemCents))
+      +kv("管理员下发",plainMoney(p.adminGrantCents))
+      +kv("管理员扣减",plainMoney(p.adminDeductCents))
+      +kv("管理员净下发",signedMoney(p.adminNetCents))
+      +kv("兑换扣除分数",plainMoney(p.exchangePointsCents))
+      +kv("兑换 CG 币",esc(num(p.exchangeCgAmount))+" CG")
+      +kv("新增用户",esc(num(p.newUsers)))
+      +kv("活跃用户",esc(num(p.activeUsers)))
+      +kv("游戏局数",esc(num(p.rounds)))
+      +'</div></div></details>';
+  }).join("");
+}
+
+/* ---------- 用户卡片 / 列表 ---------- */
+var usersState={page:1,pageSize:20,total:0,items:[]};
+function userStatsHtml(u){
+  return '<div class="kv-grid">'
+    +kv("余额",plainMoney(u.balanceCents))
+    +kv("总流水",plainMoney(u.turnoverCents))
+    +kv("总派彩",plainMoney(u.payoutCents))
+    +kv("玩家净输赢",signedMoney(u.playerNetCents))
+    +kv("局数",esc(num(u.rounds)))
+    +kv("卡密充值",plainMoney(u.rechargeCents))
+    +kv("兑换扣除",plainMoney(u.exchangePointsCents))
+    +kv("兑换 CG",esc(num(u.exchangeCgAmount))+" CG")
+    +kv("注册时间",esc(fmtTime(u.createdAt)))
+    +kv("最后游戏",esc(fmtTime(u.lastGameAt)))
+    +'</div>';
+}
+function userCardHtml(u,idx,withActions){
+  return '<div class="user"><span class="name">'+esc(u.username)+'</span> · '+plainMoney(u.balanceCents)
+    +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
+    +userStatsHtml(u)
+    +(withActions?'<div class="card-actions"><button class="subbtn smallbtn" data-detail-idx="'+idx+'">查看详情</button>'
+      +'<button class="subbtn smallbtn" data-fill-idx="'+idx+'">填入下发表单</button></div>':"")
+    +'</div>';
+}
+function fillAdjustForm(username){
+  $("targetUsername").value=username;
+  $("adjustCard").scrollIntoView({behavior:"smooth",block:"start"});
+  setTimeout(function(){$("amount").focus()},350);
+}
+function bindUserCards(root,items){
+  root.querySelectorAll("[data-detail-idx]").forEach(function(btn){
+    btn.onclick=function(){var u=items[Number(btn.dataset.detailIdx)];if(u)openUserDetail(u.username)};
+  });
+  root.querySelectorAll("[data-fill-idx]").forEach(function(btn){
+    btn.onclick=function(){var u=items[Number(btn.dataset.fillIdx)];if(u)fillAdjustForm(u.username)};
+  });
+}
+async function loadUsers(page,btn){
+  var payload={action:"users",query:$("query").value.trim(),sort:$("userSort").value,range:$("userRange").value,page:page||usersState.page,pageSize:usersState.pageSize};
+  setLoading(btn,true,"加载中…");
+  try{
+    var data=await api(payload);
+    usersState.items=Array.isArray(data.users)?data.users:[];
+    usersState.total=num(data.total);
+    usersState.page=num(data.page)||payload.page;
+    usersState.pageSize=num(data.pageSize)||payload.pageSize;
+    $("userList").innerHTML=usersState.items.length
+      ?usersState.items.map(function(u,i){return userCardHtml(u,i,true)}).join("")
+      :'<div class="empty">没有找到符合条件的用户</div>';
+    bindUserCards($("userList"),usersState.items);
+    var pages=Math.max(1,Math.ceil(usersState.total/usersState.pageSize));
+    $("pageInfo").textContent="第 "+usersState.page+" / "+pages+" 页 · 共 "+usersState.total+" 名用户 · "
+      +(RANGE_LABELS[data.range||payload.range]||data.range||payload.range);
+    $("prevPageBtn").disabled=usersState.page<=1;
+    $("nextPageBtn").disabled=usersState.page>=pages;
+  }catch(e){
+    $("userList").innerHTML='<div class="empty warn">用户列表加载失败：'+esc(e.message)+'</div>';
+    showMsg("用户列表加载失败："+e.message,true);
+  }finally{setLoading(btn,false)}
+}
+
+/* ---------- 用户详情 ---------- */
+var detailState={username:"",rounds:[],roundsTotal:0,roundsNext:0,roundsHasMore:false,ledger:[],ledgerTotal:0,ledgerNext:0,ledgerHasMore:false,data:null};
+function roundItemHtml(r){
+  return '<div class="record"><b>'+esc(r.gameName||r.game||"游戏")+'</b> · 投注 '+plainMoney(r.betCents)
+    +' · 派彩 '+plainMoney(r.winCents)+' · 净 '+signedMoney(r.deltaCents)
+    +'<br><span class="muted">操作后余额：</span>'+plainMoney(r.balanceAfterCents)
+    +(r.detailSummary?'<br><span class="long">'+esc(r.detailSummary)+'</span>':"")
+    +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
+}
+function ledgerItemHtml(r,showUser){
+  return '<div class="record">'
+    +(showUser&&r.username?'<b class="long">'+esc(r.username)+'</b> · ':"")
+    +esc(r.typeName||r.type||"资金变动")+' '+signedMoney(r.amountCents)
+    +' · <span class="muted">操作后</span> '+plainMoney(r.balanceAfterCents)
+    +(showUser&&r.cgAddress?'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress)+'</span>':"")
+    +(r.note?'<br><span class="muted">备注：</span><span class="long">'+esc(r.note)+'</span>':"")
+    +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
+}
+function renderDetail(){
+  var d=detailState.data;if(!d)return;
+  var u=d.user||{},s=d.summary||{};
+  var roundsOpen=captureOpenKeys($("detailRounds"));
+  var ledgerOpen=captureOpenKeys($("detailLedger"));
+  var hasRoundsEl=!!$("detailRounds");
+  var roomNet=num(s.roomCashoutCents)-num(s.roomBuyinCents);
+  var byGame=Array.isArray(d.byGame)?d.byGame:[];
+  var exchanges=Array.isArray(d.exchanges)?d.exchanges:[];
+  $("detailTitle").textContent="用户详情 · "+(u.username||detailState.username);
+  $("userDetail").innerHTML=
+    '<div class="user"><span class="name">'+esc(u.username||detailState.username)+'</span> · '+plainMoney(u.balanceCents)
+    +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
+    +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
+    +' · <span class="muted">最后游戏：</span>'+esc(fmtTime(u.lastGameAt))
+    +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button></div></div>'
+    +'<h3>汇总（'+esc(RANGE_LABELS[$("detailRange").value]||$("detailRange").value)+'）</h3>'
+    +'<div class="kv-grid">'
+    +kv("总流水",plainMoney(s.turnoverCents))
+    +kv("总派彩",plainMoney(s.payoutCents))
+    +kv("玩家净输赢",signedMoney(s.playerNetCents))
+    +kv("平台毛利",signedMoney(s.platformGrossCents))
+    +kv("局数",esc(num(s.rounds)))
+    +kv("卡密充值",plainMoney(s.rechargeCents))
+    +kv("兑换扣除",plainMoney(s.exchangePointsCents))
+    +'</div>'
+    +'<h3>房间带入 / 带出（单列）</h3>'
+    +'<div class="kv-grid">'
+    +kv("房间带入",plainMoney(s.roomBuyinCents))
+    +kv("房间带出",plainMoney(s.roomCashoutCents))
+    +kv("带出 − 带入",signedMoney(roomNet))
+    +'</div>'
+    +'<h3>按游戏分组</h3>'
+    +(byGame.length?byGame.map(function(g){
+        return '<div class="record"><b>'+esc(g.gameName||g.game||"游戏")+'</b>'
+          +'<div class="kv-grid">'
+          +kv("流水",plainMoney(g.turnoverCents))
+          +kv("派彩",plainMoney(g.payoutCents))
+          +kv("净输赢",signedMoney(g.playerNetCents))
+          +kv("局数",esc(num(g.rounds)))
+          +'</div></div>';
+      }).join(""):'<div class="empty">该时段暂无游戏记录</div>')
+    +'<h3>下注明细（已加载 '+detailState.rounds.length+' / '+detailState.roundsTotal+' 条）</h3>'
+    +'<div id="detailRounds">'+groupedHtml(detailState.rounds,{
+        dateOf:function(r){return r.createdAt},
+        sumHtml:function(list){return "净 "+signedMoney(sumField(list,"deltaCents"))+" · 流水 "+esc(money(sumField(list,"betCents")))},
+        renderItem:roundItemHtml,emptyText:"暂无下注明细",
+        preserveOpen:hasRoundsEl?roundsOpen:null
+      })+'</div>'
+    +(detailState.roundsHasMore?'<button class="subbtn" id="moreRoundsBtn" style="margin-top:10px">加载更多下注明细</button>':"")
+    +'<h3>资金明细（已加载 '+detailState.ledger.length+' / '+detailState.ledgerTotal+' 条）</h3>'
+    +'<div id="detailLedger">'+groupedHtml(detailState.ledger,{
+        dateOf:function(r){return r.createdAt},
+        sumHtml:function(list){return "净变动 "+signedMoney(sumField(list,"amountCents"))},
+        renderItem:function(r){return ledgerItemHtml(r,false)},emptyText:"暂无资金明细",
+        preserveOpen:hasRoundsEl?ledgerOpen:null
+      })+'</div>'
+    +(detailState.ledgerHasMore?'<button class="subbtn" id="moreLedgerBtn" style="margin-top:10px">加载更多资金明细</button>':"")
+    +'<h3>兑换记录</h3>'
+    +groupedHtml(exchanges,{
+        dateOf:function(r){return r.createdAt},
+        sumHtml:function(list){return "扣除 "+esc(money(sumField(list,"pointsCents")))+" · "+esc(sumField(list,"cgAmount"))+" CG"},
+        renderItem:function(r){return exchangeItemHtml(r,false)},emptyText:"暂无兑换记录"
+      });
+  var fill=$("detailFillBtn");
+  if(fill)fill.onclick=function(){fillAdjustForm(u.username||detailState.username)};
+  var mr=$("moreRoundsBtn");
+  if(mr)mr.onclick=function(){loadMoreDetail("rounds",mr)};
+  var ml=$("moreLedgerBtn");
+  if(ml)ml.onclick=function(){loadMoreDetail("ledger",ml)};
+}
+async function fetchDetail(roundsOffset,ledgerOffset){
+  return api({action:"userDetail",username:detailState.username,range:$("detailRange").value,
+    roundsOffset:roundsOffset,roundsLimit:50,ledgerOffset:ledgerOffset,ledgerLimit:50});
+}
+function applyDetailPage(data,appendRounds,appendLedger){
+  detailState.data=data;
+  var rounds=data.rounds||{},ledger=data.ledger||{};
+  detailState.rounds=appendRounds?detailState.rounds.concat(rounds.items||[]):(rounds.items||[]);
+  detailState.roundsTotal=num(rounds.total);
+  detailState.roundsHasMore=!!rounds.hasMore;
+  detailState.roundsNext=num(rounds.nextOffset);
+  detailState.ledger=appendLedger?detailState.ledger.concat(ledger.items||[]):(ledger.items||[]);
+  detailState.ledgerTotal=num(ledger.total);
+  detailState.ledgerHasMore=!!ledger.hasMore;
+  detailState.ledgerNext=num(ledger.nextOffset);
+}
+async function openUserDetail(username){
+  detailState.username=username;
+  $("detailRange").value=$("userRange").value;
+  $("userDetailCard").classList.remove("hidden");
+  $("detailTitle").textContent="用户详情 · "+username;
+  $("userDetail").innerHTML='<div class="empty">正在加载详情…</div>';
+  $("userDetailCard").scrollIntoView({behavior:"smooth",block:"start"});
+  try{
+    var data=await fetchDetail(0,0);
+    applyDetailPage(data,false,false);
+    renderDetail();
+  }catch(e){
+    $("userDetail").innerHTML='<div class="empty warn">详情加载失败：'+esc(e.message)+'</div>';
+    showMsg("用户详情加载失败："+e.message,true);
+  }
+}
+async function loadMoreDetail(kind,btn){
+  setLoading(btn,true,"加载中…");
+  try{
+    var data=await fetchDetail(
+      kind==="rounds"?detailState.roundsNext:0,
+      kind==="ledger"?detailState.ledgerNext:0);
+    /* 只追加目标列表，另一列表保留已加载内容 */
+    var keepRounds=detailState.rounds,keepLedger=detailState.ledger;
+    var keepRT=detailState.roundsTotal,keepRH=detailState.roundsHasMore,keepRN=detailState.roundsNext;
+    var keepLT=detailState.ledgerTotal,keepLH=detailState.ledgerHasMore,keepLN=detailState.ledgerNext;
+    applyDetailPage(data,kind==="rounds",kind==="ledger");
+    if(kind!=="rounds"){detailState.rounds=keepRounds;detailState.roundsTotal=keepRT;detailState.roundsHasMore=keepRH;detailState.roundsNext=keepRN}
+    if(kind!=="ledger"){detailState.ledger=keepLedger;detailState.ledgerTotal=keepLT;detailState.ledgerHasMore=keepLH;detailState.ledgerNext=keepLN}
+    renderDetail();
+  }catch(e){showMsg("加载更多失败："+e.message,true);setLoading(btn,false)}
+}
+
+/* ---------- 兑换申请 ---------- */
+var currentExchanges=[];
 function exchangeStatusText(status){return status==="completed"?"已完成":status==="rejected"?"已拒绝退款":"待处理"}
+function exchangeItemHtml(r,withActions,idx){
+  var actions=(withActions&&r.status==="pending")
+    ?'<div class="exchange-actions"><button class="main smallbtn" data-exchange-approve="'+idx+'">标记已发放</button>'
+     +'<button class="danger smallbtn" data-exchange-reject="'+idx+'">拒绝并退款</button></div>':"";
+  return '<div class="record"><span class="name">'+esc(r.username)+'</span> · <span class="money">'+esc(num(r.cgAmount))+' CG 币</span> '
+    +'<span class="badge '+esc(r.status||"pending")+'">'+exchangeStatusText(r.status)+'</span>'
+    +'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress||"未绑定")+'</span>'
+    +'<br><span class="muted">扣除：</span>'+esc(money(r.pointsCents))+(r.units?'（'+esc(r.units)+' 份）':"")
+    +(r.adminNote?'<br><span class="muted">备注：</span><span class="long">'+esc(r.adminNote)+'</span>':"")
+    +'<br><span class="muted">申请：</span>'+esc(fmtTime(r.createdAt))
+    +(r.processedAt?'<br><span class="muted">处理：</span>'+esc(fmtTime(r.processedAt)):"")
+    +actions+'</div>';
+}
 function renderExchange(data){
- if(data.pendingExchangeCount!==undefined)$("pendingExchangeCount").textContent="待处理 "+data.pendingExchangeCount;
- if(!data.exchangeRequests)return;
- $("exchangeRequests").innerHTML=data.exchangeRequests.length?data.exchangeRequests.map(function(r){
-  var actions=r.status==="pending"?'<div class="exchange-actions"><button class="main smallbtn" data-exchange-approve="'+esc(r.id)+'">标记已发放</button><button class="danger smallbtn" data-exchange-reject="'+esc(r.id)+'">拒绝并退款</button></div>':"";
-  return '<div class="record"><span class="name">'+esc(r.username)+'</span> · <span class="money">'+esc(r.cgAmount)+' CG 币</span> <span class="badge '+esc(r.status)+'">'+exchangeStatusText(r.status)+'</span><br><span class="muted">CG：</span>'+esc(r.cgAddress)+'<br><span class="muted">扣除：</span>'+money(r.pointsCents)+'（'+esc(r.units)+' 份）'+(r.adminNote?'<br><span class="muted">备注：</span>'+esc(r.adminNote):"")+'<br><span class="muted">申请：</span>'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+(r.processedAt?'<br><span class="muted">处理：</span>'+esc(new Date(r.processedAt).toLocaleString("zh-CN",{hour12:false})):"")+actions+'</div>';
- }).join(""):'<div class="muted">暂无兑换申请</div>';
- $("exchangeRequests").querySelectorAll("[data-exchange-approve]").forEach(function(btn){btn.onclick=function(){processExchange(btn.dataset.exchangeApprove,"approve",btn)}});
- $("exchangeRequests").querySelectorAll("[data-exchange-reject]").forEach(function(btn){btn.onclick=function(){processExchange(btn.dataset.exchangeReject,"reject",btn)}});
+  if(data.pendingExchangeCount!==undefined)$("pendingExchangeCount").textContent="待处理 "+data.pendingExchangeCount;
+  else if(data.overview&&data.overview.pendingExchangeCount!==undefined)$("pendingExchangeCount").textContent="待处理 "+data.overview.pendingExchangeCount;
+  if(!Array.isArray(data.exchangeRequests))return;
+  currentExchanges=data.exchangeRequests;
+  var idxByItem=new Map();currentExchanges.forEach(function(r,i){idxByItem.set(r,i)});
+  $("exchangeRequests").innerHTML=groupedHtml(currentExchanges,{
+    dateOf:function(r){return r.createdAt},
+    sumHtml:function(list){return "扣除 "+esc(money(sumField(list,"pointsCents")))+" · "+esc(sumField(list,"cgAmount"))+" CG"},
+    renderItem:function(r){return exchangeItemHtml(r,true,idxByItem.get(r))},
+    emptyText:"暂无兑换申请"
+  });
+  $("exchangeRequests").querySelectorAll("[data-exchange-approve]").forEach(function(btn){
+    btn.onclick=function(){var r=currentExchanges[Number(btn.dataset.exchangeApprove)];if(r)processExchange(r.id,"approve",btn)};
+  });
+  $("exchangeRequests").querySelectorAll("[data-exchange-reject]").forEach(function(btn){
+    btn.onclick=function(){var r=currentExchanges[Number(btn.dataset.exchangeReject)];if(r)processExchange(r.id,"reject",btn)};
+  });
 }
+var pendingExchange={};
 async function processExchange(id,decision,btn){
- var note=prompt(decision==="approve"?"标记已发放，可填写备注（可选）":"拒绝并退款，可填写备注（可选）","") ;
- if(note===null)return;
- if(!confirm(decision==="approve"?"确认已向玩家发放 CG 币？":"确认拒绝该兑换并退回扣除分数？"))return;
- btn.disabled=true;
- try{
-  var data=await api({action:"exchangeProcess",id:id,decision:decision,note:note.trim()});
-  render(data);$("msg").textContent=data.message;
- }catch(e){$("msg").textContent=e.message;btn.disabled=false}
+  var note=prompt(decision==="approve"?"标记已发放，可填写备注（可选）":"拒绝并退款，可填写备注（可选）","");
+  if(note===null)return;
+  if(!confirm(decision==="approve"?"确认已向玩家发放 CG 币？":"确认拒绝该兑换并退回扣除分数？"))return;
+  var key=JSON.stringify([id,decision,note.trim()]);
+  if(!pendingExchange[key])pendingExchange[key]=requestId();
+  setLoading(btn,true,"处理中…");
+  try{
+    var data=await api({action:"exchangeProcess",id:id,decision:decision,note:note.trim(),requestId:pendingExchange[key]});
+    delete pendingExchange[key];
+    render(data);showMsg(data.message||"兑换已处理");
+    refreshListsAfterMutation();
+  }catch(e){showMsg(e.message+"（如网络中断，可保持相同备注再次确认，系统不会重复处理）",true);setLoading(btn,false)}
 }
+
+/* ---------- 龙虎庄家 ---------- */
 function renderHouse(data){
- if(!data.houseBanker)return;
- var hb=data.houseBanker;
- var signed=function(c){return (c>0?"+":c<0?"-":"")+money(Math.abs(c))};
- $("houseBanker").innerHTML=
-  '<div class="record"><span class="name">待结算净额 '+signed(hb.balanceCents)+'</span><br>'+
-  '<span class="muted">今日庄家净额：</span>'+signed(hb.todayNetCents||0)+
-  '<br><span class="muted">累计玩家输注归庄：</span>'+money(hb.totalIncomeCents)+
-  ' · <span class="muted">累计赔付玩家利润：</span>'+money(hb.totalPayoutCents)+'</div>'+
-  (hb.recent&&hb.recent.length?hb.recent.map(function(r){
-   if(r.settlement)return '<div class="record">✅ 已结算清零 '+signed(r.clearedCents)+'<br><span class="muted">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
-   return '<div class="record">第 '+esc(r.handNo)+' 局 · 真人净额 <b>'+signed(r.humanDeltaCents)+'</b> · 机器人模拟净额 '+signed(r.botDeltaCents)+'<br><span class="muted">结算后待结算 '+signed(r.balanceAfterCents)+' · '+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
-  }).join(""):'<div class="muted">暂无庄家结算记录</div>');
+  if(!data.houseBanker)return;
+  var hb=data.houseBanker;
+  var recent=Array.isArray(hb.recent)?hb.recent:[];
+  $("houseBanker").innerHTML=
+    '<div class="kv-grid">'
+    +kv("待结算净额",signedMoney(hb.balanceCents))
+    +kv("今日庄家净额",signedMoney(hb.todayNetCents))
+    +kv("累计玩家输注归庄",plainMoney(hb.totalIncomeCents))
+    +kv("累计赔付玩家利润",plainMoney(hb.totalPayoutCents))
+    +'</div>'
+    +groupedHtml(recent,{
+      dateOf:function(r){return r.createdAt},
+      sumHtml:function(list){
+        var s=list.reduce(function(acc,r){return acc+(r.settlement?num(r.clearedCents):num(r.humanDeltaCents))},0);
+        return "真人净额 / 清零合计 "+signedMoney(s);
+      },
+      renderItem:function(r){
+        if(r.settlement)return '<div class="record">✅ 已结算清零 '+signedMoney(r.clearedCents)
+          +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
+        return '<div class="record">第 '+esc(r.handNo)+' 局 · 真人净额 '+signedMoney(r.humanDeltaCents)
+          +' · 机器人模拟净额 '+signedMoney(r.botDeltaCents)
+          +'<br><span class="muted">结算后待结算</span> '+signedMoney(r.balanceAfterCents)
+          +' · <span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
+      },
+      emptyText:"暂无庄家结算记录"
+    });
 }
+
+/* ---------- 管理员记录 / 最近资金 / 最近用户 ---------- */
+function adminRecordSigned(r){
+  var amt=num(r.amountCents);
+  if(r.type==="admin_deduct"&&amt>0)return -amt;
+  return amt;
+}
+function renderRecordsLedgerUsers(data){
+  if(Array.isArray(data.recentRecords)){
+    $("recentRecords").innerHTML=groupedHtml(data.recentRecords,{
+      dateOf:function(r){return r.createdAt},
+      sumHtml:function(list){return "净下发 "+signedMoney(list.reduce(function(s,r){return s+adminRecordSigned(r)},0))},
+      renderItem:function(r){
+        return '<div class="record"><b class="long">'+esc(r.username)+'</b> · '
+          +(r.type==="admin_grant"?"下发":r.type==="admin_deduct"?"扣减":esc(r.typeName||r.type||"操作"))
+          +' '+signedMoney(adminRecordSigned(r))+'，操作后 '+plainMoney(r.balanceAfterCents)
+          +'<br><span class="muted">CG：</span><span class="long">'+esc(r.cgAddress||"未绑定")+'</span>'
+          +(r.note?'<br><span class="muted">备注：</span><span class="long">'+esc(r.note)+'</span>':"")
+          +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
+      },
+      emptyText:"暂无管理员操作记录"
+    });
+  }
+  if(Array.isArray(data.recentLedger)){
+    $("recentLedger").innerHTML=groupedHtml(data.recentLedger,{
+      dateOf:function(r){return r.createdAt},
+      sumHtml:function(list){return "净变动 "+signedMoney(sumField(list,"amountCents"))},
+      renderItem:function(r){return ledgerItemHtml(r,true)},
+      emptyText:"暂无资金明细"
+    });
+  }else{
+    $("recentLedger").innerHTML='<div class="empty">后端暂未返回最近资金明细</div>';
+  }
+  if(Array.isArray(data.recentUsers)){
+    var recent=data.recentUsers;
+    $("recentUsers").innerHTML=groupedHtml(recent,{
+      dateOf:function(u){return u.createdAt},
+      sumHtml:function(list){return "余额合计 "+esc(money(sumField(list,"balanceCents")))},
+      renderItem:function(u){
+        return '<div class="user"><span class="name">'+esc(u.username)+'</span> · '+plainMoney(u.balanceCents)
+          +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
+          +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
+          +'<div class="card-actions"><button class="subbtn smallbtn" data-recent-detail="'+esc(u.username)+'">查看详情</button>'
+          +'<button class="subbtn smallbtn" data-recent-fill="'+esc(u.username)+'">填入下发表单</button></div></div>';
+      },
+      emptyText:"暂无用户"
+    });
+    $("recentUsers").querySelectorAll("[data-recent-detail]").forEach(function(btn){
+      btn.onclick=function(){openUserDetail(btn.dataset.recentDetail)};
+    });
+    $("recentUsers").querySelectorAll("[data-recent-fill]").forEach(function(btn){
+      btn.onclick=function(){fillAdjustForm(btn.dataset.recentFill)};
+    });
+  }
+}
+
 function render(data){
- renderHouse(data);
- renderExchange(data);
- if(data.recentUsers){$("recentUsers").innerHTML=data.recentUsers.length?data.recentUsers.map(userHtml).join(""):'<div class="muted">暂无用户</div>';bindUserButtons($("recentUsers"))}
- if(data.recentRecords){$("recentRecords").innerHTML=data.recentRecords.length?data.recentRecords.map(function(r){
-  return '<div class="record"><b>'+esc(r.username)+'</b> · '+(r.type==="admin_grant"?"下发":"扣减")+' <span class="money">'+money(Math.abs(r.amountCents))+'</span>，操作后 '+money(r.balanceAfterCents)+'<br><span class="muted">CG：</span>'+esc(r.cgAddress||"未绑定")+(r.note?'<br><span class="muted">备注：</span>'+esc(r.note):"")+'<br><span class="muted">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span></div>';
- }).join(""):'<div class="muted">暂无下发记录</div>'}
+  if(!data)return;
+  renderTodosBrief(data);
+  renderOverview(data);
+  renderHouse(data);
+  renderExchange(data);
+  renderRecordsLedgerUsers(data);
+}
+function refreshListsAfterMutation(){
+  loadUsers(usersState.page);
+  if(detailState.username&&!$("userDetailCard").classList.contains("hidden")){
+    fetchDetail(0,0).then(function(data){applyDetailPage(data,false,false);renderDetail()}).catch(function(){});
+  }
 }
 function showAdmin(data){
- $("loginCard").classList.add("hidden");$("adminMain").classList.remove("hidden");render(data);
+  $("loginCard").classList.add("hidden");
+  $("adminMain").classList.remove("hidden");
+  render(data);
+  loadUsers(1);
 }
 async function check(){
- try{var data=await api(null);if(data.authenticated)showAdmin(data);else $("loginMsg").textContent=data.message||"请输入管理员密码";if(!data.configured)$("loginMsg").classList.add("warn")}
- catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("warn")}
+  try{
+    var data=await api(null);
+    if(data.authenticated)showAdmin(data);
+    else{$("loginMsg").textContent=data.message||"请输入管理员密码";if(!data.configured)$("loginMsg").classList.add("warn")}
+  }catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("warn")}
 }
+
+/* ---------- 事件绑定 ---------- */
 $("loginBtn").onclick=async function(){
- var btn=this;btn.disabled=true;
- try{var data=await api({action:"login",password:$("password").value});$("password").value="";showAdmin(data);$("msg").textContent=data.message||"登录成功"}
- catch(e){$("loginMsg").textContent=e.message}
- finally{btn.disabled=false}
+  var btn=this;setLoading(btn,true,"登录中…");
+  try{
+    var data=await api({action:"login",password:$("password").value});
+    $("password").value="";showAdmin(data);showMsg(data.message||"登录成功");
+  }catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("warn")}
+  finally{setLoading(btn,false)}
 };
 $("password").addEventListener("keydown",function(e){if(e.key==="Enter")$("loginBtn").click()});
+
+$("expandAllBtn").onclick=function(){
+  document.querySelectorAll("details[data-collapsible]").forEach(function(d){d.open=true});
+};
+$("collapseAllBtn").onclick=function(){
+  document.querySelectorAll("details[data-collapsible]").forEach(function(d){d.open=false});
+};
+
+var pendingHouseSettle=null;
 $("houseSettleBtn").onclick=async function(){
- if(!confirm("确认标记庄家待结算已结算并清零？此操作只写审计记录，不改玩家余额。"))return;
- var btn=this;btn.disabled=true;
- try{var data=await api({action:"houseSettle",requestId:requestId()});render(data);$("msg").textContent=data.message}
- catch(e){$("msg").textContent=e.message}
- finally{btn.disabled=false}
+  if(!confirm("确认标记庄家待结算已结算并清零？此操作只写审计记录，不改玩家余额。"))return;
+  if(!pendingHouseSettle)pendingHouseSettle=requestId();
+  var btn=this;setLoading(btn,true,"结算中…");
+  try{
+    var data=await api({action:"houseSettle",requestId:pendingHouseSettle});
+    pendingHouseSettle=null;render(data);showMsg(data.message||"庄家待结算已清零");
+  }catch(e){showMsg(e.message+"（如网络中断，可再次确认，系统不会重复清零）",true)}
+  finally{setLoading(btn,false)}
 };
-$("logoutBtn").onclick=async function(){try{await api({action:"logout"})}catch(e){}location.reload()};
-$("refreshBtn").onclick=async function(){try{var data=await api({action:"dashboard"});render(data);$("msg").textContent="数据已刷新"}catch(e){$("msg").textContent=e.message}};
-$("searchBtn").onclick=async function(){
- try{var data=await api({action:"search",query:$("query").value.trim()});$("searchResults").innerHTML=data.users.length?data.users.map(userHtml).join(""):'<div class="muted" style="padding-top:12px">没有找到用户</div>';bindUserButtons($("searchResults"))}
- catch(e){$("msg").textContent=e.message}
+$("logoutBtn").onclick=async function(){
+  var btn=this;setLoading(btn,true,"退出中…");
+  try{await api({action:"logout"})}catch(e){}
+  location.reload();
 };
+$("refreshBtn").onclick=async function(){
+  var btn=this;setLoading(btn,true,"刷新中…");
+  try{
+    var data=await api({action:"dashboard"});
+    render(data);showMsg("数据已刷新（"+fmtTime(new Date())+"）");
+    await loadUsers(usersState.page);
+    if(detailState.username&&!$("userDetailCard").classList.contains("hidden")){
+      try{var d=await fetchDetail(0,0);applyDetailPage(d,false,false);renderDetail()}catch(e){}
+    }
+  }catch(e){showMsg(e.message,true)}
+  finally{setLoading(btn,false)}
+};
+$("searchBtn").onclick=function(){loadUsers(1,this)};
+$("query").addEventListener("keydown",function(e){if(e.key==="Enter")$("searchBtn").click()});
+$("userRange").onchange=function(){loadUsers(1)};
+$("userSort").onchange=function(){loadUsers(1)};
+$("prevPageBtn").onclick=function(){if(usersState.page>1)loadUsers(usersState.page-1,this)};
+$("nextPageBtn").onclick=function(){loadUsers(usersState.page+1,this)};
+$("exportUsersBtn").onclick=function(){
+  downloadCsv({action:"exportCsv",kind:"users",query:$("query").value.trim(),sort:$("userSort").value,range:$("userRange").value},
+    "sss-users-"+$("userRange").value+"-"+todayKey()+".csv",this);
+};
+$("detailRange").onchange=async function(){
+  if(!detailState.username)return;
+  $("userDetail").innerHTML='<div class="empty">正在加载详情…</div>';
+  try{var data=await fetchDetail(0,0);applyDetailPage(data,false,false);renderDetail()}
+  catch(e){$("userDetail").innerHTML='<div class="empty warn">详情加载失败：'+esc(e.message)+'</div>';showMsg(e.message,true)}
+};
+$("exportRoundsBtn").onclick=function(){
+  if(!detailState.username){showMsg("请先打开一名用户的详情",true);return}
+  downloadCsv({action:"exportCsv",kind:"rounds",username:detailState.username,range:$("detailRange").value},
+    "sss-rounds-"+detailState.username+"-"+$("detailRange").value+"-"+todayKey()+".csv",this);
+};
+
 $("mode").onchange=function(){
- $("adjustBtn").textContent=this.value==="grant"?"确认下发":"确认扣减";
- $("adjustBtn").className=this.value==="grant"?"main":"danger";
+  $("adjustBtn").textContent=this.value==="grant"?"确认下发":"确认扣减";
+  $("adjustBtn").className=this.value==="grant"?"main":"danger";
 };
 var pendingAdjust=null;
 $("adjustBtn").onclick=async function(){
- var username=$("targetUsername").value.trim(),mode=$("mode").value,amount=$("amount").value.trim(),note=$("note").value.trim();
- if(!username||!amount){$("msg").textContent="请填写用户名和金额";return}
- var key=JSON.stringify([username,mode,amount,note]);
- if(!pendingAdjust||pendingAdjust.key!==key)pendingAdjust={key:key,requestId:requestId()};
- if(!confirm((mode==="grant"?"确认给 ":"确认从 ")+username+(mode==="grant"?" 下发 ¥":" 扣减 ¥")+amount+"？"))return;
- var btn=this;btn.disabled=true;
- try{
-  var data=await api({action:"adjust",username:username,mode:mode,amountYuan:amount,note:note,requestId:pendingAdjust.requestId});
-  pendingAdjust=null;render(data);$("msg").textContent=data.message+"："+data.user.username+" 当前余额 "+money(data.user.balanceCents);
- }catch(e){$("msg").textContent=e.message+"（如网络中断，可保持表单不变再次确认，系统不会重复到账）"}
- finally{btn.disabled=false}
+  var username=$("targetUsername").value.trim(),mode=$("mode").value,amount=$("amount").value.trim(),note=$("note").value.trim();
+  if(!username||!amount){showMsg("请填写用户名和金额",true);return}
+  var key=JSON.stringify([username,mode,amount,note]);
+  if(!pendingAdjust||pendingAdjust.key!==key)pendingAdjust={key:key,requestId:requestId()};
+  if(!confirm((mode==="grant"?"确认给 ":"确认从 ")+username+(mode==="grant"?" 下发 ¥":" 扣减 ¥")+amount+"？"))return;
+  var btn=this;setLoading(btn,true,mode==="grant"?"下发中…":"扣减中…");
+  try{
+    var data=await api({action:"adjust",username:username,mode:mode,amountYuan:amount,note:note,requestId:pendingAdjust.requestId});
+    pendingAdjust=null;render(data);
+    showMsg((data.message||"操作成功")+(data.user?"："+data.user.username+" 当前余额 "+money(data.user.balanceCents):""));
+    refreshListsAfterMutation();
+  }catch(e){showMsg(e.message+"（如网络中断，可保持表单不变再次确认，系统不会重复到账）",true)}
+  finally{
+    setLoading(btn,false);
+    btn.textContent=$("mode").value==="grant"?"确认下发":"确认扣减";
+  }
 };
 check();
 </script>
