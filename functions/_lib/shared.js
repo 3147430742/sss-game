@@ -574,6 +574,89 @@ export async function ensureSchema(db) {
           detail TEXT,
           created_at INTEGER NOT NULL
         )`),
+        // CG飞行员（Crash）：变长周期（投注8s→飞行→坠毁展示3s），局号顺序递增；
+        // seed 由服务器主密钥派生，hash 先公布、坠毁后公布 seed 可验；爆点飞行中不下发。
+        db.prepare(`CREATE TABLE IF NOT EXISTS pilot_rounds (
+          round_no INTEGER PRIMARY KEY,
+          seed TEXT NOT NULL,
+          seed_hash TEXT NOT NULL,
+          crash_x10000 INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','settling','settled')),
+          claim_id TEXT,
+          claim_at INTEGER,
+          cycle_started_at INTEGER NOT NULL,
+          betting_ends_at INTEGER NOT NULL,
+          flight_started_at INTEGER NOT NULL,
+          crash_at INTEGER NOT NULL,
+          cycle_ends_at INTEGER NOT NULL,
+          total_bet_cents INTEGER NOT NULL DEFAULT 0,
+          total_payout_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          settled_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_pilot_rounds_status_crash ON pilot_rounds(status, crash_at)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS pilot_bets (
+          id TEXT PRIMARY KEY,
+          round_no INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          slot TEXT NOT NULL CHECK (slot IN ('A','B')),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          auto_x100 INTEGER,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','cashed','lost')),
+          cashout_x10000 INTEGER,
+          payout_cents INTEGER,
+          cashout_request_id TEXT,
+          cancel_request_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_pilot_bets_round_status ON pilot_bets(round_no, status)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_pilot_bets_user_round ON pilot_bets(user_id, round_no)"),
+        // shannxi28：60 秒一期服务器时钟（投注40→开奖10→结算展示10），期号确定性推导。
+        db.prepare(`CREATE TABLE IF NOT EXISTS sx28_rounds (
+          period_no INTEGER PRIMARY KEY,
+          seed TEXT NOT NULL,
+          seed_hash TEXT NOT NULL,
+          d1 INTEGER NOT NULL,
+          d2 INTEGER NOT NULL,
+          d3 INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','settling','settled')),
+          claim_id TEXT,
+          claim_at INTEGER,
+          cycle_started_at INTEGER NOT NULL,
+          betting_ends_at INTEGER NOT NULL,
+          settle_at INTEGER NOT NULL,
+          cycle_ends_at INTEGER NOT NULL,
+          total_bet_cents INTEGER NOT NULL DEFAULT 0,
+          total_payout_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          settled_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_sx28_rounds_status_settle ON sx28_rounds(status, settle_at)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS sx28_bets (
+          id TEXT PRIMARY KEY,
+          period_no INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          zone TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','paid')),
+          payout_cents INTEGER,
+          cancel_request_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_sx28_bets_period_status ON sx28_bets(period_no, status)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_sx28_bets_user_period ON sx28_bets(user_id, period_no)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('cancel','cancelAll')),
+          target_id TEXT,
+          period_no INTEGER NOT NULL,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
@@ -610,6 +693,16 @@ export async function ensureSchema(db) {
 
       await db
         .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
+        .bind(bytesToHex(randomBytes(32)))
+        .run();
+      // 飞行员/shannxi28 种子主密钥：只存服务器 app_settings，绝不下发；
+      // 每局 seed = SHA256(主密钥 + 游戏 + 局号)，hash 承诺先行、开奖后公布 seed。
+      await db
+        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('pilot_master_secret', ?)")
+        .bind(bytesToHex(randomBytes(32)))
+        .run();
+      await db
+        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('sx28_master_secret', ?)")
         .bind(bytesToHex(randomBytes(32)))
         .run();
       // 房间奖金只统计功能上线后的老虎机局，历史局不回溯计入第一周期。
@@ -781,6 +874,8 @@ const HOUSE_GAME_DEFS = [
   { key: "baccarat", name: "百家乐", house: true, note: "独立版+多人房平台庄" },
   { key: "niuniu", name: "牛牛", house: true, note: "独立版（房间轮庄计入多人房间）" },
   { key: "sicbo", name: "骰宝", house: true },
+  { key: "pilot", name: "CG飞行员", house: true, note: "Crash 约97%返奖" },
+  { key: "shannxi28", name: "shannxi28（陕西28）", house: true },
   { key: "rooms", name: "多人房间（玩家互打）", house: false, note: "炸金花/德州/麻将/房间牛牛，庄家不抽水，不计庄家输赢" },
 ];
 const HOUSE_BUCKET_SQL = `CASE
@@ -791,6 +886,8 @@ const HOUSE_BUCKET_SQL = `CASE
   WHEN game = 'dragonTiger' THEN 'dragonTiger'
   WHEN game = 'baccarat' THEN 'baccarat'
   WHEN game = 'sicbo' THEN 'sicbo'
+  WHEN game = 'pilot' THEN 'pilot'
+  WHEN game = 'shannxi28' THEN 'shannxi28'
   WHEN game = 'niuniu' AND COALESCE(result_json,'') LIKE '%"room":true%' THEN 'rooms'
   WHEN game = 'niuniu' THEN 'niuniu'
   WHEN game IN ('zhajinhua','holdem') OR game LIKE 'mahjong-%' THEN 'rooms'
@@ -881,6 +978,16 @@ async function houseAggregate(db, start, end) {
   };
 }
 
+/** 龙虎直播桌风控档位：按当日庄家净输赢分级（不改牌、不改赔率，只控敞口/限额）。
+    dailyNetCents 正=庄家净盈。返回单人/全桌/单局最坏敞口上限（分）。 */
+export function dtRiskTier(dailyNetCents) {
+  const net = Number(dailyNetCents || 0);
+  if (net <= -5000000) return { tier: "tight2", label: "收紧二档（当日净亏≥¥50,000）", maxUserCents: 250000, maxTableCents: 1250000, exposureCapCents: 500000 };
+  if (net <= -2000000) return { tier: "tight1", label: "收紧一档（当日净亏≥¥20,000）", maxUserCents: 500000, maxTableCents: 2500000, exposureCapCents: 1000000 };
+  if (net >= 5000000) return { tier: "loose", label: "放宽档（当日净盈≥¥50,000）", maxUserCents: 1500000, maxTableCents: 7500000, exposureCapCents: 3000000 };
+  return { tier: "normal", label: "正常档", maxUserCents: 1000000, maxTableCents: 5000000, exposureCapCents: 2000000 };
+}
+
 export async function houseStats(db, rangeKey = "today", now = Date.now()) {
   await ensureSchema(db);
   const bounds = houseRangeBounds(rangeKey, now);
@@ -888,6 +995,17 @@ export async function houseStats(db, rangeKey = "today", now = Date.now()) {
   const houseRow = await db
     .prepare("SELECT balance_cents FROM house_banker WHERE id = 1")
     .first();
+  const todayBounds = houseRangeBounds("today", now);
+  const dtNetRow = await db
+    .prepare(
+      `SELECT COALESCE(SUM(delta_cents),0) AS net FROM house_banker_ledger
+       WHERE created_at >= ? AND created_at < ?
+         AND (detail_json IS NULL OR detail_json NOT LIKE '%"settlement":true%')`,
+    )
+    .bind(todayBounds.start, todayBounds.end)
+    .first();
+  const dtDailyNetCents = Number(dtNetRow?.net || 0);
+  const dragonTigerRisk = { dailyNetCents: dtDailyNetCents, ...dtRiskTier(dtDailyNetCents) };
   // 运营建议：非老虎机庄家游戏近7日净亏且流水>=¥10,000 红色提醒，不自动改赔率。
   const week = houseRangeBounds("last7", now);
   const weekAgg = bounds.key === "last7" ? agg : await houseAggregate(db, week.start, week.end);
@@ -913,6 +1031,7 @@ export async function houseStats(db, rangeKey = "today", now = Date.now()) {
     games: agg.games,
     totals: { ...agg.totals, housePendingCents: Number(houseRow?.balance_cents || 0) },
     suggestions,
+    dragonTigerRisk,
   };
 }
 
@@ -3519,7 +3638,8 @@ const STAGE_GAME_NAMES = {
   nr: "NEON REELS", "nr-buy": "NEON REELS 购买免费旋转",
   mj: "麻将夺宝", mf: "黑帮风云", "mf-buy": "黑帮风云 购买免费旋转",
   g28: "大小单双 28", dragonTiger: "龙虎斗", baccarat: "百家乐",
-  niuniu: "牛牛", sicbo: "骰宝", zhajinhua: "炸金花", holdem: "德州扑克",
+  niuniu: "牛牛", sicbo: "骰宝", pilot: "CG飞行员", shannxi28: "shannxi28",
+  zhajinhua: "炸金花", holdem: "德州扑克",
   "mahjong-tuidaohu": "麻将 · 推倒胡", "mahjong-hongzhong": "麻将 · 红中麻将",
   "mahjong-xuezhan": "麻将 · 血战到底",
 };
