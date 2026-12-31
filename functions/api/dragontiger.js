@@ -33,7 +33,8 @@ export const DT_SETTLE_OFFSET_MS = 25000;
 export const DT_MAX_USER_ROUND_CENTS = 1000000; // 单人单局上限 ¥10,000
 export const DT_MAX_TABLE_ROUND_CENTS = 5000000; // 全桌单局上限 ¥50,000
 export const DT_HOUSE_DAILY_LOSS_LIMIT_CENTS = 20000000; // 庄家单日净亏 ¥200,000 暂停下注
-export const DT_MIN_BET_CENTS = 100; // 整元下注
+export const DT_MIN_BET_CENTS = 100; // 整元下注（自定义金额同样整元）
+export const DT_MAX_BATCH_BETS = 24; // 单次批量下注上限（连点合并发送）
 const DT_SETTLE_BATCH_LIMIT = 20;
 const DT_CLAIM_TIMEOUT_MS = 60000;
 const ZONES = ["dragon", "tie", "tiger"];
@@ -388,12 +389,22 @@ async function buildState(db, user, now, roundRow) {
       )
       .bind(Number(lastResult.round_no), user.id)
       .first();
+    const mineByZone = await db
+      .prepare(
+        `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount FROM dt_bets
+         WHERE round_no = ? AND user_id = ? AND status = 'paid' GROUP BY zone`,
+      )
+      .bind(Number(lastResult.round_no), user.id)
+      .all();
+    const myTotalsByZone = { dragon: 0, tie: 0, tiger: 0 };
+    for (const row of mineByZone?.results || []) myTotalsByZone[row.zone] = Number(row.amount || 0);
     lastSettled = {
       roundNo: Number(lastResult.round_no),
       outcome: lastResult.outcome,
       outcomeName: OUTCOME_NAMES[lastResult.outcome],
       myBetCents: Number(mine?.bet || 0),
       myPayoutCents: Number(mine?.payout || 0),
+      myTotalsByZone,
     };
   }
 
@@ -442,7 +453,7 @@ async function buildState(db, user, now, roundRow) {
   };
 }
 
-async function handleBet(db, user, payload, now, roundRow) {
+async function handleBet(db, user, payload, now, roundRow, opts = {}) {
   const zone = String(payload?.zone || "");
   const amountCents = Number(payload?.amountCents);
   const requestId = String(payload?.requestId || "");
@@ -464,6 +475,7 @@ async function handleBet(db, user, payload, now, roundRow) {
       return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
     }
     if (existing.status === "rejected") return err(409, "STATE_CONFLICT", "上一笔下注未成功，请重新下注");
+    if (opts.skipState) return ok({ bet: publicBet(existing), duplicate: true });
     const state = await buildState(db, user, now, roundRow);
     return ok({ ...state, bet: publicBet(existing), duplicate: true });
   }
@@ -555,8 +567,54 @@ async function handleBet(db, user, payload, now, roundRow) {
   if (bet.user_id !== user.id || bet.zone !== zone || Number(bet.amount_cents) !== amountCents) {
     return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
   }
+  if (opts.skipState) return ok({ bet: publicBet(bet), duplicate: false });
   const state = await buildState(db, user, now, roundRow);
   return ok({ ...state, bet: publicBet(bet), duplicate: false });
+}
+
+/**
+ * 批量下注：连点合并为一次请求，逐笔走与单笔相同的原子守卫与幂等
+ * （requestId 即 dt_bets.id，重复提交同一批不重复扣款）。
+ * 部分成功时逐笔返回 results，前端只回滚失败笔；整批只构建一次 state。
+ */
+async function handleBetBatch(db, user, payload, now, roundRow) {
+  const bets = payload?.bets;
+  if (!Array.isArray(bets) || bets.length === 0 || bets.length > DT_MAX_BATCH_BETS) {
+    return err(400, "BAD_BATCH", `批量下注须为 1-${DT_MAX_BATCH_BETS} 笔`);
+  }
+  const seen = new Set();
+  for (const item of bets) {
+    const zone = String(item?.zone || "");
+    const amountCents = Number(item?.amountCents);
+    const requestId = String(item?.requestId || "");
+    if (!ZONES.includes(zone)) return err(400, "BAD_ZONE", "投注区域不正确");
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) {
+      return err(400, "BAD_AMOUNT", "投注金额必须是整元");
+    }
+    if (!validRequestId(requestId)) return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
+    if (seen.has(requestId)) return err(409, "REQUEST_CONFLICT", "批量下注请求编号重复");
+    seen.add(requestId);
+  }
+  const results = [];
+  let accepted = 0;
+  for (const item of bets) {
+    const r = await handleBet(
+      db, user,
+      { zone: String(item.zone), amountCents: Number(item.amountCents), requestId: String(item.requestId) },
+      now, roundRow, { skipState: true },
+    );
+    if (r.status === 200) {
+      accepted += 1;
+      results.push({ requestId: String(item.requestId), ok: true, bet: r.body.bet, duplicate: !!r.body.duplicate });
+    } else {
+      results.push({
+        requestId: String(item.requestId), ok: false,
+        code: r.body.code || "BET_FAILED", message: r.body.message || "下注失败",
+      });
+    }
+  }
+  const state = await buildState(db, user, now, roundRow);
+  return ok({ ...state, results, accepted });
 }
 
 async function handleCancel(db, user, payload, now, roundRow) {
@@ -737,7 +795,7 @@ export async function handleDragonTiger(db, user, payload, now = Date.now(), ran
   const freshUser = user?.id ? await getUserById(db, user.id) : null;
   if (!freshUser) return err(401, "UNAUTHORIZED", "请先登录账号");
   const action = String(payload?.action || "");
-  if (!["state", "bet", "cancel", "cancelAll"].includes(action)) {
+  if (!["state", "bet", "betBatch", "cancel", "cancelAll"].includes(action)) {
     return err(400, "BAD_ACTION", "操作类型不正确");
   }
   const info = dtPhase(now);
@@ -749,6 +807,7 @@ export async function handleDragonTiger(db, user, payload, now = Date.now(), ran
 
   if (action === "state") return ok(await buildState(db, freshUser, now, currentRow));
   if (action === "bet") return handleBet(db, freshUser, payload, now, currentRow);
+  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, currentRow);
   if (action === "cancel") return handleCancel(db, freshUser, payload, now, currentRow);
   return handleCancelAll(db, freshUser, payload, now, currentRow);
 }
@@ -762,7 +821,7 @@ export async function onRequestPost({ request, env }) {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
     // state 每秒轮询不限流；下注/取消限流防刷。
-    if (action === "bet") {
+    if (action === "bet" || action === "betBatch") {
       if (!(await checkRateLimit(env.DB, request, "dragontiger-bet", 120, 60 * 1000, user.id))) {
         return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
       }
