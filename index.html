@@ -4441,7 +4441,7 @@ function dtRenderShell(){
  '<div class="pl-list"><h4>近期投注记录</h4><div id="dtDisplayRecent"><div class="pl-row"><span>加载中…</span></div></div></div>'+
  '<div class="dt-rules">24 小时全球同桌 · 每局 30 秒（下注 15 秒 / 开牌 10 秒 / 结算 5 秒）<br>'+
  '龙/虎各一张比点数，K 最大 A 最小；龙/虎 ×1.95、和 ×8.00（含本金），开和龙/虎注退一半<br>'+
- '平台坐庄系统额度先赔 · 按当日庄家输赢分级限额（正常单人 ¥10,000 / 全桌 ¥50,000 / 单局敞口 ¥20,000）<br>'+
+ '平台坐庄系统额度先赔 · 按当日庄家输赢分级限额（正常单人 ¥10,000 / 全桌 ¥100,000 / 单局敞口 ¥40,000）<br>'+
  '点「自定义」筹码可设任意整元金额；连点下注即时生效</div>';
  DT.els={count:$("dtCount"),arc:$("dtRingArc"),phase:$("dtPhase"),banner:$("dtBanner"),
   handDragon:$("dtHandDragon"),handTiger:$("dtHandTiger"),
@@ -4550,8 +4550,8 @@ function dtPaint(){
  dtSetText("dtLastPay","¥"+(last?Number(last.myPayoutCents||0)/100:0).toLocaleString("zh-CN"));
  var lim=d.limits||{},zr=lim.zoneRemainingCents||{};
  dtSetText("dtRisk","🛡️ 风控 "+(lim.riskLabel||"正常档")+" · 单人上限 ¥"+((lim.maxUserRoundCents||1000000)/100).toLocaleString("zh-CN")+
-  " · 全桌上限 ¥"+((lim.maxTableRoundCents||5000000)/100).toLocaleString("zh-CN")+
-  " · 敞口上限 ¥"+((lim.exposureCapCents||2000000)/100).toLocaleString("zh-CN")+
+  " · 全桌上限 ¥"+((lim.maxTableRoundCents||10000000)/100).toLocaleString("zh-CN")+
+  " · 敞口上限 ¥"+((lim.exposureCapCents||4000000)/100).toLocaleString("zh-CN")+
   " · 剩余可下 龙¥"+Math.floor((zr.dragon||0)/100).toLocaleString("zh-CN")+
   " 虎¥"+Math.floor((zr.tiger||0)/100).toLocaleString("zh-CN")+
   " 和¥"+Math.floor((zr.tie||0)/100).toLocaleString("zh-CN"));
@@ -6559,6 +6559,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-bet-smooth-all";</script>
+<script>window.SSS_BUILD="20270101-bot-names";</script>
 </body>
 </html>
