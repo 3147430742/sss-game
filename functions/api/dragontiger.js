@@ -8,6 +8,7 @@ import {
   apiError,
   changes,
   checkRateLimit,
+  dtRiskTier,
   ensureSchema,
   getUserById,
   json,
@@ -84,6 +85,33 @@ export function dtPayoutCents(zone, amountCents, outcome) {
   }
   if (zone === outcome) return Math.round((amount * 195) / 100);
   return 0;
+}
+
+/** 风控：三种结果下庄家净输（派彩-总注，分）。龙胜 .95D-T-Tie；虎胜 .95T-D-Tie；
+    和局 -.5D-.5T+7Tie。任一结果净输不得超过当前敞口上限（基础 ¥20,000，分级动态）。 */
+export function dtExposuresCents(totals) {
+  const d = Number(totals?.dragon || 0);
+  const t = Number(totals?.tiger || 0);
+  const tie = Number(totals?.tie || 0);
+  return {
+    dragon: Math.round(0.95 * d - t - tie),
+    tiger: Math.round(0.95 * t - d - tie),
+    tie: Math.round(-0.5 * d - 0.5 * t + 7 * tie),
+  };
+}
+export function dtWorstExposureCents(totals) {
+  const e = dtExposuresCents(totals);
+  return Math.max(e.dragon, e.tiger, e.tie);
+}
+/** 各区按敞口推导的剩余可下额度（约数，服务端守卫为准）。 */
+export function dtZoneRemainingCents(totals, exposureCapCents) {
+  const e = dtExposuresCents(totals);
+  const cap = Number(exposureCapCents || 0);
+  return {
+    dragon: Math.max(0, Math.floor((cap - e.dragon) / 0.95)),
+    tiger: Math.max(0, Math.floor((cap - e.tiger) / 0.95)),
+    tie: Math.max(0, Math.floor((cap - e.tie) / 7)),
+  };
 }
 
 function err(status, code, message) {
@@ -440,8 +468,14 @@ async function buildState(db, user, now, roundRow) {
     user: publicUser(freshUser || user),
     limits: {
       minBetCents: DT_MIN_BET_CENTS,
-      maxUserRoundCents: DT_MAX_USER_ROUND_CENTS,
-      maxTableRoundCents: DT_MAX_TABLE_ROUND_CENTS,
+      maxUserRoundCents: dtRiskTier(houseDailyNet).maxUserCents,
+      maxTableRoundCents: dtRiskTier(houseDailyNet).maxTableCents,
+      exposureCapCents: dtRiskTier(houseDailyNet).exposureCapCents,
+      riskTier: dtRiskTier(houseDailyNet).tier,
+      riskLabel: dtRiskTier(houseDailyNet).label,
+      houseDailyNetCents: houseDailyNet,
+      zoneRemainingCents: dtZoneRemainingCents(totals, dtRiskTier(houseDailyNet).exposureCapCents),
+      exposuresCents: dtExposuresCents(totals),
       houseDailyLossLimitCents: DT_HOUSE_DAILY_LOSS_LIMIT_CENTS,
       housePaused,
       odds: { dragon: 1.95, tie: 8, tiger: 1.95 },
@@ -486,7 +520,10 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
     return { status: cgError.status, body };
   }
   if (info.phase !== "betting") return err(409, "BETTING_CLOSED", "本局已停止下注");
-  if (amountCents > DT_MAX_USER_ROUND_CENTS) return err(400, "BET_LIMIT_USER", "单人单局投注不能超过 ¥10,000");
+  const risk = dtRiskTier(await dtHouseDailyNetCents(db, now));
+  if (amountCents > risk.maxUserCents) {
+    return err(400, "BET_LIMIT_USER", `当前${risk.label}，单人单局投注不能超过 ¥${risk.maxUserCents / 100}`);
+  }
 
   const { start: dayStart, end: dayEnd } = shanghaiDateBounds(shanghaiDateKey(now));
   const ledgerId = `dtlive-bet-${requestId}`;
@@ -503,6 +540,9 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
                 WHERE round_no = ? AND user_id = ? AND status = 'active') + ? <= ?
            AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
                 WHERE round_no = ? AND status = 'active') + ? <= ?
+           AND 95 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'dragon') + (CASE WHEN ? = 'dragon' THEN ? ELSE 0 END)) - 100 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tiger') + (CASE WHEN ? = 'tiger' THEN ? ELSE 0 END)) - 100 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tie') + (CASE WHEN ? = 'tie' THEN ? ELSE 0 END)) <= 100 * ?
+           AND 95 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tiger') + (CASE WHEN ? = 'tiger' THEN ? ELSE 0 END)) - 100 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'dragon') + (CASE WHEN ? = 'dragon' THEN ? ELSE 0 END)) - 100 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tie') + (CASE WHEN ? = 'tie' THEN ? ELSE 0 END)) <= 100 * ?
+           AND -50 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'dragon') + (CASE WHEN ? = 'dragon' THEN ? ELSE 0 END)) - 50 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tiger') + (CASE WHEN ? = 'tiger' THEN ? ELSE 0 END)) + 700 * ((SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE round_no = ? AND status = 'active' AND zone = 'tie') + (CASE WHEN ? = 'tie' THEN ? ELSE 0 END)) <= 100 * ?
            AND (SELECT COALESCE(SUM(delta_cents),0) FROM house_banker_ledger
                 WHERE created_at >= ? AND created_at < ?
                   AND (detail_json IS NULL OR detail_json NOT LIKE '%"settlement":true%')) > ?
@@ -511,8 +551,11 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
       .bind(requestId, info.roundNo, user.id, zone, amountCents, now, now,
         user.id, amountCents,
         info.roundNo, now,
-        info.roundNo, user.id, amountCents, DT_MAX_USER_ROUND_CENTS,
-        info.roundNo, amountCents, DT_MAX_TABLE_ROUND_CENTS,
+        info.roundNo, user.id, amountCents, risk.maxUserCents,
+        info.roundNo, amountCents, risk.maxTableCents,
+        info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, risk.exposureCapCents,
+        info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, risk.exposureCapCents,
+        info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, info.roundNo, zone, amountCents, risk.exposureCapCents,
         dayStart, dayEnd, -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS),
     db
       .prepare(
@@ -556,11 +599,24 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
       )
       .bind(user.id, info.roundNo)
       .first();
-    if (Number(sums?.mine || 0) + amountCents > DT_MAX_USER_ROUND_CENTS) {
-      return err(400, "BET_LIMIT_USER", "单人单局投注不能超过 ¥10,000");
+    if (Number(sums?.mine || 0) + amountCents > risk.maxUserCents) {
+      return err(400, "BET_LIMIT_USER", `当前${risk.label}，单人单局投注不能超过 ¥${risk.maxUserCents / 100}`);
     }
-    if (Number(sums?.total || 0) + amountCents > DT_MAX_TABLE_ROUND_CENTS) {
-      return err(400, "BET_LIMIT_TABLE", "本局全桌投注已达上限 ¥50,000");
+    if (Number(sums?.total || 0) + amountCents > risk.maxTableCents) {
+      return err(400, "BET_LIMIT_TABLE", `当前${risk.label}，本局全桌投注已达上限 ¥${risk.maxTableCents / 100}`);
+    }
+    const zoneTotalsRes = await db
+      .prepare(
+        `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount FROM dt_bets
+         WHERE round_no = ? AND status = 'active' GROUP BY zone`,
+      )
+      .bind(info.roundNo)
+      .all();
+    const zoneTotals = { dragon: 0, tie: 0, tiger: 0 };
+    for (const r of zoneTotalsRes?.results || []) zoneTotals[r.zone] = Number(r.amount || 0);
+    zoneTotals[zone] += amountCents;
+    if (dtWorstExposureCents(zoneTotals) > risk.exposureCapCents) {
+      return err(400, "EXPOSURE_LIMIT", `${ZONE_NAMES[zone]}区已达风控上限（单局敞口 ¥${risk.exposureCapCents / 100}），请下注其他区域或等下一局`);
     }
     return err(409, "BETTING_CLOSED", "本局已停止下注");
   }

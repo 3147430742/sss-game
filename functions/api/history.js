@@ -16,6 +16,8 @@ const GAME_NAMES = {
   baccarat: "百家乐",
   niuniu: "牛牛",
   sicbo: "骰宝",
+  pilot: "CG飞行员",
+  shannxi28: "shannxi28（陕西28）",
   zhajinhua: "炸金花（多人房）",
   holdem: "德州扑克（多人房）",
   "mahjong-tuidaohu": "麻将 · 推倒胡",
@@ -41,6 +43,8 @@ const LEDGER_NAMES = {
   baccarat: "百家乐结算",
   niuniu: "牛牛结算",
   sicbo: "骰宝结算",
+  pilot: "CG飞行员结算",
+  shannxi28: "shannxi28结算",
   buy_free: "购买免费旋转",
   room_buyin: "房间带入",
   room_cashout: "房间带出",
@@ -111,6 +115,18 @@ function gameDetail(row) {
     detail.dice = result.dice || [];
     detail.sum = result.sum ?? null;
     detail.triple = Boolean(result.triple);
+  }
+  if (row.game === "pilot" || row.game === "shannxi28") {
+    detail.roundNo = result.roundNo ?? result.periodNo ?? null;
+    detail.periodNo = result.periodNo ?? null;
+    detail.slot = result.slot || null;
+    detail.cashoutX = result.cashoutX ?? null;
+    detail.crashX = result.crashX ?? null;
+    detail.digits = Array.isArray(result.digits) ? result.digits : [];
+    detail.sum = result.sum ?? null;
+    detail.betsCents = result.betsCents || {};
+    detail.totalBetCents = Number(result.totalBetCents || row.bet_cents || 0);
+    detail.payoutCents = Number(result.payoutCents ?? row.win_cents ?? 0);
   }
   if (row.game === "g28") {
     detail.digits = Array.isArray(result.digits) ? result.digits : [];
