@@ -36,7 +36,7 @@ export const DT_BETTING_MS = 15000;
 export const DT_REVEAL_OFFSET_MS = 23400; // 眯牌结束、亮牌时刻
 export const DT_SETTLE_OFFSET_MS = 25000;
 export const DT_MAX_USER_ROUND_CENTS = 1000000; // 单人单局上限 ¥10,000
-export const DT_MAX_TABLE_ROUND_CENTS = 5000000; // 全桌单局上限 ¥50,000
+export const DT_MAX_TABLE_ROUND_CENTS = 10000000; // 全桌单局上限 ¥100,000（正常档）
 export const DT_HOUSE_DAILY_LOSS_LIMIT_CENTS = 20000000; // 庄家单日净亏 ¥200,000 暂停下注
 export const DT_MIN_BET_CENTS = 100; // 整元下注（自定义金额同样整元）
 export const DT_MAX_BATCH_BETS = 24; // 单次批量下注上限（连点合并发送）
@@ -92,7 +92,7 @@ export function dtPayoutCents(zone, amountCents, outcome) {
 }
 
 /** 风控：三种结果下庄家净输（派彩-总注，分）。龙胜 .95D-T-Tie；虎胜 .95T-D-Tie；
-    和局 -.5D-.5T+7Tie。任一结果净输不得超过当前敞口上限（基础 ¥20,000，分级动态）。 */
+    和局 -.5D-.5T+7Tie。任一结果净输不得超过当前敞口上限（基础 ¥40,000，分级动态）。 */
 export function dtExposuresCents(totals) {
   const d = Number(totals?.dragon || 0);
   const t = Number(totals?.tiger || 0);
