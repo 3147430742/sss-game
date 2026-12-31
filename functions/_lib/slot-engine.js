@@ -23,6 +23,8 @@ const WIN_SYMBOLS = NAMES.filter((key) => key !== "scatter");
 const REELS = 6;
 const ROWS = 6;
 const MJ_LADDER = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
+// 麻将夺宝免费旋转连锁倍率从 x16 开始翻倍，上限 x2048。
+const MJ_FREE_LADDER = [16, 32, 64, 128, 256, 512, 1024, 2048];
 // 概率参数（不改变赔付倍数）：
 // - chainBase 控制 3/4/5/6 列中奖形成概率；cascadeDecay 让每次连锁补位更难继续成奖；
 // - freeChainScale 单独控制免费旋转成奖概率，避免酒桶倍率导致免费局返奖爆炸；
@@ -46,7 +48,9 @@ const PROBABILITY = {
     chainT1: 0.6,
     chainExtraDown: 200,
     cascadeDecay: 0.78,
-    freeChainScale: 1,
+    // 免费倍率 x16 起，免费局成奖概率单独大幅调低以控制总 RTP（模拟调参）。
+    freeChainScale: 0.32,
+    scatterWeight: 7,
   },
 };
 const CAP_RATE = 3000;
@@ -77,18 +81,22 @@ export const SLOT_CONFIG = {
   mj: {
     key: "mj",
     noWildCols: [0],
-    noGildCols: [0],
-    gildTransformCols: [1, 2, 3, 4, 5],
+    // 金色麻将符号只出现在第 2、3、4 转轴（索引 1,2,3）。
+    noGildCols: [0, 4, 5],
+    gildTransformCols: [1, 2, 3],
     freeGildForceCols: [],
-    freeEnabled: false,
-    scatterEnabled: false,
-    baseFree: 0,
-    perExtra: 0,
-    maxFree: 0,
+    freeEnabled: true,
+    scatterEnabled: true,
+    // 3 个“胡”触发 12 次免费旋转；每多 1 个胡 +2 次；免费中再触发同样追加。
+    baseFree: 12,
+    perExtra: 2,
+    maxFree: 30,
+    retriggerBase: true,
     buyFree: false,
     barrel: false,
     freeDouble: false,
     multLadder: MJ_LADDER,
+    freeMultLadder: MJ_FREE_LADDER,
     payScale: 50,
     probability: PROBABILITY.mj,
   },
@@ -99,6 +107,7 @@ export const SLOT_CONSTANTS = {
   gildRate: PROBABILITY.nr.gildRate,
   freeGildRate: PROBABILITY.nr.freeGildRate,
   mjLadder: MJ_LADDER.slice(),
+  mjFreeLadder: MJ_FREE_LADDER.slice(),
   chainBase: { ...PROBABILITY.nr.chainBase },
   chainT1: PROBABILITY.nr.chainT1,
   chainExtraDown: PROBABILITY.nr.chainExtraDown,
@@ -214,6 +223,7 @@ function drawSymbol(ctx, column, wildCounter, exclude) {
   if (column === ctx.wildPairBlock) weights[wildIndex] = 0;
   if (wildCounter.n >= ctx.cfg.probability.maxWilds) weights[wildIndex] = 0;
   if (!ctx.cfg.scatterEnabled) weights[scatterIndex] = 0;
+  else if (ctx.cfg.probability.scatterWeight != null) weights[scatterIndex] = ctx.cfg.probability.scatterWeight;
   if (exclude) {
     NAMES.forEach((name, index) => {
       if (exclude[name]) weights[index] = 0;
@@ -285,7 +295,10 @@ function dealGrid(ctx, mode) {
     const cells = Array(ROWS).fill(null);
     const chainSymbols = chainSet(grid, column);
     fillColumn(ctx, column, cells, wildCounter, gateTarget(ctx, column), chainSymbols, mode);
-    const goldColumn = Array.from({ length: ROWS }, () => secureRandomFloat() < gildChance(ctx, column, mode));
+    const goldColumn = cells.map(
+      (value) =>
+        value !== "wild" && value !== "scatter" && secureRandomFloat() < gildChance(ctx, column, mode),
+    );
     grid.push(cells);
     gold.push(goldColumn);
   }
@@ -339,8 +352,9 @@ function countScatter(grid) {
   return count;
 }
 
-function stepMult(ctx, step) {
-  if (ctx.cfg.multLadder) return ctx.cfg.multLadder[Math.min(step, ctx.cfg.multLadder.length - 1)];
+function stepMult(ctx, step, mode) {
+  const ladder = mode === "free" && ctx.cfg.freeMultLadder ? ctx.cfg.freeMultLadder : ctx.cfg.multLadder;
+  if (ladder) return ladder[Math.min(step, ladder.length - 1)];
   return step + 1;
 }
 
@@ -357,14 +371,14 @@ function scatterPay(ctx, count) {
 
 function freeSpinsFor(ctx, count, mode) {
   if (!ctx.cfg.freeEnabled || count < 3) return 0;
-  if (mode === "base") {
+  if (mode === "base" || ctx.cfg.retriggerBase) {
     return Math.min(ctx.cfg.maxFree, ctx.cfg.baseFree + (count - 3) * ctx.cfg.perExtra);
   }
   return Math.min(ctx.cfg.maxFree, ctx.cfg.perExtra * (count - 2));
 }
 
 function settleGrid(ctx, grid, gold, betCents, mode, step, payScatter) {
-  const mult = stepMult(ctx, step) * freeFactor(ctx, mode);
+  const mult = stepMult(ctx, step, mode) * freeFactor(ctx, mode);
   const scale = ctx.cfg.payScale || 1;
   const wins = [];
   let lineTotal = 0;
@@ -486,6 +500,9 @@ export function settleSlot(game, betCents, mode) {
         { length: missing },
         () => secureRandomFloat() < gildChance(ctx, column, mode),
       ).concat(keepGold);
+      goldColumn = goldColumn.map(
+        (value, row) => Boolean(value) && cells[row] !== "wild" && cells[row] !== "scatter",
+      );
       if (mode === "free" && ctx.cfg.freeGildForceCols.includes(column)) {
         goldColumn = goldColumn.map((value, row) =>
           cells[row] !== "wild" && cells[row] !== "scatter" ? true : value,

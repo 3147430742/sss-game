@@ -193,6 +193,9 @@ export async function ensureSchema(db) {
           free_left INTEGER NOT NULL DEFAULT 0 CHECK (free_left >= 0),
           free_bet_cents INTEGER NOT NULL DEFAULT 0,
           free_win_cents INTEGER NOT NULL DEFAULT 0,
+          mj_free_left INTEGER NOT NULL DEFAULT 0 CHECK (mj_free_left >= 0),
+          mj_free_bet_cents INTEGER NOT NULL DEFAULT 0,
+          mj_free_win_cents INTEGER NOT NULL DEFAULT 0,
           last_round_id TEXT,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
@@ -474,6 +477,10 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "users", "uid", "TEXT");
       await addColumnIfMissing(db, "users", "parent_id", "TEXT");
       await addColumnIfMissing(db, "users", "support_quota", "INTEGER NOT NULL DEFAULT 0");
+      // 麻将夺宝独立免费旋转状态（与 NEON free_* 分开，互不干扰）。
+      await addColumnIfMissing(db, "users", "mj_free_left", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "users", "mj_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "users", "mj_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -630,6 +637,9 @@ export function publicUser(user) {
     freeLeft: Number(user.free_left || 0),
     freeBetCents: Number(user.free_bet_cents || 0),
     freeWinCents: Number(user.free_win_cents || 0),
+    mjFreeLeft: Number(user.mj_free_left || 0),
+    mjFreeBetCents: Number(user.mj_free_bet_cents || 0),
+    mjFreeWinCents: Number(user.mj_free_win_cents || 0),
   };
 }
 
@@ -2288,9 +2298,14 @@ export async function commitRound(db, options) {
     requireBalanceCents = 0,
     expectedFreeLeft = null,
     expectedFreeBetCents = null,
-    newFreeLeft = Number(user.free_left || 0),
-    newFreeBetCents = Number(user.free_bet_cents || 0),
-    newFreeWinCents = Number(user.free_win_cents || 0),
+    newFreeLeft,
+    newFreeBetCents,
+    newFreeWinCents,
+    expectedMjFreeLeft = null,
+    expectedMjFreeBetCents = null,
+    newMjFreeLeft,
+    newMjFreeBetCents,
+    newMjFreeWinCents,
     ledgerType,
     metadata = {},
   } = options;
@@ -2304,24 +2319,48 @@ export async function commitRound(db, options) {
     if (existing.status === "rejected") return { rejected: true, round: existing };
   }
 
-  const freeGuard =
-    expectedFreeLeft === null
-      ? ""
-      : " AND free_left = ? AND free_bet_cents = ?";
+  // 只更新调用方明确传入的免费旋转列：NEON 与麻将夺宝状态互不覆盖。
+  const freeSets = [];
+  const freeSetBind = [];
+  if (newFreeLeft !== undefined) {
+    freeSets.push("free_left = ?", "free_bet_cents = ?", "free_win_cents = ?");
+    freeSetBind.push(
+      newFreeLeft,
+      newFreeBetCents ?? Number(user.free_bet_cents || 0),
+      newFreeWinCents ?? Number(user.free_win_cents || 0),
+    );
+  }
+  if (newMjFreeLeft !== undefined) {
+    freeSets.push("mj_free_left = ?", "mj_free_bet_cents = ?", "mj_free_win_cents = ?");
+    freeSetBind.push(
+      newMjFreeLeft,
+      newMjFreeBetCents ?? Number(user.mj_free_bet_cents || 0),
+      newMjFreeWinCents ?? Number(user.mj_free_win_cents || 0),
+    );
+  }
+  let freeGuard = "";
+  const freeGuardBind = [];
+  if (expectedFreeLeft !== null) {
+    freeGuard += " AND free_left = ? AND free_bet_cents = ?";
+    freeGuardBind.push(expectedFreeLeft, expectedFreeBetCents ?? Number(user.free_bet_cents || 0));
+  }
+  if (expectedMjFreeLeft !== null) {
+    freeGuard += " AND mj_free_left = ? AND mj_free_bet_cents = ?";
+    freeGuardBind.push(
+      expectedMjFreeLeft,
+      expectedMjFreeBetCents ?? Number(user.mj_free_bet_cents || 0),
+    );
+  }
   const userBind = [
     deltaCents,
-    newFreeLeft,
-    newFreeBetCents,
-    newFreeWinCents,
+    ...freeSetBind,
     requestId,
     now,
     user.id,
     requireBalanceCents,
     requestId,
+    ...freeGuardBind,
   ];
-  if (expectedFreeLeft !== null) {
-    userBind.push(expectedFreeLeft, expectedFreeBetCents ?? Number(user.free_bet_cents || 0));
-  }
 
   await db.batch([
     db
@@ -2337,9 +2376,7 @@ export async function commitRound(db, options) {
       .prepare(
         `UPDATE users
          SET balance_cents = balance_cents + ?,
-             free_left = ?,
-             free_bet_cents = ?,
-             free_win_cents = ?,
+             ${freeSets.length ? `${freeSets.join(", ")},` : ""}
              last_round_id = ?,
              updated_at = ?
          WHERE id = ? AND balance_cents >= ?
