@@ -446,6 +446,53 @@ export async function ensureSchema(db) {
           claim_id TEXT NOT NULL,
           created_at INTEGER NOT NULL
         )`),
+        // 龙虎斗直播桌：30 秒一局服务器时钟循环，局号由 epoch 确定性推导。
+        // dt_rounds 懒创建（首次被 state/bet 触及才落库发牌），无人观看的局不落库；
+        // dt_bets.id 即下注 requestId（幂等）；dt_action_requests 记录 cancel/cancelAll 幂等。
+        db.prepare(`CREATE TABLE IF NOT EXISTS dt_rounds (
+          round_no INTEGER PRIMARY KEY,
+          dragon_rank INTEGER NOT NULL,
+          dragon_suit INTEGER NOT NULL,
+          tiger_rank INTEGER NOT NULL,
+          tiger_suit INTEGER NOT NULL,
+          outcome TEXT NOT NULL CHECK (outcome IN ('dragon','tie','tiger')),
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','settling','settled')),
+          claim_id TEXT,
+          claim_at INTEGER,
+          cycle_started_at INTEGER NOT NULL,
+          betting_ends_at INTEGER NOT NULL,
+          reveal_at INTEGER NOT NULL,
+          settle_at INTEGER NOT NULL,
+          total_bet_cents INTEGER NOT NULL DEFAULT 0,
+          total_payout_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          settled_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_dt_rounds_status_settle ON dt_rounds(status, settle_at)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS dt_bets (
+          id TEXT PRIMARY KEY,
+          round_no INTEGER NOT NULL,
+          user_id TEXT NOT NULL,
+          zone TEXT NOT NULL CHECK (zone IN ('dragon','tie','tiger')),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled','paid','rejected')),
+          payout_cents INTEGER,
+          cancel_request_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_dt_bets_round_status ON dt_bets(round_no, status)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_dt_bets_user_round ON dt_bets(user_id, round_no)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS dt_action_requests (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('cancel','cancelAll')),
+          target_id TEXT,
+          round_no INTEGER NOT NULL,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_support_grants_from ON support_grants(from_user_id, created_at DESC)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_support_grants_to ON support_grants(to_user_id, created_at DESC)"),
         // 自动奖励（288 + 20 名额）每账号只发一次。
