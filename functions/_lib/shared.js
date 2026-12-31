@@ -3712,7 +3712,7 @@ export function displayActivity(nowMs, limit = 12) {
     const mult = [1.95, 2.5, 3.6, 4.2, 8, 11, 19, 25, 50][Math.floor(rng() * 9)];
     const payoutCents = Math.max(100000, Math.round(betCents * mult / 100) * 100);
     items.push({
-      player: displayBotName(rng),
+      player: (() => { const n = displayBotName(rng); return n.slice(0, 2) + "***" + n.slice(-2); })(),
       game, gameName, betCents, payoutCents,
       createdAt: new Date(Number(nowMs) - Math.floor(rng() * 7200000)).toISOString(),
       display: true,
