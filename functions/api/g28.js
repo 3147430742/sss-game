@@ -38,7 +38,7 @@ const TAG_NAMES = {
 };
 const MAX_TOTAL_BET_CENTS = 1000000; // 单局最多 ¥10,000
 
-async function responseForRound(env, userId, round) {
+async function responseForRound(env, userId, round, betResults) {
   const freshUser = await getUserById(env.DB, userId);
   const state = await stateForUser(env.DB, freshUser);
   return json({
@@ -47,6 +47,7 @@ async function responseForRound(env, userId, round) {
     user: state.user,
     orders: state.orders,
     g28History: state.g28History,
+    betResults: betResults || undefined,
   });
 }
 
@@ -76,21 +77,46 @@ export async function onRequestPost({ request, env }) {
 
     const cgError = requireCgBound(user);
     if (cgError) return cgError;
-    const rawBets = payload?.betsCents;
-    if (!rawBets || typeof rawBets !== "object" || Array.isArray(rawBets)) {
-      return apiError("BAD_BETS", "投注内容不正确", 400);
-    }
+    // 批量下注格式 bets:[{zone,amountCents,requestId}]（连点合并一请求）与旧 betsCents 兼容；
+    // 逐笔校验，单笔不合法只记该笔失败，有效笔聚合为一局原子结算（限额/余额口径不变）。
     const betsCents = {};
+    const betResults = [];
     let totalBetCents = 0;
-    for (const [key, value] of Object.entries(rawBets)) {
-      if (!(key in ODDS)) return apiError("BAD_BETS", "投注区域不正确", 400);
-      const amount = Number(value);
-      if (!Number.isSafeInteger(amount) || amount < 0 || amount % 100 !== 0) {
-        return apiError("BAD_BETS", "投注金额必须是整元", 400);
+    if (Array.isArray(payload?.bets)) {
+      if (payload.bets.length === 0 || payload.bets.length > 24) {
+        return apiError("BAD_BETS", "批量下注须为 1-24 笔", 400);
       }
-      if (amount > 0) {
-        betsCents[key] = amount;
+      for (const item of payload.bets) {
+        const key = String(item?.zone || "");
+        const amount = Number(item?.amountCents);
+        const itemId = String(item?.requestId || "");
+        if (!(key in ODDS)) {
+          betResults.push({ requestId: itemId, ok: false, code: "BAD_ZONE", message: "投注区域不正确" });
+          continue;
+        }
+        if (!Number.isSafeInteger(amount) || amount <= 0 || amount % 100 !== 0) {
+          betResults.push({ requestId: itemId, ok: false, code: "BAD_AMOUNT", message: "投注金额必须是整元" });
+          continue;
+        }
+        betsCents[key] = (betsCents[key] || 0) + amount;
         totalBetCents += amount;
+        betResults.push({ requestId: itemId, ok: true, zone: key, amountCents: amount });
+      }
+    } else {
+      const rawBets = payload?.betsCents;
+      if (!rawBets || typeof rawBets !== "object" || Array.isArray(rawBets)) {
+        return apiError("BAD_BETS", "投注内容不正确", 400);
+      }
+      for (const [key, value] of Object.entries(rawBets)) {
+        if (!(key in ODDS)) return apiError("BAD_BETS", "投注区域不正确", 400);
+        const amount = Number(value);
+        if (!Number.isSafeInteger(amount) || amount < 0 || amount % 100 !== 0) {
+          return apiError("BAD_BETS", "投注金额必须是整元", 400);
+        }
+        if (amount > 0) {
+          betsCents[key] = amount;
+          totalBetCents += amount;
+        }
       }
     }
     if (totalBetCents <= 0) return apiError("BAD_BETS", "请先下注", 400);
@@ -148,7 +174,7 @@ export async function onRequestPost({ request, env }) {
       }
       return apiError("STATE_CONFLICT", "游戏状态已变化，请重新开奖", 409);
     }
-    return responseForRound(env, user.id, committed.round);
+    return responseForRound(env, user.id, committed.round, betResults.length ? betResults : undefined);
   } catch (caught) {
     if (caught?.code && caught?.status) return apiError(caught.code, caught.message, caught.status);
     return apiError("SERVER_ERROR", "云端开奖暂时不可用，请稍后再试", 500);

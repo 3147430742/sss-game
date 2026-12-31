@@ -11,6 +11,10 @@
 import {
   apiError,
   changes,
+  displayBotAmountCents,
+  displayBotCount,
+  displayBotName,
+  displayBotRng,
   checkRateLimit,
   ensureSchema,
   getSessionUser,
@@ -344,6 +348,46 @@ function publicBet(row, username) {
   };
 }
 
+/** 人机展示注（只展示不入账）：按局号确定性生成，状态随阶段/爆点推导。 */
+export function pilotDisplayBets(row, now) {
+  const roundNo = Number(row.round_no);
+  const phase = phaseOf(row, now);
+  const rng = displayBotRng(`pilot-display:${roundNo}`);
+  const count = displayBotCount(rng, 8, 16);
+  const currentX = phase === "flying"
+    ? pilotMultiplierAt(now - Number(row.flight_started_at)) : null;
+  const crashX = Number(row.crash_x10000) / 10000;
+  const bets = [];
+  for (let i = 0; i < count; i += 1) {
+    const amountCents = Math.min(PILOT_MAX_BET_CENTS, displayBotAmountCents(rng));
+    const slot = rng() < 0.55 ? "A" : "B";
+    const autoX = rng() < 0.45 ? Math.round((1.2 + rng() * 4.8) * 100) / 100 : null;
+    // 人机跳伞目标独立生成，不泄爆点：飞行中仅当目标已达成才显示已提现。
+    const targetX = autoX || Math.round((1.1 + Math.pow(rng(), 2) * 9) * 100) / 100;
+    let status = "active";
+    let cashoutX = null;
+    let payoutCents = null;
+    if (phase === "flying" && targetX < currentX) {
+      status = "cashed"; cashoutX = targetX;
+      payoutCents = pilotPayoutCents(amountCents, targetX);
+    } else if (phase === "crashed") {
+      if (targetX < crashX) {
+        status = "cashed"; cashoutX = targetX;
+        payoutCents = pilotPayoutCents(amountCents, targetX);
+      } else {
+        status = "lost"; payoutCents = 0;
+      }
+    }
+    bets.push({
+      id: `display-pilot-${roundNo}-${i}`, roundNo, slot, amountCents, autoX,
+      status, cashoutX, payoutCents, player: displayBotName(rng),
+      createdAt: Number(row.cycle_started_at) + Math.floor(rng() * PILOT_BETTING_MS),
+      display: true,
+    });
+  }
+  return bets;
+}
+
 async function buildState(db, user, now, row) {
   const roundNo = Number(row.round_no);
   const phase = phaseOf(row, now);
@@ -403,7 +447,10 @@ async function buildState(db, user, now, row) {
     // 坠毁前绝不下发爆点与 seed。
     crashX: crashed ? Number(row.crash_x10000) / 10000 : null,
     seed: crashed ? row.seed : null,
-    bets: (betsRes?.results || []).map((b) => publicBet(b, b.username)),
+    // 真人注 + 人机展示注混排（人机不入账、不进限额/统计）
+    bets: [...(betsRes?.results || []).map((b) => publicBet(b, b.username)),
+      ...pilotDisplayBets(row, now)]
+      .sort((a, b) => b.amountCents - a.amountCents).slice(0, 60),
     myBets: (myRes?.results || []).map((b) => publicBet(b)),
     myHistory: (myHistoryRes?.results || []).map((b) => ({
       ...publicBet(b),
@@ -426,7 +473,7 @@ async function buildState(db, user, now, row) {
   };
 }
 
-async function handleBet(db, user, payload, now, row) {
+async function handleBet(db, user, payload, now, row, opts = {}) {
   const slot = String(payload?.slot || "");
   const amountCents = Number(payload?.amountCents);
   const requestId = String(payload?.requestId || "");
@@ -449,6 +496,7 @@ async function handleBet(db, user, payload, now, row) {
       || Number(existing.amount_cents) !== amountCents || Number(existing.round_no) !== roundNo) {
       return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
     }
+    if (opts.skipState) return ok({ bet: publicBet(existing), duplicate: true });
     return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(existing), duplicate: true });
   }
   const cgError = requireCgBound(user);
@@ -515,10 +563,11 @@ async function handleBet(db, user, payload, now, row) {
     }
     return err(409, "BETTING_CLOSED", "本局已起飞，等待下一局投注");
   }
+  if (opts.skipState) return ok({ bet: publicBet(bet), duplicate: false });
   return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(bet), duplicate: false });
 }
 
-async function handleCancel(db, user, payload, now, row) {
+async function handleCancel(db, user, payload, now, row, opts = {}) {
   const betId = String(payload?.betId || "");
   const requestId = String(payload?.requestId || "");
   if (!validRequestId(betId) || !validRequestId(requestId)) {
@@ -527,6 +576,7 @@ async function handleCancel(db, user, payload, now, row) {
   const bet = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(betId).first();
   if (!bet || bet.user_id !== user.id) return err(404, "BET_NOT_FOUND", "投注记录不存在");
   if (bet.status === "cancelled") {
+    if (opts.skipState) return ok({ bet: publicBet(bet), refundCents: Number(bet.amount_cents), duplicate: true });
     return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(bet), refundCents: Number(bet.amount_cents), duplicate: true });
   }
   if (Number(bet.round_no) !== Number(row.round_no) || phaseOf(row, now) !== "betting" || bet.status !== "active") {
@@ -563,12 +613,66 @@ async function handleCancel(db, user, payload, now, row) {
   ]);
   const after = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(betId).first();
   if (!after || after.status !== "cancelled") return err(409, "BETTING_CLOSED", "已起飞，不能取消投注");
+  if (opts.skipState) {
+    return ok({ bet: publicBet(after), refundCents: Number(bet.amount_cents), duplicate: after.cancel_request_id !== requestId });
+  }
   return ok({
     ...(await buildState(db, user, now, row)),
     bet: publicBet(after),
     refundCents: Number(bet.amount_cents),
     duplicate: after.cancel_request_id !== requestId,
   });
+}
+
+/** 批量投注（A/B 连点合并）：逐笔原子守卫+幂等，部分成功逐笔结果，最后只回一次全状态。 */
+async function handleBetBatch(db, user, payload, now, row) {
+  const bets = payload?.bets;
+  if (!Array.isArray(bets) || bets.length === 0 || bets.length > 2) {
+    return err(400, "BAD_BATCH", "批量投注须为 1-2 笔");
+  }
+  const results = [];
+  let accepted = 0;
+  const seen = new Set();
+  for (const item of bets) {
+    const requestId = String(item?.requestId || "");
+    if (seen.has(requestId)) {
+      results.push({ requestId, ok: false, code: "REQUEST_CONFLICT", message: "批量投注请求编号重复" });
+      continue;
+    }
+    seen.add(requestId);
+    const r = await handleBet(db, user,
+      { slot: String(item?.slot || ""), amountCents: Number(item?.amountCents), autoX: item?.autoX ?? null, requestId },
+      now, row, { skipState: true });
+    if (r.status === 200) {
+      accepted += 1;
+      results.push({ requestId, ok: true, bet: r.body.bet, duplicate: !!r.body.duplicate });
+    } else {
+      results.push({ requestId, ok: false, code: r.body.code || "BET_FAILED", message: r.body.message || "下注失败" });
+    }
+  }
+  return ok({ ...(await buildState(db, user, now, row)), results, accepted });
+}
+
+/** 批量取消：逐笔退款守卫+幂等，部分成功逐笔结果。 */
+async function handleCancelBatch(db, user, payload, now, row) {
+  const cancels = payload?.cancels;
+  if (!Array.isArray(cancels) || cancels.length === 0 || cancels.length > 2) {
+    return err(400, "BAD_BATCH", "批量取消须为 1-2 笔");
+  }
+  const results = [];
+  let accepted = 0;
+  for (const item of cancels) {
+    const requestId = String(item?.requestId || "");
+    const r = await handleCancel(db, user,
+      { betId: String(item?.betId || ""), requestId }, now, row, { skipState: true });
+    if (r.status === 200) {
+      accepted += 1;
+      results.push({ requestId, ok: true, bet: r.body.bet, refundCents: r.body.refundCents, duplicate: !!r.body.duplicate });
+    } else {
+      results.push({ requestId, ok: false, code: r.body.code || "CANCEL_FAILED", message: r.body.message || "取消失败" });
+    }
+  }
+  return ok({ ...(await buildState(db, user, now, row)), results, accepted });
 }
 
 async function handleCashout(db, user, payload, now, row) {
@@ -580,6 +684,11 @@ async function handleCashout(db, user, payload, now, row) {
   const bet = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(betId).first();
   if (!bet || bet.user_id !== user.id) return err(404, "BET_NOT_FOUND", "投注记录不存在");
   if (bet.status === "cashed") {
+    if (payload?.light) {
+      const fresh = await getUserById(db, user.id);
+      return ok({ light: true, serverNow: now, roundNo: Number(row.round_no), phase: phaseOf(row, now),
+        bet: publicBet(bet), duplicate: true, user: fresh ? publicUser(fresh) : null });
+    }
     return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(bet), duplicate: true });
   }
   if (bet.status !== "active" || Number(bet.round_no) !== Number(row.round_no)) {
@@ -597,7 +706,12 @@ async function handleCashout(db, user, payload, now, row) {
   }
   const paid = await payCashout(db, bet, Math.max(10000, multiplierX10000), now, "manual");
   if (!paid) return err(409, "ALREADY_CRASHED", "飞机已坠毁，提现失败");
-  // 记录本次提现请求号（幂等回查）；payCashout 已用内部 claim 占位，这里仅在为空时补写不覆盖。
+  if (payload?.light) {
+    // 精简响应：只回本注+余额+服务器时刻，前端合并进现有状态，减少查库与传输。
+    const fresh = await getUserById(db, user.id);
+    return ok({ light: true, serverNow: now, roundNo: Number(row.round_no), phase: phaseOf(row, now),
+      bet: publicBet(paid), duplicate: false, user: fresh ? publicUser(fresh) : null });
+  }
   return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(paid), duplicate: false });
 }
 
@@ -605,19 +719,26 @@ async function handleCashout(db, user, payload, now, row) {
 export async function handlePilot(db, user, payload, now = Date.now()) {
   await ensureSchema(db);
   const action = String(payload?.action || "");
-  if (!["state", "bet", "cancel", "cashout"].includes(action)) {
+  if (!["state", "bet", "betBatch", "cancel", "cancelBatch", "cashout"].includes(action)) {
     return err(400, "BAD_ACTION", "操作类型不正确");
+  }
+  if (action !== "state" && !user?.id) return err(401, "UNAUTHORIZED", "请先登录账号");
+  const row = await ensureCurrentPilotRound(db, now);
+  if (action === "cashout") {
+    // 提现快路径：不做全桌结算扫描/自动提现批处理/重复查用户，倍数按服务器收到时刻 now。
+    // 自动提现与坠毁结算由 state 轮询（飞行期 250ms）懒触发，不影响手动提现口径。
+    return handleCashout(db, user, payload, now, row);
   }
   const freshUser = user?.id ? await getUserById(db, user.id) : null;
   if (action !== "state" && !freshUser) return err(401, "UNAUTHORIZED", "请先登录账号");
-  const row = await ensureCurrentPilotRound(db, now);
   await settleDuePilotRounds(db, now);
   await processAutoCashouts(db, row, now);
   const current = (await db.prepare("SELECT * FROM pilot_rounds WHERE round_no = ?").bind(Number(row.round_no)).first()) || row;
   if (action === "state") return ok(await buildState(db, freshUser, now, current));
   if (action === "bet") return handleBet(db, freshUser, payload, now, current);
+  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, current);
   if (action === "cancel") return handleCancel(db, freshUser, payload, now, current);
-  return handleCashout(db, freshUser, payload, now, current);
+  return handleCancelBatch(db, freshUser, payload, now, current);
 }
 
 export async function onRequestPost({ request, env }) {
@@ -629,7 +750,7 @@ export async function onRequestPost({ request, env }) {
     const action = String(payload?.action || "");
     const user = await getSessionUser(env.DB, request);
     if (action !== "state" && !user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
-    if (action === "bet" || action === "cashout" || action === "cancel") {
+    if (action === "bet" || action === "betBatch" || action === "cashout" || action === "cancel" || action === "cancelBatch") {
       if (!(await checkRateLimit(env.DB, request, `pilot-${action}`, 120, 60 * 1000, user.id))) {
         return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
       }

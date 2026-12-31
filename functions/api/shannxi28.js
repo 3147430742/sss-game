@@ -10,6 +10,10 @@ import {
   apiError,
   changes,
   checkRateLimit,
+  displayBotAmountCents,
+  displayBotCount,
+  displayBotName,
+  displayBotRng,
   ensureSchema,
   getSessionUser,
   getUserById,
@@ -343,6 +347,30 @@ function publicBet(row) {
   };
 }
 
+const SX_DISPLAY_ZONES = [
+  "big","big","small","small","odd","odd","even","even",
+  "bigOdd","smallEven","bigEven","smallOdd","middle","side",
+  "dragon","tiger","red","green","blue","extremeBig","extremeSmall","pair",
+];
+/** 人机展示注（只展示不入账）：按期号确定性生成；attrs 非空时带派彩（往期记录）。 */
+export function sxDisplayBets(periodNo, attrs = null) {
+  const rng = displayBotRng(`sx28-display:${periodNo}`);
+  const count = displayBotCount(rng, 10, 20);
+  const bets = [];
+  for (let i = 0; i < count; i += 1) {
+    const zone = SX_DISPLAY_ZONES[Math.floor(rng() * SX_DISPLAY_ZONES.length)];
+    const amountCents = displayBotAmountCents(rng);
+    bets.push({
+      id: `display-sx28-${periodNo}-${i}`, periodNo, zone,
+      zoneName: SX_ZONE_NAMES[zone] || zone, amountCents,
+      status: attrs ? "paid" : "active",
+      payoutCents: attrs ? sxPayoutCents(zone, amountCents, attrs) : null,
+      player: displayBotName(rng), display: true,
+    });
+  }
+  return bets;
+}
+
 async function buildState(db, user, now, row) {
   const info = sxPhase(now);
   const periodNo = info.periodNo;
@@ -442,6 +470,16 @@ async function buildState(db, user, now, row) {
   const hotSums = sumFreq.map((count, sum) => ({ sum, count })).sort((a, b) => b.count - a.count).slice(0, 5);
   const coldSums = sumFreq.map((count, sum) => ({ sum, count })).sort((a, b) => a.count - b.count).slice(0, 5);
 
+  const displayBets = sxDisplayBets(periodNo,
+    info.phase === "settling" ? sxAttrs([Number(row.d1), Number(row.d2), Number(row.d3)]) : null);
+  const displayTotals = {};
+  const displayCounts = {};
+  for (const b of displayBets) {
+    displayTotals[b.zone] = (displayTotals[b.zone] || 0) + b.amountCents;
+    displayCounts[b.zone] = (displayCounts[b.zone] || 0) + 1;
+  }
+  const displayRecent = last ? sxDisplayBets(last.periodNo, last.attrs)
+    .sort((a, b) => b.payoutCents - a.payoutCents).slice(0, 8) : [];
   const digits = [Number(row.d1), Number(row.d2), Number(row.d3)];
   const revealedDigits = digits.map((d, i) => (i < info.revealedCount ? d : null));
   const fullyRevealed = info.phase === "settling";
@@ -463,6 +501,7 @@ async function buildState(db, user, now, row) {
     seedHash: row.seed_hash,
     seed: fullyRevealed ? row.seed : null,
     totals, counts, myBets, myTotals,
+    displayBets, displayTotals, displayCounts, displayRecent,
     road, lastSettled, history20,
     stats: { hotSums, coldSums, omission, samplePeriods: past.length },
     authenticated: Boolean(user),
@@ -575,19 +614,22 @@ async function handleBetBatch(db, user, payload, now, row) {
     return err(400, "BAD_BATCH", `批量下注须为 1-${SX_MAX_BATCH} 笔`);
   }
   const seen = new Set();
-  for (const item of bets) {
-    if (!(String(item?.zone || "") in SX_ODDS)) return err(400, "BAD_ZONE", "投注区域不正确");
-    const amountCents = Number(item?.amountCents);
-    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) {
-      return err(400, "BAD_AMOUNT", "投注金额必须是整元");
-    }
-    if (!validRequestId(String(item?.requestId || ""))) return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
-    if (seen.has(String(item.requestId))) return err(409, "REQUEST_CONFLICT", "批量下注请求编号重复");
-    seen.add(String(item.requestId));
-  }
   const results = [];
   let accepted = 0;
   for (const item of bets) {
+    // 逐笔校验：单笔不合法只回该笔失败，不拖垮整批（部分成功）。
+    const requestId = String(item?.requestId || "");
+    const amountCents = Number(item?.amountCents);
+    let invalid = null;
+    if (!(String(item?.zone || "") in SX_ODDS)) invalid = ["BAD_ZONE", "投注区域不正确"];
+    else if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) invalid = ["BAD_AMOUNT", "投注金额必须是整元"];
+    else if (!validRequestId(requestId)) invalid = ["BAD_REQUEST", "请求编号不正确，请刷新后重试"];
+    else if (seen.has(requestId)) invalid = ["REQUEST_CONFLICT", "批量下注请求编号重复"];
+    seen.add(requestId);
+    if (invalid) {
+      results.push({ requestId, ok: false, code: invalid[0], message: invalid[1] });
+      continue;
+    }
     const r = await handleBet(db, user,
       { zone: String(item.zone), amountCents: Number(item.amountCents), requestId: String(item.requestId) },
       now, row, { skipState: true });

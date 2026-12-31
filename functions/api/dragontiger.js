@@ -8,6 +8,10 @@ import {
   apiError,
   changes,
   checkRateLimit,
+  displayBotAmountCents,
+  displayBotCount,
+  displayBotName,
+  displayBotRng,
   dtRiskTier,
   ensureSchema,
   getUserById,
@@ -362,6 +366,26 @@ export async function settleDueDtRounds(db, now, limit = DT_SETTLE_BATCH_LIMIT) 
   return settled;
 }
 
+/** 人机展示注（只展示不入账、不进敞口/限额）：按局号确定性生成。 */
+export function dtDisplayBets(roundNo, outcome = null) {
+  const rng = displayBotRng(`dt-display:${roundNo}`);
+  const count = displayBotCount(rng, 12, 24);
+  const zonePool = ["dragon","dragon","dragon","dragon","tiger","tiger","tiger","tiger","tie"];
+  const bets = [];
+  for (let i = 0; i < count; i += 1) {
+    const zone = zonePool[Math.floor(rng() * zonePool.length)];
+    const amountCents = displayBotAmountCents(rng);
+    bets.push({
+      id: `display-dt-${roundNo}-${i}`, roundNo, zone,
+      zoneName: ZONE_NAMES[zone], amountCents,
+      status: outcome ? "paid" : "active",
+      payoutCents: outcome ? dtPayoutCents(zone, amountCents, outcome) : null,
+      player: displayBotName(rng), display: true,
+    });
+  }
+  return bets;
+}
+
 async function buildState(db, user, now, roundRow) {
   const info = dtPhase(now);
   const roundNo = info.roundNo;
@@ -438,6 +462,17 @@ async function buildState(db, user, now, roundRow) {
 
   const revealed = info.revealed && roundRow;
   const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
+  const displayBets = dtDisplayBets(roundNo, revealed ? roundRow.outcome : null);
+  const displayTotals = { dragon: 0, tie: 0, tiger: 0 };
+  const displayCounts = { dragon: 0, tie: 0, tiger: 0 };
+  for (const b of displayBets) {
+    displayTotals[b.zone] += b.amountCents;
+    displayCounts[b.zone] += 1;
+  }
+  const displayRecent = lastResult
+    ? dtDisplayBets(Number(lastResult.round_no), lastResult.outcome)
+      .sort((a, b) => b.payoutCents - a.payoutCents).slice(0, 8)
+    : [];
   return {
     serverNow: now,
     roundNo,
@@ -452,6 +487,10 @@ async function buildState(db, user, now, roundRow) {
     bettingOpen: info.phase === "betting" && !housePaused,
     totals,
     counts,
+    displayBets,
+    displayTotals,
+    displayCounts,
+    displayRecent,
     myBets,
     myTotals,
     // 开牌前绝不下发牌面与结果（发牌/眯牌阶段同样为 null）。
@@ -639,21 +678,23 @@ async function handleBetBatch(db, user, payload, now, roundRow) {
     return err(400, "BAD_BATCH", `批量下注须为 1-${DT_MAX_BATCH_BETS} 笔`);
   }
   const seen = new Set();
-  for (const item of bets) {
-    const zone = String(item?.zone || "");
-    const amountCents = Number(item?.amountCents);
-    const requestId = String(item?.requestId || "");
-    if (!ZONES.includes(zone)) return err(400, "BAD_ZONE", "投注区域不正确");
-    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) {
-      return err(400, "BAD_AMOUNT", "投注金额必须是整元");
-    }
-    if (!validRequestId(requestId)) return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
-    if (seen.has(requestId)) return err(409, "REQUEST_CONFLICT", "批量下注请求编号重复");
-    seen.add(requestId);
-  }
   const results = [];
   let accepted = 0;
   for (const item of bets) {
+    // 逐笔校验：单笔不合法只回该笔失败，不拖垮整批（部分成功）。
+    const zone = String(item?.zone || "");
+    const amountCents = Number(item?.amountCents);
+    const requestId = String(item?.requestId || "");
+    let invalid = null;
+    if (!ZONES.includes(zone)) invalid = ["BAD_ZONE", "投注区域不正确"];
+    else if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) invalid = ["BAD_AMOUNT", "投注金额必须是整元"];
+    else if (!validRequestId(requestId)) invalid = ["BAD_REQUEST", "请求编号不正确，请刷新后重试"];
+    else if (seen.has(requestId)) invalid = ["REQUEST_CONFLICT", "批量下注请求编号重复"];
+    seen.add(requestId);
+    if (invalid) {
+      results.push({ requestId, ok: false, code: invalid[0], message: invalid[1] });
+      continue;
+    }
     const r = await handleBet(
       db, user,
       { zone: String(item.zone), amountCents: Number(item.amountCents), requestId: String(item.requestId) },

@@ -7,6 +7,7 @@ import {
   bigWins,
   checkRateLimit,
   createStagePost,
+  displayActivity,
   deleteStageComment,
   deleteStagePost,
   ensureSchema,
@@ -47,7 +48,7 @@ export async function onRequestGet({ request, env }) {
       bigWins(env.DB, 30),
       stageMe(env.DB, user),
     ]);
-    return json({ ok: true, ...feed, bigWins: wins, me });
+    return json({ ok: true, ...feed, bigWins: wins, displayActivity: displayActivity(Date.now(), 12), me });
   } catch {
     return apiError("SERVER_ERROR", "大舞台读取失败，请稍后再试", 500);
   }
