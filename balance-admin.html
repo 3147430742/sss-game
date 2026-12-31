@@ -86,6 +86,17 @@ details>div{padding-bottom:12px}
   .kv-grid{grid-template-columns:1fr}
   .toolbar button{flex-basis:calc(50% - 5px)}
 }
+
+.tune-game{border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:13px;margin:12px 0;background:rgba(0,0,0,.18)}
+.tune-game h3{margin:0 0 4px}
+.tune-row{display:grid;grid-template-columns:86px 1fr 76px;gap:10px;align-items:center;margin:12px 0}
+.tune-row label{margin:0;font-size:14px}
+.tune-row input[type=range]{width:100%;accent-color:#ffd873;height:34px;padding:0}
+.tune-row input[type=number]{padding:9px 8px;text-align:center;font-size:15px}
+.tune-presets{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tune-presets button{flex:1 1 70px;width:auto;padding:10px 6px;font-size:14px}
+.tune-warn{color:#ffd0c7;font-size:13px;line-height:1.7;background:rgba(217,75,61,.16);border:1px solid rgba(255,154,138,.55);border-radius:12px;padding:11px 12px}
+@media(max-width:480px){.tune-row{grid-template-columns:74px 1fr 68px;gap:7px}}
 </style>
 </head>
 <body>
@@ -189,6 +200,18 @@ details>div{padding-bottom:12px}
 <section class="card" id="slotRoomCard"><h2>🎰 老虎机共享房间奖金</h2>
 <div class="muted" style="line-height:1.7;font-size:13px">NEON REELS、麻将夺宝与黑帮风云所有玩家共用一个周期。玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。</div>
 <div id="slotRoom" style="margin-top:10px"></div>
+</section>
+
+<section class="card" id="slotTuningCard">
+<details data-collapsible data-group-key="slot-tuning">
+<summary>🎛️ 老虎机概率调控 <span class="sum-meta">· 实时生效，100% = 当前概率</span></summary>
+<div>
+<div class="tune-warn">⚠️ 100% 为当前定版概率。调高 = 更容易中奖，但返奖率同步升高，调太高会拉爆庄家；调低 = 更难中奖。保存后<b>下一局旋转立即生效</b>，无需重新部署。免费旋转与购买免费后的免费局同样受调控。模拟显示敏感度很高：单项调到 110% 返奖已明显上升，125%「狂欢」可能大幅返奖，只适合短时活动并盯紧后台流水。玩家端看不到这些参数。</div>
+<div class="muted" id="tuningUpdatedAt" style="font-size:13px;margin-top:10px">正在加载当前调控值…</div>
+<div id="tuningGames"></div>
+<button class="danger" id="tuningResetBtn" style="margin-top:6px">一键全部恢复默认（100%）</button>
+</div>
+</details>
 </section>
 
 <section class="card" id="houseBankerCard"><h2>🐉 龙虎斗庄家结算（系统额度）</h2>
@@ -874,6 +897,7 @@ function showAdmin(data){
   $("adminMain").classList.remove("hidden");
   render(data);
   loadUsers(1);
+  loadTuning();
 }
 async function check(){
   try{
@@ -990,6 +1014,137 @@ $("quotaBtn").onclick=async function(){
   }catch(e){showMsg(e.message+"（如网络中断，可保持表单不变再次确认，系统不会重复赠送）",true)}
   finally{setLoading(btn,false);btn.textContent="确认赠送名额"}
 };
+
+/* ---------- 老虎机概率实时调控 ---------- */
+var TUNING_GAMES=[["nr","🌴 NEON REELS"],["mj","🀄 麻将夺宝"],["mf","🎩 黑帮风云"]];
+var TUNING_KEYS=[["hit","中奖率"],["wild","百搭率"],["high","高倍数概率"],["free","免费触发率"]];
+var TUNING_PRESETS=[["保守",[90,90,90,90]],["标准",[100,100,100,100]],["大方",[110,110,110,110]],["狂欢",[125,125,125,115]]];
+var tuningSaved=null; /* 服务器当前值 */
+var tuningPending={}; /* game -> requestId（同内容重试幂等） */
+
+function tuningInput(game,key){return document.querySelector('[data-tune-num="'+game+"-"+key+'"]')}
+function tuningRange(game,key){return document.querySelector('[data-tune-range="'+game+"-"+key+'"]')}
+function tuningRead(game){
+  var out={};
+  TUNING_KEYS.forEach(function(pair){
+    var v=parseInt(tuningInput(game,pair[0]).value,10);
+    out[pair[0]]=isFinite(v)?Math.max(0,Math.min(300,v)):100;
+  });
+  return out;
+}
+function tuningWrite(game,values){
+  TUNING_KEYS.forEach(function(pair){
+    var v=values[pair[0]];
+    tuningInput(game,pair[0]).value=v;
+    tuningRange(game,pair[0]).value=v;
+  });
+}
+function tuningSummary(game,values){
+  return TUNING_KEYS.map(function(pair){
+    var old=tuningSaved&&tuningSaved[game]?tuningSaved[game][pair[0]]:100;
+    return pair[1]+" "+old+"% → "+values[pair[0]]+"%";
+  }).join("；");
+}
+function renderTuning(data){
+  tuningSaved=data.tuning||{};
+  $("tuningUpdatedAt").textContent=data.updatedAt
+    ?"上次修改："+fmtTime(data.updatedAt)+"（保存后下一局立即生效）"
+    :"尚未修改过，当前全部为默认 100%。";
+  $("tuningGames").innerHTML=TUNING_GAMES.map(function(g){
+    var game=g[0],values=tuningSaved[game]||{hit:100,wild:100,high:100,free:100};
+    var rows=TUNING_KEYS.map(function(pair){
+      var key=pair[0];
+      return '<div class="tune-row"><label>'+pair[1]+'</label>'
+        +'<input type="range" min="0" max="300" step="1" value="'+values[key]+'" data-tune-range="'+game+"-"+key+'" aria-label="'+pair[1]+'">'
+        +'<input type="number" min="0" max="300" step="1" value="'+values[key]+'" data-tune-num="'+game+"-"+key+'" inputmode="numeric" aria-label="'+pair[1]+'百分比">'
+        +"</div>";
+    }).join("");
+    var presets=TUNING_PRESETS.map(function(p,i){
+      return '<button class="subbtn" data-tune-preset="'+game+"-"+i+'">'+p[0]+"</button>";
+    }).join("");
+    return '<div class="tune-game"><h3>'+g[1]+'</h3>'
+      +'<div class="muted" style="font-size:12px">滑杆或数字输入，范围 0-300（%）；预设只填入，点保存才生效。</div>'
+      +rows
+      +'<div class="tune-presets">'+presets+"</div>"
+      +'<button class="main" data-tune-save="'+game+'">保存'+g[1].replace(/^[^ ]+ /,"")+"概率</button>"
+      +"</div>";
+  }).join("");
+  TUNING_GAMES.forEach(function(g){
+    var game=g[0];
+    TUNING_KEYS.forEach(function(pair){
+      var key=pair[0],range=tuningRange(game,key),num=tuningInput(game,key);
+      range.oninput=function(){num.value=range.value};
+      num.oninput=function(){
+        var v=parseInt(num.value,10);
+        if(isFinite(v))range.value=Math.max(0,Math.min(300,v));
+      };
+      num.onchange=function(){
+        var v=parseInt(num.value,10);
+        if(!isFinite(v))v=100;
+        v=Math.max(0,Math.min(300,v));num.value=v;range.value=v;
+      };
+    });
+  });
+  document.querySelectorAll("[data-tune-preset]").forEach(function(btn){
+    btn.onclick=function(){
+      var parts=btn.dataset.tunePreset.split("-"),game=parts[0],preset=TUNING_PRESETS[Number(parts[1])];
+      var values={};
+      TUNING_KEYS.forEach(function(pair,i){values[pair[0]]=preset[1][i]});
+      tuningWrite(game,values);
+      showMsg("已填入「"+preset[0]+"」预设（未保存），确认后点保存按钮生效。");
+    };
+  });
+  document.querySelectorAll("[data-tune-save]").forEach(function(btn){
+    btn.onclick=function(){saveTuning(btn.dataset.tuneSave,btn)};
+  });
+}
+async function loadTuning(){
+  try{
+    var data=await api({action:"slotTuningGet"});
+    renderTuning(data);
+  }catch(e){
+    $("tuningUpdatedAt").textContent="调控值加载失败："+e.message;
+  }
+}
+async function saveTuning(game,btn){
+  var values=tuningRead(game);
+  tuningWrite(game,values);
+  var name=(TUNING_GAMES.filter(function(g){return g[0]===game})[0]||[])[1]||game;
+  if(!confirm("确认保存 "+name+" 概率调控？\n"+tuningSummary(game,values)+"\n保存后下一局旋转立即生效。"))return;
+  var key=game+JSON.stringify(values);
+  if(!tuningPending[game]||tuningPending[game].key!==key){
+    tuningPending[game]={key:key,requestId:requestId()};
+  }
+  setLoading(btn,true,"保存中…");
+  try{
+    var data=await api({action:"slotTuningSet",game:game,values:values,requestId:tuningPending[game].requestId});
+    tuningPending[game]=null;
+    renderTuning(data);
+    showMsg(data.message||"概率调控已保存，下一局立即生效");
+  }catch(e){
+    showMsg(e.message+"（如网络中断，可保持数值不变再次保存，系统不会重复应用）",true);
+  }finally{setLoading(btn,false)}
+}
+$("tuningResetBtn").onclick=async function(){
+  if(!confirm("确认三款老虎机全部恢复默认 100%？保存后下一局立即生效。"))return;
+  var btn=this;
+  var key="reset-all";
+  if(!tuningPending.all||tuningPending.all.key!==key){
+    tuningPending.all={key:key,requestId:requestId()};
+  }
+  var tuning={};
+  TUNING_GAMES.forEach(function(g){tuning[g[0]]={hit:100,wild:100,high:100,free:100}});
+  setLoading(btn,true,"恢复中…");
+  try{
+    var data=await api({action:"slotTuningSet",tuning:tuning,requestId:tuningPending.all.requestId});
+    tuningPending.all=null;
+    renderTuning(data);
+    showMsg(data.message||"已全部恢复默认 100%");
+  }catch(e){
+    showMsg(e.message+"（如网络中断，可再次点击，系统不会重复应用）",true);
+  }finally{setLoading(btn,false);btn.textContent="一键全部恢复默认（100%）"}
+};
+
 check();
 </script>
 </body>
