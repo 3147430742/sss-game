@@ -908,7 +908,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <span class="sum" id="gFreeSum">免费旋转已赢 ¥ 0.00</span>
 </div>
 <div class="g-buyrow">
-<button class="g-buy" id="gBuy">购买<br>奖金游戏<small id="gBuyPrice">¥ 75.00</small></button>
+<button class="g-buy" id="gBuy">购买<br>奖金游戏<small id="gBuyPrice">¥ 13.00</small></button>
 </div>
 <div class="g-console">
 <div class="g-statusbar">
@@ -2312,7 +2312,7 @@ var MJ_COLORS={J:"#128a2a",Q:"#1e4fa8",K:"#1e4fa8",A:"#1e4fa8",pistol:"#128a2a",
 var MJ_LADDER=[1,2,4,8,16,32,64,128,256,512,1024,2048];
 var MJ_FREE_LADDER=[16,32,64,128,256,512,1024,2048];
 var CONFIG={
- nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:8,perExtra:3,maxFree:50,buyFree:true,barrel:true,freeDouble:true,multLadder:null,payScale:100,theme:"theme-nr"},
+ nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:8,perExtra:3,maxFree:50,buyFree:true,buyFreeMult:13,barrel:true,freeDouble:true,multLadder:null,payScale:100,theme:"theme-nr"},
  mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0,4,5],gildTransform:"wild",gildTransformCols:[1,2,3],freeGildForceCols:[],freeEnabled:true,scatterEnabled:true,baseFree:12,perExtra:2,maxFree:30,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,freeMultLadder:MJ_FREE_LADDER,payScale:50,theme:"theme-mj"},
  mf:{key:"mf",title:"黑帮风云 · 娱乐",rows:4,rowsArr:[3,3,4,4,4,4],noWildCols:[0],noGildCols:[0,1],gildTransform:"wild",gildTransformCols:[2,3,4,5],freeGildForceCols:[],freeEnabled:true,scatterEnabled:true,baseFree:15,perExtra:2,maxFree:50,buyFree:true,buyFreeMult:50,barrel:false,freeDouble:false,multLadder:null,payScale:1,theme:"theme-mf"}
 };
@@ -2986,7 +2986,7 @@ function showPaytable(){
  ?'<p>麻将夺宝：连锁倍率 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048；第一列不生成金色；无免费旋转、无胡牌符号；第2~6列可出百搭。</p>'
  :'<p>NEON REELS：第一列无百搭；金边图案在第2~6列中奖消除时转为百搭；出现3个勋章触发8次免费旋转，免费旋转中再出现3个勋章追加次数；连锁倍率逐级 +1，免费旋转带酒桶倍率并双倍。</p>')+
  '<p>极低概率幸运事件：SSS 暴富（额外 20~60 倍奖励）。</p>'+
- '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×75）。旧版赔付倍数保持不变，但中奖、连锁、百搭和免费旋转形成概率已调低，长期返奖低于旧版。</p>'+
+ '<p>麻将夺宝无购买免费旋转，NEON REELS 可购买（投注×13）。旧版赔付倍数保持不变；中奖形成概率已上调（小奖更常见），连锁延续相应平衡。</p>'+
  '<p>共享房间奖金：三款老虎机所有玩家共用一个周期，玩家累计净输达到 ¥250,000 后自动瓜分 ¥100,000，按本周期有效投注比例分配；购买免费旋转按购买价计入，免费旋转派彩会降低累计净输。</p>'+
  '<p>输额补偿：本周期累计净输每满 ¥5,000 排队一次，下一次付费投注后自动发放 ¥500～¥1,500，2% 概率发放 ¥5,500～¥7,500。</p>'+
  '<button class="btn" style="margin-top:10px" onclick="document.getElementById(\'gModal\').hidden=true">关闭</button>';
@@ -4140,7 +4140,7 @@ function installApp(){
  $("gmCloud").onclick=function(){cloudUpdate(true);};
  $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×75），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
 $("launchMf").onclick=function(){openGame("mf");};
@@ -4180,6 +4180,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261231-mafia-ui-hd";</script>
+<script>window.SSS_BUILD="20261231-slots-rtp-boost";</script>
 </body>
 </html>
