@@ -74,9 +74,13 @@ async function handleSpin(request, env, user, payload) {
 
   const cgError = requireCgBound(user);
   if (cgError) return cgError;
-  const isFree = game === "nr" && Number(user.free_left || 0) > 0;
+  // NEON 与麻将夺宝各自独立的免费旋转状态。
+  const freeLeftOf = game === "mj" ? Number(user.mj_free_left || 0) : Number(user.free_left || 0);
+  const freeBetOf =
+    game === "mj" ? Number(user.mj_free_bet_cents || 0) : Number(user.free_bet_cents || 0);
+  const isFree = freeLeftOf > 0;
   const mode = isFree ? "free" : "base";
-  const betCents = isFree ? Number(user.free_bet_cents || 0) : Number(payload?.betCents);
+  const betCents = isFree ? freeBetOf : Number(payload?.betCents);
   if (!BET_LEVELS_CENTS.includes(betCents)) {
     return apiError("BAD_BET", "投注金额不正确", 400);
   }
@@ -85,9 +89,10 @@ async function handleSpin(request, env, user, payload) {
   }
 
   const result = settleSlot(game, betCents, mode);
-  const previousFreeLeft = Number(user.free_left || 0);
-  const previousFreeBet = Number(user.free_bet_cents || 0);
-  const previousFreeWin = Number(user.free_win_cents || 0);
+  const previousFreeLeft = freeLeftOf;
+  const previousFreeBet = freeBetOf;
+  const previousFreeWin =
+    game === "mj" ? Number(user.mj_free_win_cents || 0) : Number(user.free_win_cents || 0);
 
   let newFreeLeft;
   let newFreeBetCents;
@@ -96,16 +101,32 @@ async function handleSpin(request, env, user, payload) {
     newFreeLeft = Math.max(0, previousFreeLeft - 1 + result.freeSpins);
     newFreeBetCents = newFreeLeft > 0 ? betCents : 0;
     newFreeWinCents = previousFreeWin + result.totalCents;
-  } else if (game === "nr" && result.freeSpins > 0) {
+  } else if (result.freeSpins > 0) {
     newFreeLeft = result.freeSpins;
     newFreeBetCents = betCents;
     newFreeWinCents = 0;
   } else {
-    // 麻将夺宝不改变 NEON 已保存的免费旋转状态。
     newFreeLeft = previousFreeLeft;
     newFreeBetCents = previousFreeBet;
     newFreeWinCents = previousFreeWin;
   }
+  // 只写本游戏的免费状态列，另一游戏状态不被覆盖（commitRound 动态列）。
+  const freeStateOptions =
+    game === "mj"
+      ? {
+          expectedMjFreeLeft: previousFreeLeft,
+          expectedMjFreeBetCents: previousFreeBet,
+          newMjFreeLeft: newFreeLeft,
+          newMjFreeBetCents: newFreeBetCents,
+          newMjFreeWinCents: newFreeWinCents,
+        }
+      : {
+          expectedFreeLeft: previousFreeLeft,
+          expectedFreeBetCents: previousFreeBet,
+          newFreeLeft,
+          newFreeBetCents,
+          newFreeWinCents,
+        };
 
   const deltaCents = isFree ? result.totalCents : result.totalCents - betCents;
   const committed = await commitRound(env.DB, {
@@ -117,11 +138,7 @@ async function handleSpin(request, env, user, payload) {
     deltaCents,
     result,
     requireBalanceCents: isFree ? 0 : betCents,
-    expectedFreeLeft: previousFreeLeft,
-    expectedFreeBetCents: previousFreeBet,
-    newFreeLeft,
-    newFreeBetCents,
-    newFreeWinCents,
+    ...freeStateOptions,
     ledgerType: isFree ? "slot_free_spin" : "slot_spin",
     metadata: { game, mode, betCents, winCents: result.totalCents, freeSpins: result.freeSpins },
   });
