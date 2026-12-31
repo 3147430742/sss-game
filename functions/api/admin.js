@@ -5,6 +5,7 @@ import {
   base64Url,
   checkRateLimit,
   ensureSchema,
+  getSlotTuning,
   grantSupportQuota,
   json,
   parseCookies,
@@ -12,9 +13,11 @@ import {
   publicExchangeRequest,
   randomBytes,
   requireSameOrigin,
+  setSlotTuning,
   sha256Hex,
   slotRoomAdminData,
   timingSafeEqual,
+  validateSlotTuningPatch,
   validateUsername,
   validRequestId,
 } from "../_lib/shared.js";
@@ -1395,6 +1398,38 @@ async function settleHouseBanker(request, env, payload) {
   });
 }
 
+
+/* ---------- 老虎机概率实时调控（仅管理员，玩家端不下发） ---------- */
+async function slotTuningGet(env) {
+  const { tuning, updatedAt } = await getSlotTuning(env.DB);
+  return json({ ok: true, tuning, updatedAt });
+}
+
+async function slotTuningSet(env, payload) {
+  if (!validRequestId(payload?.requestId)) {
+    return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  }
+  // 支持 {tuning:{nr:{...}}} 部分更新，或 {game:"nr", values:{...}} 单款保存。
+  let patch = payload?.tuning;
+  if (!patch && payload?.game && payload?.values) {
+    patch = { [String(payload.game)]: payload.values };
+  }
+  const validated = validateSlotTuningPatch(patch);
+  if (!validated) {
+    return apiError("BAD_TUNING", "调控参数不正确：每项须为 0-300 的整数百分比", 400);
+  }
+  const result = await setSlotTuning(env.DB, validated, payload.requestId);
+  return json({
+    ok: true,
+    tuning: result.tuning,
+    updatedAt: result.updatedAt,
+    duplicate: result.duplicate,
+    message: result.duplicate
+      ? "该次保存已生效（重复请求未重复应用）"
+      : "概率调控已保存，下一局旋转立即生效",
+  });
+}
+
 export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
@@ -1438,6 +1473,8 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
     if (payload?.action === "houseSettle") return settleHouseBanker(request, env, payload);
     if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
+    if (payload?.action === "slotTuningGet") return slotTuningGet(env);
+    if (payload?.action === "slotTuningSet") return slotTuningSet(env, payload);
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);

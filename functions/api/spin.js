@@ -4,6 +4,7 @@ import {
   checkRateLimit,
   commitRound,
   getRound,
+  getSlotTuning,
   getUserById,
   json,
   parseJsonBody,
@@ -14,6 +15,7 @@ import {
   requireUser,
   roundResult,
   slotRoomState,
+  slotTuningFactors,
   stateForUser,
   validRequestId,
 } from "../_lib/shared.js";
@@ -106,7 +108,12 @@ async function handleSpin(request, env, user, payload) {
     return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
   }
 
-  const result = game === "mf" ? settleMafia(betCents, mode) : settleSlot(game, betCents, mode);
+  // 概率实时调控：每局直接读 D1，后台保存后下一局立即生效（不下发给玩家端）。
+  const { tuning } = await getSlotTuning(env.DB);
+  const factors = slotTuningFactors(tuning, game);
+  const result = game === "mf"
+    ? settleMafia(betCents, mode, { tuning: factors })
+    : settleSlot(game, betCents, mode, factors);
   const previousFreeLeft = freeLeftOf;
   const previousFreeBet = freeBetOf;
   const previousFreeWin = Number(user[fs.win] || 0);
