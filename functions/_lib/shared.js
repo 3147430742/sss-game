@@ -26,7 +26,7 @@ export const SLOT_LOSS_COMPENSATION_MAX_CENTS = 150000;
 export const SLOT_LOSS_COMPENSATION_JACKPOT_MIN_CENTS = 550000;
 export const SLOT_LOSS_COMPENSATION_JACKPOT_MAX_CENTS = 750000;
 export const SLOT_LOSS_COMPENSATION_JACKPOT_BPS = 200;
-const SLOT_ROOM_GAMES = ["nr", "mj", "nr-buy"];
+const SLOT_ROOM_GAMES = ["nr", "mj", "mf", "nr-buy", "mf-buy"];
 
 // UID / 下级 / 58 扶持 / 返水（2026-12-31 Xin 确认口径）。
 export const SUPPORT58_CENTS = 5800;
@@ -196,6 +196,9 @@ export async function ensureSchema(db) {
           mj_free_left INTEGER NOT NULL DEFAULT 0 CHECK (mj_free_left >= 0),
           mj_free_bet_cents INTEGER NOT NULL DEFAULT 0,
           mj_free_win_cents INTEGER NOT NULL DEFAULT 0,
+          mf_free_left INTEGER NOT NULL DEFAULT 0 CHECK (mf_free_left >= 0),
+          mf_free_bet_cents INTEGER NOT NULL DEFAULT 0,
+          mf_free_win_cents INTEGER NOT NULL DEFAULT 0,
           last_round_id TEXT,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
@@ -481,6 +484,10 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "users", "mj_free_left", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "users", "mj_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "users", "mj_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
+      // 黑帮风云独立免费旋转状态（与 NEON / 麻将夺宝分开，互不干扰）。
+      await addColumnIfMissing(db, "users", "mf_free_left", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "users", "mf_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "users", "mf_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -640,6 +647,9 @@ export function publicUser(user) {
     mjFreeLeft: Number(user.mj_free_left || 0),
     mjFreeBetCents: Number(user.mj_free_bet_cents || 0),
     mjFreeWinCents: Number(user.mj_free_win_cents || 0),
+    mfFreeLeft: Number(user.mf_free_left || 0),
+    mfFreeBetCents: Number(user.mf_free_bet_cents || 0),
+    mfFreeWinCents: Number(user.mf_free_win_cents || 0),
   };
 }
 
@@ -1003,7 +1013,7 @@ async function accountSlotRoomRoundInternal(db, requestId) {
            FROM game_rounds gr
            JOIN slot_room_cycles c ON c.open_key = 1 AND c.status = 'active'
            WHERE gr.request_id = ? AND gr.applied = 1
-             AND gr.game IN ('nr', 'mj', 'nr-buy') AND gr.created_at >= ?
+             AND gr.game IN ('nr', 'mj', 'mf', 'nr-buy', 'mf-buy') AND gr.created_at >= ?
            ON CONFLICT(request_id) DO NOTHING`,
         )
         .bind(claimId, now, requestId, startedAt),
@@ -1078,7 +1088,7 @@ export async function reconcileSlotRoomRounds(db, limit = 100) {
       `SELECT gr.request_id
        FROM game_rounds gr
        LEFT JOIN slot_room_rounds srr ON srr.request_id = gr.request_id
-       WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'nr-buy')
+       WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'mf', 'nr-buy', 'mf-buy')
          AND gr.created_at >= ? AND srr.request_id IS NULL
        ORDER BY gr.created_at ASC, gr.request_id ASC
        LIMIT ?`,
@@ -1550,7 +1560,7 @@ export async function slotRoomAdminData(db) {
         `SELECT COUNT(*) AS n
          FROM game_rounds gr
          LEFT JOIN slot_room_rounds srr ON srr.request_id = gr.request_id
-         WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'nr-buy')
+         WHERE gr.applied = 1 AND gr.game IN ('nr', 'mj', 'mf', 'nr-buy', 'mf-buy')
            AND gr.created_at >= ? AND srr.request_id IS NULL`,
       )
       .bind(startedAt),
@@ -2306,6 +2316,11 @@ export async function commitRound(db, options) {
     newMjFreeLeft,
     newMjFreeBetCents,
     newMjFreeWinCents,
+    expectedMfFreeLeft = null,
+    expectedMfFreeBetCents = null,
+    newMfFreeLeft,
+    newMfFreeBetCents,
+    newMfFreeWinCents,
     ledgerType,
     metadata = {},
   } = options;
@@ -2338,6 +2353,14 @@ export async function commitRound(db, options) {
       newMjFreeWinCents ?? Number(user.mj_free_win_cents || 0),
     );
   }
+  if (newMfFreeLeft !== undefined) {
+    freeSets.push("mf_free_left = ?", "mf_free_bet_cents = ?", "mf_free_win_cents = ?");
+    freeSetBind.push(
+      newMfFreeLeft,
+      newMfFreeBetCents ?? Number(user.mf_free_bet_cents || 0),
+      newMfFreeWinCents ?? Number(user.mf_free_win_cents || 0),
+    );
+  }
   let freeGuard = "";
   const freeGuardBind = [];
   if (expectedFreeLeft !== null) {
@@ -2349,6 +2372,13 @@ export async function commitRound(db, options) {
     freeGuardBind.push(
       expectedMjFreeLeft,
       expectedMjFreeBetCents ?? Number(user.mj_free_bet_cents || 0),
+    );
+  }
+  if (expectedMfFreeLeft !== null) {
+    freeGuard += " AND mf_free_left = ? AND mf_free_bet_cents = ?";
+    freeGuardBind.push(
+      expectedMfFreeLeft,
+      expectedMfFreeBetCents ?? Number(user.mf_free_bet_cents || 0),
     );
   }
   const userBind = [
