@@ -982,10 +982,10 @@ async function houseAggregate(db, start, end) {
     dailyNetCents 正=庄家净盈。返回单人/全桌/单局最坏敞口上限（分）。 */
 export function dtRiskTier(dailyNetCents) {
   const net = Number(dailyNetCents || 0);
-  if (net <= -5000000) return { tier: "tight2", label: "收紧二档（当日净亏≥¥50,000）", maxUserCents: 250000, maxTableCents: 1250000, exposureCapCents: 500000 };
-  if (net <= -2000000) return { tier: "tight1", label: "收紧一档（当日净亏≥¥20,000）", maxUserCents: 500000, maxTableCents: 2500000, exposureCapCents: 1000000 };
-  if (net >= 5000000) return { tier: "loose", label: "放宽档（当日净盈≥¥50,000）", maxUserCents: 1500000, maxTableCents: 7500000, exposureCapCents: 3000000 };
-  return { tier: "normal", label: "正常档", maxUserCents: 1000000, maxTableCents: 5000000, exposureCapCents: 2000000 };
+  if (net <= -5000000) return { tier: "tight2", label: "收紧二档（当日净亏≥¥50,000）", maxUserCents: 250000, maxTableCents: 2500000, exposureCapCents: 1000000 };
+  if (net <= -2000000) return { tier: "tight1", label: "收紧一档（当日净亏≥¥20,000）", maxUserCents: 500000, maxTableCents: 5000000, exposureCapCents: 2000000 };
+  if (net >= 5000000) return { tier: "loose", label: "放宽档（当日净盈≥¥50,000）", maxUserCents: 1500000, maxTableCents: 15000000, exposureCapCents: 6000000 };
+  return { tier: "normal", label: "正常档", maxUserCents: 1000000, maxTableCents: 10000000, exposureCapCents: 4000000 };
 }
 
 export async function houseStats(db, rangeKey = "today", now = Date.now()) {
@@ -3657,8 +3657,6 @@ export function maskStageName(username) {
    服务器按局号/期号确定性生成，所有玩家看到一致；仅用于营造人气。
    绝不写入 users/ledger/game_rounds，不进流水/返水/庄家输赢/爆奖统计/敞口风控，
    不影响真人派彩与限额。后台庄家数据保持真人口径。 */
-const DISPLAY_BOT_SURNAMES = ["王","李","张","刘","陈","杨","黄","周","吴","徐","孙","胡","朱","高","林","何","郭","罗","梁","宋","郑","谢","韩","唐","冯","于","董","萧","程","曹","袁","邓","许","傅","沈","曾","彭","吕","苏","卢"];
-const DISPLAY_BOT_GIVEN = ["强","伟","磊","洋","艳","勇","杰","涛","明","超","雪","晨","子涵","浩然","雨泽","欣怡","梓萱","一诺","宇轩","子墨","可馨","思远","嘉豪","梦琪","天宇","若曦","子豪","雨桐","浩宇","欣妍","子睿","语嫣","晨阳","佳怡","子轩","若琳","天翔","诗涵","子谦","雅婷"];
 export function displayBotRng(seedKey) {
   let h = 2166136261 >>> 0;
   const str = String(seedKey);
@@ -3676,9 +3674,17 @@ export function displayBotRng(seedKey) {
   };
 }
 export function displayBotName(rng) {
-  const surname = DISPLAY_BOT_SURNAMES[Math.floor(rng() * DISPLAY_BOT_SURNAMES.length)];
-  const given = DISPLAY_BOT_GIVEN[Math.floor(rng() * DISPLAY_BOT_GIVEN.length)];
-  return maskStageName(surname + given);
+  // 随机英文字母+数字名：6-8 位、首位字母、至少含 1 个数字（如 k7x2p9）。
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const chars = letters + "0123456789";
+  const len = 6 + Math.floor(rng() * 3);
+  let name = letters[Math.floor(rng() * letters.length)];
+  for (let i = 1; i < len; i += 1) name += chars[Math.floor(rng() * chars.length)];
+  if (!/[0-9]/.test(name)) {
+    const pos = 1 + Math.floor(rng() * (len - 1));
+    name = name.slice(0, pos) + String(Math.floor(rng() * 10)) + name.slice(pos + 1);
+  }
+  return name;
 }
 /** 金额分布贴近真人：多小额、少大额（整元，单位分）。 */
 export function displayBotAmountCents(rng) {

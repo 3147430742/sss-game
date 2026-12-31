@@ -34,8 +34,19 @@ export const MAHJONG_VARIANTS = {
   hongzhong: "红中麻将",
   xuezhan: "血战到底",
 };
-const BOT_NAMES = ["阿强", "小美", "老陈", "阿杰", "丽丽", "大勇", "小雪", "阿峰", "婷婷", "老王"];
-const BOT_AVATARS = ["强", "美", "陈", "杰", "丽", "勇", "雪", "峰", "婷", "王"];
+// 机器人补位名字：随机英文字母+数字（6-8 位、首位字母、至少含 1 个数字，如 k7x2p9）。
+function randomBotName() {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const chars = letters + "0123456789";
+  const len = 6 + randInt(3);
+  let name = letters[randInt(letters.length)];
+  for (let i = 1; i < len; i += 1) name += chars[randInt(chars.length)];
+  if (!/[0-9]/.test(name)) {
+    const pos = 1 + randInt(len - 1);
+    name = name.slice(0, pos) + String(randInt(10)) + name.slice(pos + 1);
+  }
+  return name;
+}
 // 系统预设门槛档位：玩家只能选档快速匹配，不能创建房间/用房间码。
 export const ROOM_TIERS = {
   experience: { key: "experience", name: "体验场", buyinCents: 10000, baseBetCents: 100, maxBetCents: 100000 },
@@ -99,12 +110,12 @@ function makeHuman(seat, userId, name, chips, now) {
   };
 }
 function makeBot(seat, usedNames, chips = 100000) {
-  let idx = randInt(BOT_NAMES.length);
-  while (usedNames.has(BOT_NAMES[idx])) idx = (idx + 1) % BOT_NAMES.length;
-  usedNames.add(BOT_NAMES[idx]);
+  let name = randomBotName();
+  while (usedNames.has(name)) name = randomBotName();
+  usedNames.add(name);
   return {
-    seat, userId: null, botId: `bot-${seat}-${BOT_NAMES[idx]}`,
-    name: BOT_NAMES[idx], avatar: BOT_AVATARS[idx], isBot: true,
+    seat, userId: null, botId: `bot-${seat}-${name}`,
+    name, avatar: name.slice(0, 1).toUpperCase(), isBot: true,
     chips, buyinTotal: chips,
     ready: true, connected: true, lastSeen: Date.now(), leaving: false,
     personality: pick(["稳健", "激进", "跟注", "谨慎"]),
