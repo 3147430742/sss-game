@@ -556,6 +556,49 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .entrance-tip{font-size:13px;color:#cbb8ff;animation:entranceRise .6s .9s both}
 @media (prefers-reduced-motion:reduce){.entrance-splash:before,.entrance-splash:after,.entrance-badge,.entrance-badge:after,.entrance-title,.entrance-slogan,.entrance-fill,.entrance-tip{animation-duration:.01ms!important;animation-delay:0ms!important}}
 
+
+/* 麻将夺宝“胡”与百搭：无白牌底，火焰红金字 / 金元宝 */
+.mj-tile.scatter,.mj-tile.wild{background:transparent;border-color:transparent;box-shadow:none}
+.mj-tile.scatter::after,.mj-tile.wild::after{display:none}
+.mj-tile.scatter svg{filter:drop-shadow(0 0 7px rgba(255,120,20,.95)) drop-shadow(0 3px 5px rgba(0,0,0,.55));overflow:visible}
+.mj-tile.wild svg{filter:drop-shadow(0 0 6px rgba(255,209,92,.85)) drop-shadow(0 3px 5px rgba(0,0,0,.5));overflow:visible}
+.mj-tile.gold{background:linear-gradient(180deg,#fff6c8,#ffd83d 52%,#e8a81c);border-color:#fff2c8}
+.mj-tile.scatter.scatter-zoom{animation:animHuZoom .95s cubic-bezier(.18,1.5,.3,1) both!important}
+@keyframes animHuZoom{0%{transform:scale(1)}45%{transform:scale(1.55) rotate(-5deg)}72%{transform:scale(1.28) rotate(3deg)}100%{transform:scale(1.2)}}
+.g-free-overlay.mj-hu{background:radial-gradient(100% 60% at 50% 0%,#8e1f12 0%,#4a1408 48%,#160604 100%)}
+.g-free-overlay.mj-hu .g-free-ship{display:none}
+.g-hu-big{display:none;text-align:center;font-size:clamp(84px,24vw,132px);line-height:1.05;font-weight:1000;color:#ffdf6b;text-shadow:0 0 34px rgba(255,110,10,.95),0 5px 0 #b80f0f,0 12px 34px rgba(0,0,0,.7);animation:animHuBig .9s cubic-bezier(.18,1.5,.3,1) both}
+.g-free-overlay.mj-hu .g-hu-big{display:block}
+@keyframes animHuBig{0%{transform:scale(.3) rotate(-14deg);opacity:0}62%{transform:scale(1.18) rotate(4deg);opacity:1}100%{transform:scale(1) rotate(-2deg);opacity:1}}
+.g-multbar b.free-start{color:#ffb020}
+/* 麻将赔付表（按参考图：深灰蓝底 + 底部五按钮导航） */
+.g-modal.mj-pay-modal{padding:0;background:#23232e;border-radius:20px;place-items:stretch}
+.g-sheet.mj-pay-sheet{max-height:none;height:100%;background:#23232e;border:0;border-radius:20px;padding:0;display:flex;flex-direction:column;overflow:hidden;color:#e8e8ee;font-size:14px;line-height:1.65}
+.mj-pay-head{display:flex;align-items:center;gap:12px;padding:16px 18px 12px;background:#2a2a36;flex:none}
+.mj-pay-logo{width:52px;height:52px;border-radius:50%;flex:none;display:grid;place-items:center;text-align:center;background:radial-gradient(circle at 38% 30%,#ffe9a8,#d9a441 55%,#7a4a10);color:#3a2404;font-weight:1000;font-size:13px;line-height:1.1;border:2px solid rgba(255,233,168,.7)}
+.mj-pay-logo span{display:block;font-size:9px;letter-spacing:2px}
+.mj-pay-head h3{flex:1;text-align:center;margin:0!important;color:#fff!important;font-size:21px!important;font-weight:600;letter-spacing:2px}
+.mj-pay-spacer{width:52px;flex:none}
+.mj-pay-scroll{flex:1;overflow:auto;padding:14px 22px 22px;-webkit-overflow-scrolling:touch}
+.mj-pay-scroll h4{text-align:center;color:#fff;font-size:18px;font-weight:600;margin:20px 0 14px;letter-spacing:1px}
+.mj-pay-scroll hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:20px 0 4px}
+.mj-pay-bullet{position:relative;padding-left:18px;color:#b9b9c6;margin:12px 0;font-size:14.5px}
+.mj-pay-bullet:before{content:"";position:absolute;left:0;top:9px;width:7px;height:7px;border-radius:50%;background:#9a9aa8}
+.mj-pay-board{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;max-width:330px;margin:6px auto 4px}
+.mj-pay-board .cell{aspect-ratio:.84;display:grid;place-items:center;min-width:0}
+.mj-pay-board .mj-tile{width:96%;height:96%}
+.mj-pay-ladder{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0}
+.mj-pay-ladder b{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);color:#d8d8e2;border-radius:8px;padding:3px 9px;font-size:13px}
+.mj-pay-ladder b.hot{color:#ffb020;border-color:rgba(255,176,32,.6);background:rgba(255,140,20,.12)}
+.mj-pay-symbols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.mj-pay-sym{background:rgba(255,255,255,.05);border-radius:12px;padding:10px 6px;text-align:center;color:#d8d8e2;font-size:12px}
+.mj-pay-sym .tilebox{width:56px;height:56px;margin:0 auto 5px}
+.mj-pay-nav{flex:none;display:grid;grid-template-columns:repeat(5,1fr);background:#2e2e3a;padding:12px 6px calc(12px + env(safe-area-inset-bottom))}
+.mj-pay-nav button{background:none;border:0;cursor:pointer;font-family:inherit;color:#9a9aa8;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:0}
+.mj-pay-nav .ic{width:52px;height:52px;border-radius:50%;background:#3d3d4c;display:grid;place-items:center;font-size:21px;color:#e8e8ee}
+.mj-pay-nav button.on{color:#f59e2e}
+.mj-pay-nav button.on .ic{background:#4a3a2c;color:#f59e2e}
+@media (max-width:420px){.mj-pay-scroll{padding:12px 16px 20px}.mj-pay-nav .ic{width:46px;height:46px;font-size:19px}}
 </style>
 </head>
 <body>
@@ -797,6 +840,8 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <linearGradient id="gWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b87c3e"/><stop offset="1" stop-color="#663c16"/></linearGradient>
 <linearGradient id="gSkin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d2ac"/><stop offset="1" stop-color="#e0a878"/></linearGradient>
 <linearGradient id="gBamboo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#57c46a"/><stop offset=".5" stop-color="#1f9e4a"/><stop offset="1" stop-color="#0d6e2e"/></linearGradient>
+<linearGradient id="gHuFire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".35" stop-color="#ffb020"/><stop offset=".7" stop-color="#f0441e"/><stop offset="1" stop-color="#b80f0f"/></linearGradient>
+<linearGradient id="gGoldIngot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c0"/><stop offset=".55" stop-color="#ffd15c"/><stop offset="1" stop-color="#c98a1b"/></linearGradient>
 <linearGradient id="gBird" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#57c46a"/><stop offset="1" stop-color="#14784a"/></linearGradient>
 </defs></svg>
 
@@ -869,7 +914,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </g>
 </svg>
 <div id="gFreeCoins"></div>
-<div class="g-free-head">
+<div class="g-free-head"><div class="g-hu-big" aria-hidden="true">胡</div>
 <h2 id="gFreeTitle">🎉 恭喜获得免费旋转！</h2>
 <p id="gFreeSub">共 10 次免费旋转</p>
 <div class="g-free-amt" id="gFreeAmt" hidden>¥ 0.00</div>
@@ -2184,15 +2229,25 @@ var MJ_LABELS={J:"一索",Q:"二筒",K:"三筒",A:"五筒",pistol:"三索",compa
 var MJ_COLORS={J:"#128a2a",Q:"#1e4fa8",K:"#1e4fa8",A:"#1e4fa8",pistol:"#128a2a",compass:"#128a2a",map:"#1e4fa8",cannon:"#c11f1f",wench:"#128a2a",captain:"#1e4fa8",wild:"#8a2a00",scatter:"#b22016"};
 
 var MJ_LADDER=[1,2,4,8,16,32,64,128,256,512,1024,2048];
+var MJ_FREE_LADDER=[16,32,64,128,256,512,1024,2048];
 var CONFIG={
  nr:{key:"nr",title:"NEON REELS · 娱乐",rows:6,noWildCols:[0],noGildCols:[],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[3],freeEnabled:true,scatterEnabled:true,baseFree:8,perExtra:3,maxFree:50,buyFree:true,barrel:true,freeDouble:true,multLadder:null,payScale:100,theme:"theme-nr"},
- mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0],gildTransform:"wild",gildTransformCols:[1,2,3,4,5],freeGildForceCols:[],freeEnabled:false,scatterEnabled:false,baseFree:0,perExtra:0,maxFree:0,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,payScale:50,theme:"theme-mj"}
+ mj:{key:"mj",title:"麻将夺宝 · 娱乐",rows:6,noWildCols:[0],noGildCols:[0,4,5],gildTransform:"wild",gildTransformCols:[1,2,3],freeGildForceCols:[],freeEnabled:true,scatterEnabled:true,baseFree:12,perExtra:2,maxFree:30,buyFree:false,barrel:false,freeDouble:false,multLadder:MJ_LADDER,freeMultLadder:MJ_FREE_LADDER,payScale:50,theme:"theme-mj"}
 };
 var REELS=6;
 var GILD_RATE=0.12,FREE_GILD_RATE=0.38;
 var BET_LEVELS=[100,200,500,1000,2000,5000,10000];
 var S={mode:"nr",cfg:CONFIG.nr,bet:100,busy:false,turbo:false,auto:0,autoTimer:null,freeLeft:0,balance:0,freeWinAcc:0,barrel:2,booted:false,lastMode:null};
 
+function freeStateOf(user){
+ if(!user)return{left:0,bet:0,win:0};
+ if(S.mode==="mj")return{left:Number(user.mjFreeLeft||0),bet:Number(user.mjFreeBetCents||0),win:Number(user.mjFreeWinCents||0)};
+ return{left:Number(user.freeLeft||0),bet:Number(user.freeBetCents||0),win:Number(user.freeWinCents||0)};
+}
+function syncFreeFromUser(user){
+ var f=freeStateOf(user);S.freeLeft=f.left;S.freeWinAcc=f.win;
+ if(f.left>0&&f.bet)S.bet=f.bet;
+}
 /* 图案权重仅用于转动动画的视觉随机，最终图案由服务器返回。 */
 
 function pick(weights){
@@ -2224,7 +2279,7 @@ function symHTML(key,gold){
  if(SYM_CACHE[ck])return SYM_CACHE[ck];
  var html;
  if(S.mode==="mj"){
- var cls="mj-tile";if(gold)cls+=" gold";if(key==="wild")cls+=" wild";if(key==="scatter")cls+=" scatter";
+ var cls="mj-tile";if(gold&&key!=="wild"&&key!=="scatter")cls+=" gold";if(key==="wild")cls+=" wild";if(key==="scatter")cls+=" scatter";
  html='<div class="'+cls+'"><svg viewBox="0 0 100 100"><g transform="translate(4 4) scale(0.92)">'+(MJ_ART[key]||"")+'</g></svg></div>';
  }else{
  var tier=SYMBOLS[key].tier;
@@ -2295,6 +2350,7 @@ function updateBuy(){
  btn.disabled=S.busy||!isLoggedIn()||S.freeLeft>0||S.balance<price;
 }
 function updateFreeBar(){
+ buildMultbar();
  var fb=$n("gFreebar");
  if(S.cfg.freeEnabled&&S.freeLeft>0){fb.hidden=false;$n("gFreeNum").textContent=S.freeLeft;$n("gFreeSum").textContent="免费旋转已赢 ¥ "+(S.freeWinAcc/100).toFixed(2);}
  else fb.hidden=true;
@@ -2416,13 +2472,14 @@ function showFreeOverlay(){
 }
 function hideFreeOverlay(){
  clearTimeout(freeOverlayTimer);
- var ov=$n("gFreeOverlay");ov.hidden=true;ov.classList.remove("ready");
+ var ov=$n("gFreeOverlay");ov.hidden=true;ov.classList.remove("ready");ov.classList.remove("mj-hu");
 }
 function showFreeIntro(count){
  S.busy=true;$n("gSpin").disabled=true;updateBuy();
  freeOverlayMode="intro";
- $n("gFreeTitle").textContent="🎉 恭喜获得免费旋转！";
- $n("gFreeSub").textContent="共 "+count+" 次免费旋转";
+ $n("gFreeOverlay").classList.toggle("mj-hu",S.mode==="mj");
+ $n("gFreeTitle").textContent=S.mode==="mj"?"胡！恭喜获得免费旋转":"🎉 恭喜获得免费旋转！";
+ $n("gFreeSub").textContent=S.mode==="mj"?("免费旋转 x"+count+" · 倍率 x16 起"):("共 "+count+" 次免费旋转");
  $n("gFreeAmt").hidden=true;
  $n("gFreeBtn").textContent="▶ 开始免费旋转";
  $n("gFreeHint").textContent="动画播放中，可随时点击开始";
@@ -2432,7 +2489,8 @@ function showSummary(amount){
  if(window.SFX)SFX.summary();
  S.busy=true;$n("gSpin").disabled=true;updateBuy();
  freeOverlayMode="claim";
- $n("gFreeTitle").textContent="🏆 免费旋转结束";
+ $n("gFreeOverlay").classList.toggle("mj-hu",S.mode==="mj");
+ $n("gFreeTitle").textContent=S.mode==="mj"?"胡！免费旋转结束":"🏆 免费旋转结束";
  $n("gFreeSub").textContent="本次免费旋转共赢";
  var amtEl=$n("gFreeAmt");amtEl.hidden=false;
  $n("gFreeBtn").textContent="🎁 领奖";
@@ -2512,8 +2570,9 @@ async function doSpin(){
  if(window.SFX)SFX.unlock();
  if(!requireLogin()){stopAuto();return;}
  var serverUser=ServerState.user;
- var mode=(S.mode==="nr"&&Number(serverUser.freeLeft||0)>0)?"free":"base";
- var betCents=mode==="free"?Number(serverUser.freeBetCents||0):S.bet;
+ var freeNow=freeStateOf(serverUser);
+ var mode=freeNow.left>0?"free":"base";
+ var betCents=mode==="free"?freeNow.bet:S.bet;
  if(mode==="base"&&S.balance<betCents){
  var aff=BET_LEVELS.filter(function(v){return v<=S.balance;});
  if(aff.length){S.bet=aff[aff.length-1];paint();setTimeout(doSpin,180);return;}
@@ -2560,7 +2619,7 @@ async function doSpin(){
  paint();updateFreeBar();updateBarrels();
  var pendingFree=null;
  if(mode==="base"&&res.freeSpins>0){
- gToast("获得 "+res.freeSpins+" 次免费旋转！",S.cfg.title,1800);
+ gToast(S.mode==="mj"?("胡！获得 "+res.freeSpins+" 次免费旋转"):("获得 "+res.freeSpins+" 次免费旋转！"),S.mode==="mj"?"倍率 x16 起":S.cfg.title,1800);
  pendingFree=false;
  }else if(mode==="free"&&res.freeSpins>0){
  gToast("免费旋转追加 +"+res.freeSpins,"剩余 "+S.freeLeft+" 次",1800);
@@ -2605,7 +2664,7 @@ async function doSpin(){
  S.busy=false;$n("gSpin").disabled=false;updateBuy();
  }
  if(summaryNext){
- var acc=ServerState.user?Number(ServerState.user.freeWinCents||0):S.freeWinAcc;
+ var acc=ServerState.user?freeStateOf(ServerState.user).win:S.freeWinAcc;
  updateFreeBar();
  showSummary(acc);
  }else if(introFree){
@@ -2662,7 +2721,108 @@ async function buyFree(){
  setTimeout(function(){showFreeIntro(count);},900);
 }
 function fmtPay(p){return String(Math.round(p*1000000)/1000000);}
+
+function closePaytable(){
+ $n("gModal").hidden=true;
+ $n("gModal").classList.remove("mj-pay-modal");
+ $n("gSheet").classList.remove("mj-pay-sheet");
+}
+function mjPayBoard(){
+ var cells=[
+  null,["compass",0],["compass",0],["J",0],null,
+  ["compass",0],["map",0],["compass",0],["scatter",0],["A",0],
+  ["J",0],["compass",0],["wild",0],["K",0],["Q",0],
+  ["J",0],["cannon",0],["K",0],["Q",1],["Q",0],
+  ["A",0],["Q",1],["wench",0],["J",0],["wench",0]
+ ];
+ return '<div class="mj-pay-board">'+cells.map(function(c){
+  return '<div class="cell">'+(c?symHTML(c[0],!!c[1]):"")+'</div>';
+ }).join("")+'</div>';
+}
+function mjLadderHtml(ladder,hotFirst){
+ return '<div class="mj-pay-ladder">'+ladder.map(function(m,i){
+  return '<b'+(hotFirst&&i===0?' class="hot"':"")+'>x'+m+'</b>';
+ }).join("")+'</div>';
+}
+function showMjPaytable(tab){
+ tab=tab||"pay";
+ var host=$n("gSheet");
+ $n("gModal").classList.add("mj-pay-modal");
+ host.classList.add("mj-pay-sheet");
+ var titles={pay:"赔付表",rules:"规则",history:"历史"};
+ var body="";
+ if(tab==="pay"){
+  var scale=S.cfg.payScale||1;
+  var cards=NAMES.map(function(k){
+   var lab=MJ_LABELS[k]||SYMBOLS[k].label,pp=SYMBOLS[k].pay;
+   var desc=k==="scatter"?"3 个起触发免费旋转<br>不参与连线":("3连 ×"+fmtPay(pp[0]*scale)+" · 4连 ×"+fmtPay(pp[1]*scale)+"<br>5连 ×"+fmtPay(pp[2]*scale)+" · 6连 ×"+fmtPay(pp[3]*scale));
+   return '<div class="mj-pay-sym"><div class="tilebox">'+symHTML(k,false)+'</div><b>'+esc(lab)+'</b><br>'+desc+'</div>';
+  }).join("");
+  body=
+  '<p class="mj-pay-bullet">金色麻将符号只出现在第2，第3，和第4转轴上。</p><hr>'+
+  '<h4>金色麻将符号</h4>'+mjPayBoard()+
+  '<p class="mj-pay-bullet">在任何旋转期间，第2、第3和/或第4转轴上的某些符号（不包括百搭符号和夺宝符号“胡”）将可能显示为金色。</p>'+
+  '<p class="mj-pay-bullet">在新符号跌落后的每一轮旋转中，上一轮赢奖中所涉及的金色麻将符号将被转换为百搭符号。</p><hr>'+
+  '<h4>奖金翻倍</h4>'+
+  '<p class="mj-pay-bullet">普通旋转连锁倍率依次翻倍：</p>'+mjLadderHtml(MJ_LADDER,false)+
+  '<p class="mj-pay-bullet">免费旋转连锁倍率从 <b style="color:#ffb020">x16</b> 开始翻倍：</p>'+mjLadderHtml(MJ_FREE_LADDER,true)+'<hr>'+
+  '<h4>夺宝符号「胡」</h4>'+
+  '<div style="width:92px;height:92px;margin:0 auto">'+symHTML("scatter",false)+'</div>'+
+  '<p class="mj-pay-bullet">任意位置同时出现 3 个「胡」触发 12 次免费旋转；每多 1 个胡再 +2 次（4 个 14 次、5 个 16 次、6 个 18 次）。免费旋转中再出现 3 个胡，同样追加 12 次起。</p>'+
+  '<p class="mj-pay-bullet">「胡」不参与连线，不会显示为金色，也不会转换为百搭。免费旋转投注锁定触发时的投注额，免费局不扣款。</p><hr>'+
+  '<h4>符号赔付</h4><div class="mj-pay-symbols">'+cards+'</div>'+
+  '<p class="mj-pay-bullet">赢分上限：投注低于 ¥100 时单局最高赢得投注的 3000 倍；投注达到 ¥100 时不封顶。</p>';
+ }else if(tab==="rules"){
+  body=
+  '<p class="mj-pay-bullet">前三列任意位置出现相同图案即中奖；第4~6列出现与前面列相同的图案即可升级 4/5/6 连。多个中奖图案赔付叠加，中奖图案消除后上方图案跌落补位并进入下一轮连锁。</p>'+
+  '<p class="mj-pay-bullet">百搭（金元宝）替代除「胡」外任意图案；第一列不出现百搭。</p>'+
+  '<p class="mj-pay-bullet">金色麻将符号只出现在第2、第3和第4转轴；中奖涉及的金色符号在下一轮跌落后转换为百搭。百搭和「胡」不会显示为金色。</p>'+
+  '<p class="mj-pay-bullet">任意位置同时出现 3 个「胡」触发 12 次免费旋转，每多 1 个胡 +2 次；免费旋转中可再次触发追加。免费旋转连锁倍率从 x16 开始翻倍，上限 x2048。</p>'+
+  '<p class="mj-pay-bullet">普通旋转连锁倍率：x1 / x2 / x4 / x8 / x16 / x32 / x64 / x128 / x256 / x512 / x1024 / x2048。</p>'+
+  '<p class="mj-pay-bullet">免费旋转与 NEON REELS 的免费旋转分开计算，互不影响；免费局不扣款，派彩计入余额与共享房间。</p>'+
+  '<p class="mj-pay-bullet">投注低于 ¥100 时单局最高赢得投注的 3000 倍；投注达到 ¥100 时不封顶。旧版赔付倍数保持不变，中奖、连锁、百搭和免费旋转形成概率已调低。</p>';
+ }else{
+  body='<div id="mjPayHistory"><p class="mj-pay-bullet">正在读取麻将夺宝记录…</p></div>';
+ }
+ var soundOn=window.SFX&&SFX.isOn();
+ var nav=[["sound",soundOn?"🔊":"🔇","声音"],["pay","∿","赔付表"],["rules","i","规则"],["history","↻","历史"],["exit","⎋","退出"]].map(function(n){
+  return '<button data-mjtab="'+n[0]+'"'+(tab===n[0]?' class="on"':"")+'><span class="ic">'+n[1]+'</span>'+n[2]+'</button>';
+ }).join("");
+ host.innerHTML=
+  '<div class="mj-pay-head"><div class="mj-pay-logo">SSS<span>娱乐</span></div><h3>'+titles[tab]+'</h3><span class="mj-pay-spacer"></span></div>'+
+  '<div class="mj-pay-scroll">'+body+'</div>'+
+  '<nav class="mj-pay-nav">'+nav+'</nav>';
+ $n("gModal").hidden=false;
+ host.querySelectorAll("[data-mjtab]").forEach(function(btn){
+  btn.onclick=function(){
+   var t=btn.dataset.mjtab;
+   if(t==="exit"){closePaytable();return;}
+   if(t==="sound"){
+    if(window.SFX){var on=SFX.toggle();var fs=document.getElementById("fsSfx");if(fs)fs.textContent=on?"🔊":"🔇";}
+    showMjPaytable(tab);return;
+   }
+   showMjPaytable(t);
+  };
+ });
+ if(tab==="history")loadMjHistory();
+}
+async function loadMjHistory(){
+ var el=$n("mjPayHistory");if(!el)return;
+ try{
+  var data=await apiRequest("/api/history?type=game&limit=50",{method:"GET"});
+  var rows=(data.items||data.history||[]).filter(function(r){return r.game==="mj";}).slice(0,20);
+  if(!rows.length){el.innerHTML='<p class="mj-pay-bullet">暂无麻将夺宝记录，完整流水可在「我的 — 流水」查看。</p>';return;}
+  el.innerHTML=rows.map(function(r){
+   var t=r.createdAt?new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}):"";
+   return '<p class="mj-pay-bullet">'+esc(t)+' · 投注 ¥'+(Number(r.betCents||0)/100).toFixed(2)+' · 派彩 ¥'+(Number(r.winCents||0)/100).toFixed(2)+'</p>';
+  }).join("");
+ }catch(e){
+  el.innerHTML='<p class="mj-pay-bullet">记录读取失败，完整流水可在「我的 — 流水」查看。</p>';
+ }
+}
+
 function showPaytable(){
+ if(S.mode==="mj"){showMjPaytable("pay");return;}
  var host=$n("gSheet");
  var scale=S.cfg.payScale||1;
  var list=NAMES.filter(function(k){return S.cfg.scatterEnabled||k!=="scatter";});
@@ -2705,13 +2865,14 @@ function bind(){
  }
  };
  $n("gPayBtn").onclick=showPaytable;
- $n("gRuleBtn").onclick=showPaytable;
- $n("gModal").addEventListener("click",function(e){if(e.target===$n("gModal"))$n("gModal").hidden=true;});
+ $n("gRuleBtn").onclick=function(){if(S.mode==="mj")showMjPaytable("rules");else showPaytable();};
+ $n("gModal").addEventListener("click",function(e){if(e.target===$n("gModal"))closePaytable();});
 }
 function buildMultbar(){
  var mb=$n("gMultbar");mb.innerHTML="";
  if(S.mode==="mj"){
- MJ_LADDER.forEach(function(m){var b=document.createElement("b");b.dataset.m=m;b.textContent="x"+m;mb.appendChild(b);});
+ var ladder=(S.freeLeft>0)?MJ_FREE_LADDER:MJ_LADDER;
+ ladder.forEach(function(m,i){var b=document.createElement("b");b.dataset.m=m;b.textContent="x"+m;if(S.freeLeft>0&&i===0)b.className="free-start";mb.appendChild(b);});
  }
 }
 function boot(mode){
@@ -2726,9 +2887,7 @@ function boot(mode){
  $n("gBuy").hidden=!S.cfg.buyFree;
  if(ServerState.user){
  S.balance=Number(ServerState.user.balanceCents||0);
- S.freeLeft=Number(ServerState.user.freeLeft||0);
- S.freeWinAcc=Number(ServerState.user.freeWinCents||0);
- if(mode==="nr"&&S.freeLeft>0&&ServerState.user.freeBetCents)S.bet=Number(ServerState.user.freeBetCents);
+ syncFreeFromUser(ServerState.user);
  }
  buildMultbar();
  buildReels();
@@ -2738,7 +2897,6 @@ function boot(mode){
  var col=[],goldCol=[];
  for(var r=0;r<S.cfg.rows;r++){
  var sym=pattern[(c*2+r)%pattern.length];
- if(mode==="mj"&&sym==="scatter")sym="J";
  col.push(sym);goldCol.push(false);
  }
  grid.push(col);gold.push(goldCol);
@@ -2753,9 +2911,7 @@ root.Game={
  syncServerState:function(user){
  if(user){
  S.balance=Number(user.balanceCents||0);
- S.freeLeft=Number(user.freeLeft||0);
- S.freeWinAcc=Number(user.freeWinCents||0);
- if(S.mode==="nr"&&S.freeLeft>0&&user.freeBetCents)S.bet=Number(user.freeBetCents);
+ syncFreeFromUser(user);
  }else{
  S.balance=0;S.freeLeft=0;S.freeWinAcc=0;
  }
@@ -2767,7 +2923,7 @@ root.Game={
 
 /* NEON 西部海盗手绘图案 + 麻将真牌面图案（与预览稿一致） */
 ART={"J": "\n    <path d=\"M36 20 h30 M51 20 v36 q0 17-17 17 q-14 0-16-12\" fill=\"none\" stroke=\"#1c0f04\" stroke-width=\"14\" stroke-linecap=\"round\" opacity=\".5\" transform=\"translate(2 2)\"/>\n    <path d=\"M36 20 h30 M51 20 v36 q0 17-17 17 q-14 0-16-12\" fill=\"none\" stroke=\"url(#gParchGold)\" stroke-width=\"12\" stroke-linecap=\"round\"/>\n    <path d=\"M22 82 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M39 92 a11 9 0 1 1 22 0\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"4.6\" stroke-linecap=\"round\"/>\n    <circle cx=\"38\" cy=\"86\" r=\"1.7\" fill=\"#2a1808\"/><circle cx=\"50\" cy=\"82.5\" r=\"1.7\" fill=\"#2a1808\"/><circle cx=\"62\" cy=\"86\" r=\"1.7\" fill=\"#2a1808\"/>", "Q": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">Q</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">Q</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M35 21.25 L37.25 5.5 L45.2 13 L50 1.0 L54.8 13 L62.75 5.5 L65 21.25 Z\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"42.5\" cy=\"17.5\" r=\"2.1\" fill=\"#b23a2e\"/><circle cx=\"50\" cy=\"17.5\" r=\"2.4\" fill=\"#2e7a72\"/><circle cx=\"57.5\" cy=\"17.5\" r=\"2.1\" fill=\"#b23a2e\"/>\n    <circle cx=\"76\" cy=\"80\" r=\"6\" fill=\"#b23a2e\" stroke=\"#5f1a12\" stroke-width=\"1.6\"/>\n    <path d=\"M72 76 q4-4 8 0 q-4 3-8 0Z\" fill=\"#d86a5e\"/>\n    <path d=\"M76 86 q-2 6-8 8\" fill=\"none\" stroke=\"#2e7a3e\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>", "K": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">K</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">K</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <path d=\"M34 21.8 L36.4 5.0 L44.88 13 L50 0.1999999999999993 L55.12 13 L63.6 5.0 L66 21.8 Z\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/><circle cx=\"42.0\" cy=\"17.8\" r=\"2.24\" fill=\"#b23a2e\"/><circle cx=\"50\" cy=\"17.8\" r=\"2.56\" fill=\"#2e7a72\"/><circle cx=\"58.0\" cy=\"17.8\" r=\"2.24\" fill=\"#b23a2e\"/>\n    <path d=\"M76 64 h14 v10 q0 10-7 14 q-7-4-7-14Z\" fill=\"#7a1f2e\" stroke=\"#c9a45c\" stroke-width=\"2.2\"/>\n    <path d=\"M83 68 v14 M77 72 h12\" stroke=\"#ffd873\" stroke-width=\"2.4\"/>", "A": "\n    <text x=\"52\" y=\"70\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"#1c0f04\" opacity=\".55\">A</text>\n    <text x=\"50\" y=\"68\" font-family=\"Georgia,serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\"\n      fill=\"url(#gParchGold)\" stroke=\"#2a1808\" stroke-width=\"1.6\">A</text>\n    <path d=\"M22 78 q28 7 56 0\" fill=\"none\" stroke=\"#c9a45c\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n    <polygon points=\"50.0,76.0 52.6,82.4 59.5,82.9 54.3,87.4 55.9,94.1 50.0,90.5 44.1,94.1 45.7,87.4 40.5,82.9 47.4,82.4\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/><circle cx=\"50\" cy=\"86\" r=\"3\" fill=\"#7a5210\"/>", "pistol": "\n    <g transform=\"rotate(-13 52 52)\">\n      <path d=\"M88 22 q10-8 14-2 q-6 2-8 8Z\" fill=\"#e8e2d2\" opacity=\".75\"/>\n      <path d=\"M92 30 q12-4 14 3 q-8 0-12 4Z\" fill=\"#e8e2d2\" opacity=\".5\"/>\n      <rect x=\"34\" y=\"27\" width=\"56\" height=\"13\" rx=\"5\" fill=\"url(#gSteel)\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <path d=\"M40 31 h44 M40 36 h44\" stroke=\"#39436b\" stroke-width=\"1.4\" opacity=\".7\"/>\n      <rect x=\"82\" y=\"24\" width=\"11\" height=\"19\" rx=\"3\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <rect x=\"38\" y=\"21\" width=\"36\" height=\"6\" rx=\"3\" fill=\"#39436b\"/>\n      <path d=\"M86 21 l3-8 7 2 -3 7Z\" fill=\"#d7def5\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <path d=\"M29 33 h19 v17 h-19Z\" fill=\"#39436b\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"15.5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"10.5\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"1.6\" stroke-dasharray=\"3 3\"/>\n      <circle cx=\"43\" cy=\"56\" r=\"4.6\" fill=\"#4a3208\"/>\n      <circle cx=\"43\" cy=\"46\" r=\"2.8\" fill=\"#4a3208\"/><circle cx=\"52\" cy=\"61\" r=\"2.8\" fill=\"#4a3208\"/>\n      <circle cx=\"34\" cy=\"61\" r=\"2.8\" fill=\"#4a3208\"/>\n      <path d=\"M35 66 L21 92 q-3 9 7 9.5 l11-.5 q7-.5 6-10 L40 68Z\" fill=\"url(#gWood)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M31 74 q6 8 4 18 M38 72 q5 8 3 18\" fill=\"none\" stroke=\"#4a2a10\" stroke-width=\"1.6\" opacity=\".8\"/>\n      <path d=\"M55 64 q12 1 11 13\" fill=\"none\" stroke=\"#d7def5\" stroke-width=\"3.8\" stroke-linecap=\"round\"/>\n      <path d=\"M33 33 l3-11 9 3 -4 9Z\" fill=\"#d7def5\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n    </g>", "compass": "\n    <path d=\"M50 4 v8\" stroke=\"#c9a45c\" stroke-width=\"3.4\" stroke-linecap=\"round\"/>\n    <circle cx=\"50\" cy=\"6\" r=\"4.5\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"3\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"40\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.6\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"40\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"5\" stroke-dasharray=\"2.5 4.2\" opacity=\".65\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"32\" fill=\"url(#gParch)\" stroke=\"#7a5210\" stroke-width=\"2\"/>\n    <g stroke=\"#8a6a34\" stroke-width=\"1.6\">\n      <path d=\"M50 25 v6 M50 77 v6 M21 54 h6 M73 54 h6 M30 34 l4 4 M66 70 l4 4 M70 34 l-4 4 M34 70 l-4 4\"/>\n    </g>\n    <path d=\"M50 27 L57 54 L50 47 L43 54Z\" fill=\"#b23a2e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    <path d=\"M50 81 L57 54 L50 61 L43 54Z\" fill=\"#3a4a6e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    <path d=\"M23 54 L50 47 L43 54 L50 61Z\" fill=\"#c9a45c\" stroke=\"#2a1808\" stroke-width=\"1.2\"/>\n    <path d=\"M77 54 L50 47 L57 54 L50 61Z\" fill=\"#c9a45c\" stroke=\"#2a1808\" stroke-width=\"1.2\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"7\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n    <circle cx=\"50\" cy=\"54\" r=\"2.6\" fill=\"#b23a2e\"/>\n    <path d=\"M30 36 a26 26 0 0 1 14-10\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"4\" stroke-linecap=\"round\" opacity=\".5\"/>\n    <text x=\"50\" y=\"21\" font-size=\"12\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#5f3c08\" font-family=\"Georgia,serif\">N</text>", "map": "\n    <g transform=\"rotate(-5 50 52)\">\n      <path d=\"M14 22 q10-5 20-1 q16-5 32 0 q12-4 20 2 l-3 52 q-12 6-24 1 q-18 5-32-1 q-10 3-16-3Z\"\n        fill=\"url(#gParch)\" stroke=\"#7a5210\" stroke-width=\"2.6\" stroke-linejoin=\"round\"/>\n      <path d=\"M20 30 q14 4 28 0 M20 70 q16-4 30 0\" fill=\"none\" stroke=\"#b8934e\" stroke-width=\"1.4\" opacity=\".8\"/>\n      <ellipse cx=\"36\" cy=\"44\" rx=\"15\" ry=\"10\" fill=\"#8aa85e\" stroke=\"#5f7a3a\" stroke-width=\"1.8\"/>\n      <path d=\"M36 44 q1-12 7-16 M43 28 q-8-4-13 1 M43 28 q2-8 10-8 M43 28 q9-3 12 4\" fill=\"none\" stroke=\"#2e7a3e\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M22 72 q4-4 8 0 q4 4 8 0 M58 76 q4-4 8 0 q4 4 8 0\" fill=\"none\" stroke=\"#2e7a9e\" stroke-width=\"2.2\" stroke-linecap=\"round\"/>\n      <path d=\"M24 68 q16-14 28-10 t20-16\" fill=\"none\" stroke=\"#7a3c1e\" stroke-width=\"2.8\" stroke-dasharray=\"5 4.5\" stroke-linecap=\"round\"/>\n      <path d=\"M66 34 l13 13 M79 34 L66 47\" stroke=\"#b23a2e\" stroke-width=\"5.5\" stroke-linecap=\"round\"/>\n      <g transform=\"translate(70 62)\">\n        <path d=\"M-10 8 h22 l-4 6 h-14Z\" fill=\"#5f3c1e\"/>\n        <path d=\"M1 8 V-10 M1-10 l10 12 H1 M1-6 l-8 10 h8\" fill=\"none\" stroke=\"#3a2410\" stroke-width=\"2\"/>\n        <path d=\"M1-10 l10 12 H1Z\" fill=\"#f0e2c0\" stroke=\"#8a6a34\"/>\n      </g>\n      <circle cx=\"24\" cy=\"68\" r=\"4\" fill=\"#b23a2e\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    </g>", "cannon": "\n    <g>\n      <path d=\"M14 36 L72 18 q11-3 12 7 l1 9 q1 10-10 12 L24 56Z\" fill=\"url(#gSteel)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M30 32 l5 21 M48 27 l5 21 M64 22 l5 21\" stroke=\"url(#gBrass)\" stroke-width=\"5\"/>\n      <rect x=\"76\" y=\"14\" width=\"12\" height=\"26\" rx=\"4\" transform=\"rotate(13 82 27)\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"15\" cy=\"45\" r=\"7\" fill=\"#39436b\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <path d=\"M20 34 q-6-8-2-14 M18 20 l-3-5 M20 19 l1-6 M23 21 l5-4\" stroke=\"#ffb84d\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n      <path d=\"M28 56 L66 48 l8 18 H34Z\" fill=\"url(#gWood)\" stroke=\"#2a1808\" stroke-width=\"2.4\"/>\n      <path d=\"M34 58 h34 M36 64 h32\" stroke=\"#4a2a10\" stroke-width=\"1.8\" opacity=\".8\"/>\n      <circle cx=\"46\" cy=\"74\" r=\"20\" fill=\"#4a2f18\" stroke=\"url(#gBrass)\" stroke-width=\"5.5\"/>\n      <g stroke=\"#d9b96e\" stroke-width=\"3.6\">\n        <path d=\"M46 57 v34 M29 74 h34 M34 62 l24 24 M58 62 L34 86\"/>\n      </g>\n      <circle cx=\"46\" cy=\"74\" r=\"6.5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <circle cx=\"79\" cy=\"80\" r=\"11\" fill=\"#232a45\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <circle cx=\"68\" cy=\"88\" r=\"9\" fill=\"#2b3350\" stroke=\"#2a1808\" stroke-width=\"2\"/>\n      <ellipse cx=\"75\" cy=\"75\" rx=\"4\" ry=\"2.6\" fill=\"#c8d2f2\" opacity=\".85\"/>\n    </g>", "wench": "\n    <g>\n      <path d=\"M22 94 q-8-38 6-58 q10-16 22-16 q12 0 22 16 q14 20 6 58 l-13 0 q5-30-1-44 l-28 0 q-6 14-1 44Z\" fill=\"#6e2a1a\"/>\n      <path d=\"M28 44 q-4 24 2 44 M72 44 q4 24-2 44 M34 36 q-6 20-3 38 M66 36 q6 20 3 38\"\n        fill=\"none\" stroke=\"#a85a34\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"50\" cy=\"55\" rx=\"17.5\" ry=\"20.5\" fill=\"url(#gSkin)\"/>\n      <ellipse cx=\"40\" cy=\"62\" rx=\"4.5\" ry=\"3\" fill=\"#e88a7a\" opacity=\".55\"/>\n      <ellipse cx=\"60\" cy=\"62\" rx=\"4.5\" ry=\"3\" fill=\"#e88a7a\" opacity=\".55\"/>\n      <path d=\"M14 40 q36-26 72 0 q5 5-4 8 q-32-11-64 0 q-9-3-4-8Z\" fill=\"#241430\" stroke=\"#c9a45c\" stroke-width=\"2.6\"/>\n      <path d=\"M31 34 q19-19 38 0 l-4 9 q-15-7-30 0Z\" fill=\"#3a2050\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n      <path d=\"M66 26 q14-16 24-14 q-4 12-16 18 q-6 3-10 0Z\" fill=\"#2e9e8e\" stroke=\"#14665c\" stroke-width=\"1.8\"/>\n      <path d=\"M68 28 q10-8 18-11\" fill=\"none\" stroke=\"#14665c\" stroke-width=\"1.8\"/>\n      <circle cx=\"50\" cy=\"28\" r=\"5\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <path d=\"M38 49 q5-3 10-1 M52 48 q5-2 10 1\" fill=\"none\" stroke=\"#3a1c14\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"43\" cy=\"54\" rx=\"3\" ry=\"3.6\" fill=\"#1e4a3a\"/><ellipse cx=\"57\" cy=\"54\" rx=\"3\" ry=\"3.6\" fill=\"#1e4a3a\"/>\n      <circle cx=\"44\" cy=\"52.6\" r=\"1.1\" fill=\"#fff\"/><circle cx=\"58\" cy=\"52.6\" r=\"1.1\" fill=\"#fff\"/>\n      <path d=\"M50 56 q2 5-1 7\" fill=\"none\" stroke=\"#c98a5e\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n      <path d=\"M43 69 q7 5 14 0 q-3 6-7 6 q-4 0-7-6Z\" fill=\"#b23a4e\"/>\n      <circle cx=\"31\" cy=\"68\" r=\"4.6\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"3\"/>\n      <path d=\"M28 98 q22-14 44 0 l0 4 H28Z\" fill=\"#7a1f2e\"/>\n      <path d=\"M38 88 q12 9 24 0\" fill=\"none\" stroke=\"url(#gBrass)\" stroke-width=\"2.8\"/>\n      <path d=\"M50 94 l4 6 -4 5 -4-5Z\" fill=\"#2ee6c8\" stroke=\"#2a1808\" stroke-width=\"1.4\"/>\n    </g>", "captain": "\n    <g>\n      <ellipse cx=\"50\" cy=\"53\" rx=\"18.5\" ry=\"21.5\" fill=\"url(#gSkin)\"/>\n      <path d=\"M31 56 q-1 32 19 36 q20-4 19-36 q-9 11-19 11 q-10 0-19-11Z\" fill=\"#4a3826\"/>\n      <path d=\"M38 72 q2 12 6 17 M50 76 v15 M62 72 q-2 12-6 17\" fill=\"none\" stroke=\"#7a6248\" stroke-width=\"2.4\" stroke-linecap=\"round\"/>\n      <circle cx=\"42\" cy=\"88\" r=\"2.6\" fill=\"url(#gBrass)\"/><circle cx=\"58\" cy=\"88\" r=\"2.6\" fill=\"url(#gBrass)\"/>\n      <path d=\"M41 68 q9 5 18 0 q-3 7-9 7 q-6 0-9-7Z\" fill=\"#5f4a34\"/>\n      <path d=\"M12 38 q38-28 76 0 q6 6-4 9 q-34-12-68 0 q-10-3-4-9Z\" fill=\"#171020\" stroke=\"#c9a45c\" stroke-width=\"2.8\"/>\n      <path d=\"M30 32 q20-20 40 0 l-4 10 q-16-8-32 0Z\" fill=\"#2a1c3e\" stroke=\"#2a1808\" stroke-width=\"1.8\"/>\n      <circle cx=\"50\" cy=\"24\" r=\"7\" fill=\"#f2ead8\" stroke=\"#2a1808\" stroke-width=\"1.6\"/>\n      <circle cx=\"47.2\" cy=\"23.4\" r=\"2\" fill=\"#171020\"/><circle cx=\"52.8\" cy=\"23.4\" r=\"2\" fill=\"#171020\"/>\n      <path d=\"M47 28 h6 M48.5 28 v3 M51.5 28 v3\" stroke=\"#171020\" stroke-width=\"1.6\"/>\n      <path d=\"M41 33 l18 7 M59 33 L41 40\" stroke=\"#f2ead8\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n      <path d=\"M28 44 L72 59\" stroke=\"#171020\" stroke-width=\"3.6\"/>\n      <circle cx=\"59\" cy=\"53\" r=\"7.5\" fill=\"#171020\" stroke=\"#c9a45c\" stroke-width=\"2\"/>\n      <path d=\"M35 47 q6-3 11-1\" fill=\"none\" stroke=\"#2a1c10\" stroke-width=\"2.8\" stroke-linecap=\"round\"/>\n      <ellipse cx=\"41\" cy=\"52\" rx=\"2.8\" ry=\"3.4\" fill=\"#241428\"/>\n      <circle cx=\"42\" cy=\"50.6\" r=\"1\" fill=\"#fff\"/>\n      <path d=\"M34 60 l6 5\" stroke=\"#c98a5e\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n      <path d=\"M24 100 q26-15 52 0 l0 3 H24Z\" fill=\"#1e2a4a\"/>\n      <path d=\"M24 96 l14-6 M76 96 L62 90\" stroke=\"url(#gBrass)\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n      <path d=\"M42 90 l8 8 8-8\" fill=\"none\" stroke=\"#f2ead8\" stroke-width=\"3\"/>\n    </g>", "wild": "\n    <g>\n      <circle cx=\"50\" cy=\"46\" r=\"38\" fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"46\" r=\"38\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"6\" stroke-dasharray=\"3 4.5\" opacity=\".7\"/>\n      <circle cx=\"50\" cy=\"46\" r=\"30\" fill=\"none\" stroke=\"#8a5a10\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"42\" r=\"15\" fill=\"#f7efdc\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <circle cx=\"44\" cy=\"41\" r=\"4.4\" fill=\"#241806\"/><circle cx=\"56\" cy=\"41\" r=\"4.4\" fill=\"#241806\"/>\n      <path d=\"M50 46 l3.4 6 h-6.8Z\" fill=\"#241806\"/>\n      <path d=\"M42 56 h16 M45 56 v6 M50 56 v7 M55 56 v6\" stroke=\"#2a1808\" stroke-width=\"2.2\"/>\n      <path d=\"M34 66 l32 12 M66 66 L34 78\" stroke=\"#f7efdc\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n      <path d=\"M18 78 q32-10 64 0 l-4 16 q-28-8-56 0Z\" fill=\"#7a1f2e\" stroke=\"#2a1808\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n      <text x=\"50\" y=\"93\" font-size=\"16\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#ffd873\"\n        font-family=\"Georgia,serif\" letter-spacing=\"2\">WILD</text>\n    </g>", "scatter": "\n    <g>\n      <path d=\"M36 64 L26 96 L43 86 L50 98 L57 86 L74 96 L64 64Z\" fill=\"#7a1f2e\" stroke=\"#2a1808\" stroke-width=\"2.2\" stroke-linejoin=\"round\"/>\n      <path d=\"M50 6 L60 26 L82 20 L68 38 L88 50 L68 58 L80 76 L59 68 L50 88 L41 68 L20 76 L32 58 L12 50 L32 38 L18 20 L40 26Z\"\n        fill=\"url(#gBrass)\" stroke=\"#2a1808\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/>\n      <circle cx=\"50\" cy=\"48\" r=\"21\" fill=\"#173a3e\" stroke=\"#ffe9a8\" stroke-width=\"2.4\"/>\n      <circle cx=\"50\" cy=\"48\" r=\"21\" fill=\"none\" stroke=\"#7a5210\" stroke-width=\"4\" stroke-dasharray=\"2.5 4\" opacity=\".6\"/>\n      <g stroke=\"#ffd873\" stroke-width=\"3.6\" fill=\"none\" stroke-linecap=\"round\">\n        <circle cx=\"50\" cy=\"36\" r=\"4\"/>\n        <path d=\"M50 40 v20 M38 50 q1.5 11 12 11 q10.5 0 12-11 M38 50 l-3.4 1.4 M62 50 l3.4 1.4 M42 45 h16\"/>\n      </g>\n    </g>"};
-MJ_ART={"J": "<g>\n    <path d=\"M30 78 q-4-26 14-40 q16-12 30-4 q-4 4-10 5 q10 2 12 10 q-12 2-18-4 q2 14-8 24 q-10 9-20 9Z\" fill=\"url(#gBird)\"/>\n    <circle cx=\"68\" cy=\"34\" r=\"9\" fill=\"#2e9e5b\"/>\n    <path d=\"M76 32 l12 3 -11 6Z\" fill=\"#f2a03d\"/>\n    <circle cx=\"70\" cy=\"32\" r=\"2.4\" fill=\"#10241a\"/>\n    <path d=\"M38 52 q12-8 22 0 q-8 12-20 10Z\" fill=\"#1e6fb8\" opacity=\".9\"/>\n    <path d=\"M28 80 q22 8 44 0\" fill=\"none\" stroke=\"#8a5a2a\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n    <path d=\"M44 82 l-3 10 M58 84 l2 10\" stroke=\"#8a5a2a\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n  </g>", "Q": "<g>\n      <circle cx=\"50\" cy=\"30\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"2.24\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"70\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"2.24\" fill=\"#fff\"/>\n    </g>", "K": "<g>\n      <circle cx=\"30\" cy=\"28\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"70\" cy=\"76\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g>", "A": "<g>\n      <circle cx=\"28\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"15\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"10.200000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.3999999999999995\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"2.1\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"28\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g>", "pistol": "<g>\n      <rect x=\"42.5\" y=\"11.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 21.0 h15 M42.5 31.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"26\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"22.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M22.5 62.333333333333336 h15 M22.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"30\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"62.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M62.5 62.333333333333336 h15 M62.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"70\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "compass": "<g>\n      <rect x=\"20.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 22.666666666666668 h15 M20.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 22.666666666666668 h15 M64.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"42.5\" y=\"39.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 49.0 h15 M42.5 59.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"54\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"20.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 75.66666666666667 h15 M20.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 75.66666666666667 h15 M64.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "map": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">八</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "cannon": "<text x=\"50\" y=\"74\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">中</text>", "wench": "<text x=\"50\" y=\"72\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"58\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#128a2a\">發</text>", "captain": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">九</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "wild": "<path d=\"M33 31.35 L36.06 14.35 L44.9 22.85 L50 9.25 L55.1 22.85 L63.94 14.35 L67 31.35 Z\" fill=\"#ffd15c\" stroke=\"#8a5a10\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/><circle cx=\"50\" cy=\"26.76\" r=\"2.72\" fill=\"#ff5d8f\"/><text x=\"50\" y=\"78\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"36\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#8a4a00\">百搭</text>", "scatter": "<rect x=\"24\" y=\"22\" width=\"52\" height=\"56\" rx=\"8\" fill=\"#c11f1f\"/>\n    <rect x=\"29\" y=\"27\" width=\"42\" height=\"46\" rx=\"5\" fill=\"none\" stroke=\"#ffd9d2\" stroke-width=\"2\"/>\n    <text x=\"50\" y=\"70\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"42\" font-weight=\"900\"\n      text-anchor=\"middle\" fill=\"#fff\">胡</text>"};
+MJ_ART={"J": "<g>\n    <path d=\"M30 78 q-4-26 14-40 q16-12 30-4 q-4 4-10 5 q10 2 12 10 q-12 2-18-4 q2 14-8 24 q-10 9-20 9Z\" fill=\"url(#gBird)\"/>\n    <circle cx=\"68\" cy=\"34\" r=\"9\" fill=\"#2e9e5b\"/>\n    <path d=\"M76 32 l12 3 -11 6Z\" fill=\"#f2a03d\"/>\n    <circle cx=\"70\" cy=\"32\" r=\"2.4\" fill=\"#10241a\"/>\n    <path d=\"M38 52 q12-8 22 0 q-8 12-20 10Z\" fill=\"#1e6fb8\" opacity=\".9\"/>\n    <path d=\"M28 80 q22 8 44 0\" fill=\"none\" stroke=\"#8a5a2a\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n    <path d=\"M44 82 l-3 10 M58 84 l2 10\" stroke=\"#8a5a2a\" stroke-width=\"3\" stroke-linecap=\"round\"/>\n  </g>", "Q": "<g>\n      <circle cx=\"50\" cy=\"30\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"30\" r=\"2.24\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"70\" r=\"16\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"10.88\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"5.76\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"70\" r=\"2.24\" fill=\"#fff\"/>\n    </g>", "K": "<g>\n      <circle cx=\"30\" cy=\"28\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"30\" cy=\"28\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"70\" cy=\"76\" r=\"14\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"9.520000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"5.04\" fill=\"#d8342b\"/>\n      <circle cx=\"70\" cy=\"76\" r=\"1.9600000000000002\" fill=\"#fff\"/>\n    </g>", "A": "<g>\n      <circle cx=\"28\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"26\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"26\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"50\" cy=\"52\" r=\"15\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"10.200000000000001\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"5.3999999999999995\" fill=\"#d8342b\"/>\n      <circle cx=\"50\" cy=\"52\" r=\"2.1\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"28\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"28\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g><g>\n      <circle cx=\"72\" cy=\"78\" r=\"13\" fill=\"#fdfdf8\" stroke=\"#1e4fa8\" stroke-width=\"3\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"8.84\" fill=\"none\" stroke=\"#128a4a\" stroke-width=\"2.6\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"4.68\" fill=\"#d8342b\"/>\n      <circle cx=\"72\" cy=\"78\" r=\"1.8200000000000003\" fill=\"#fff\"/>\n    </g>", "pistol": "<g>\n      <rect x=\"42.5\" y=\"11.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 21.0 h15 M42.5 31.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"26\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"22.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M22.5 62.333333333333336 h15 M22.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"30\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"62.5\" y=\"51.0\" width=\"15\" height=\"34\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M62.5 62.333333333333336 h15 M62.5 73.66666666666667 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"70\" cy=\"68\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "compass": "<g>\n      <rect x=\"20.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 22.666666666666668 h15 M20.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"12.0\" width=\"15\" height=\"32\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 22.666666666666668 h15 M64.5 33.333333333333336 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"28\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"42.5\" y=\"39.0\" width=\"15\" height=\"30\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M42.5 49.0 h15 M42.5 59.0 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"50\" cy=\"54\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"20.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M20.5 75.66666666666667 h15 M20.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"28\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g><g>\n      <rect x=\"64.5\" y=\"67.0\" width=\"15\" height=\"26\" rx=\"5.5\" fill=\"url(#gBamboo)\" stroke=\"#0d6e2e\" stroke-width=\"1.8\"/>\n      <path d=\"M64.5 75.66666666666667 h15 M64.5 84.33333333333333 h15\" stroke=\"#0d6e2e\" stroke-width=\"2.2\"/>\n      <circle cx=\"72\" cy=\"80\" r=\"2.2\" fill=\"#eaffea\"/>\n    </g>", "map": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">八</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "cannon": "<text x=\"50\" y=\"74\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"64\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">中</text>", "wench": "<text x=\"50\" y=\"72\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"58\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#128a2a\">發</text>", "captain": "<text x=\"50\" y=\"36\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"30\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#1e4fa8\">九</text><text x=\"50\" y=\"88\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"52\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#c11f1f\">萬</text>", "wild": "<text x=\"50\" y=\"44\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"34\" font-weight=\"900\" text-anchor=\"middle\" fill=\"#f5b921\" stroke=\"#8a5a10\" stroke-width=\"1.4\" paint-order=\"stroke\">百搭</text><path d=\"M18 62 q6-14 20-16 q12-6 24 0 q14 2 20 16 q-4 16-20 20 l-24 0 q-16-4-20-20Z\" fill=\"url(#gGoldIngot)\" stroke=\"#96681a\" stroke-width=\"2\"/><ellipse cx=\"50\" cy=\"58\" rx=\"15\" ry=\"8\" fill=\"#ffe9a8\" stroke=\"#c98a1b\" stroke-width=\"1.6\"/><path d=\"M26 74 q24 8 48 0\" fill=\"none\" stroke=\"#fff3c0\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"24\" cy=\"50\" r=\"2.4\" fill=\"#ffe9a8\"/><circle cx=\"78\" cy=\"46\" r=\"2\" fill=\"#ffe9a8\"/>", "scatter": "<path d=\"M50 4 q7 16-3 26 q14-4 18-18 q10 16 2 30 q12-2 18-12 q4 20-10 32 q14 4 22-4 q-4 22-24 30 q10 10 8 18 q-14-8-31-6 q-17-2-31 6 q-2-8 8-18 q-20-8-24-30 q8 8 22 4 q-14-12-10-32 q6 10 18 12 q-8-14 2-30 q4 14 18 18 q-10-10-3-26Z\" fill=\"url(#gHuFire)\" opacity=\".92\"/><text x=\"50\" y=\"78\" font-family=\"'Noto Serif CJK SC',serif\" font-size=\"66\" font-weight=\"1000\" text-anchor=\"middle\" fill=\"#e81f12\" stroke=\"#ffd873\" stroke-width=\"2.2\" paint-order=\"stroke\" transform=\"rotate(-4 50 52)\">胡</text>"};
 })(window);
 
 function openGame(mode){
@@ -3835,7 +3991,7 @@ function installApp(){
  $("gmCloud").onclick=function(){cloudUpdate(true);};
  $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝无免费旋转、无胡牌符号；NEON REELS 可购买免费旋转（投注×75）。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 两款老虎机保留旧版高倍赔付，但中奖、连锁、百搭和免费旋转形成概率已调低；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×75），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
  $("launch28").onclick=open28Game;
@@ -3874,6 +4030,6 @@ function installApp(){
  setTimeout(function(){cloudUpdate(false);},600);
 })();
 </script>
-<script>window.SSS_BUILD="20261231-uid-referral-rebate";</script>
+<script>window.SSS_BUILD="20261231-mj-hu-free16";</script>
 </body>
 </html>
