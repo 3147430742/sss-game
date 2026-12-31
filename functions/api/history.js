@@ -10,6 +10,7 @@ import {
 const GAME_NAMES = {
   nr: "NEON REELS",
   mj: "麻将夺宝",
+  mf: "黑帮风云",
   g28: "大小单双 28",
   dragonTiger: "龙虎斗",
   baccarat: "百家乐",
@@ -21,6 +22,7 @@ const GAME_NAMES = {
   "mahjong-hongzhong": "麻将 · 红中麻将",
   "mahjong-xuezhan": "麻将 · 血战到底",
   "nr-buy": "NEON REELS 购买免费旋转",
+  "mf-buy": "黑帮风云 购买免费旋转",
 };
 
 const LEDGER_NAMES = {

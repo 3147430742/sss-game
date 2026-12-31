@@ -93,6 +93,8 @@ const GAME_NAMES = {
   nr: "NEON REELS",
   "nr-buy": "NEON REELS 购买免费旋转",
   mj: "麻将夺宝",
+  mf: "黑帮风云",
+  "mf-buy": "黑帮风云 购买免费旋转",
   g28: "大小单双 28",
   dragonTiger: "龙虎斗",
   baccarat: "百家乐",
@@ -106,7 +108,7 @@ const GAME_NAMES = {
   roomFunds: "房间带入 / 带出",
 };
 const CANONICAL_GAMES = [
-  "nr", "mj", "g28", "dragonTiger", "baccarat", "niuniu", "sicbo",
+  "nr", "mj", "mf", "g28", "dragonTiger", "baccarat", "niuniu", "sicbo",
   "zhajinhua", "holdem", "mahjong-tuidaohu", "mahjong-hongzhong", "mahjong-xuezhan",
 ];
 const LEDGER_NAMES = {
@@ -138,7 +140,7 @@ const LEDGER_NAMES = {
 // 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
 // 只计入总流水和玩家净输赢，不计入平台毛利，避免把玩家互赢误报为平台利润。
 const PLATFORM_GAME_SQL = `(
-  game IN ('nr','mj','nr-buy','g28','sicbo','dragonTiger','baccarat')
+  game IN ('nr','mj','mf','nr-buy','mf-buy','g28','sicbo','dragonTiger','baccarat')
   OR (game = 'niuniu' AND COALESCE(result_json,'') NOT LIKE '%"room":true%')
 )`;
 const TURNOVER_DEFINITION =
@@ -902,7 +904,7 @@ async function userDetail(env, payload) {
     game, gameName: GAME_NAMES[game], turnoverCents: 0, payoutCents: 0, playerNetCents: 0, rounds: 0,
   }]));
   for (const row of byGameRows?.results || []) {
-    const game = row.game === "nr-buy" ? "nr" : row.game;
+    const game = row.game === "nr-buy" ? "nr" : row.game === "mf-buy" ? "mf" : row.game;
     if (!grouped.has(game)) {
       grouped.set(game, { game, gameName: GAME_NAMES[game] || game, turnoverCents: 0, payoutCents: 0, playerNetCents: 0, rounds: 0 });
     }

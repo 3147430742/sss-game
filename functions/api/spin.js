@@ -18,6 +18,24 @@ import {
   validRequestId,
 } from "../_lib/shared.js";
 import { BET_LEVELS_CENTS, SLOT_CONFIG, settleSlot } from "../_lib/slot-engine.js";
+import { MAFIA_CONFIG, settleMafia } from "../_lib/mafia-engine.js";
+
+// 三款老虎机各自独立的免费旋转状态列。
+const FREE_STATE = {
+  nr: { left: "free_left", bet: "free_bet_cents", win: "free_win_cents",
+        expLeft: "expectedFreeLeft", expBet: "expectedFreeBetCents",
+        newLeft: "newFreeLeft", newBet: "newFreeBetCents", newWin: "newFreeWinCents" },
+  mj: { left: "mj_free_left", bet: "mj_free_bet_cents", win: "mj_free_win_cents",
+        expLeft: "expectedMjFreeLeft", expBet: "expectedMjFreeBetCents",
+        newLeft: "newMjFreeLeft", newBet: "newMjFreeBetCents", newWin: "newMjFreeWinCents" },
+  mf: { left: "mf_free_left", bet: "mf_free_bet_cents", win: "mf_free_win_cents",
+        expLeft: "expectedMfFreeLeft", expBet: "expectedMfFreeBetCents",
+        newLeft: "newMfFreeLeft", newBet: "newMfFreeBetCents", newWin: "newMfFreeWinCents" },
+};
+const BUY_FREE = {
+  nr: { mult: 75, spins: () => SLOT_CONFIG.nr.baseFree },
+  mf: { mult: MAFIA_CONFIG.buyFreeMult, spins: () => MAFIA_CONFIG.baseFree },
+};
 
 async function responseForRound(env, userId, round) {
   const roomAccounting = await accountSlotRoomRound(env.DB, round.request_id);
@@ -58,7 +76,7 @@ async function responseForRound(env, userId, round) {
 
 async function handleSpin(request, env, user, payload) {
   const game = String(payload?.game || "");
-  if (!SLOT_CONFIG[game]) return apiError("BAD_GAME", "游戏类型不正确", 400);
+  if (!FREE_STATE[game]) return apiError("BAD_GAME", "游戏类型不正确", 400);
   if (!validRequestId(payload?.requestId)) {
     return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
   }
@@ -74,10 +92,9 @@ async function handleSpin(request, env, user, payload) {
 
   const cgError = requireCgBound(user);
   if (cgError) return cgError;
-  // NEON 与麻将夺宝各自独立的免费旋转状态。
-  const freeLeftOf = game === "mj" ? Number(user.mj_free_left || 0) : Number(user.free_left || 0);
-  const freeBetOf =
-    game === "mj" ? Number(user.mj_free_bet_cents || 0) : Number(user.free_bet_cents || 0);
+  const fs = FREE_STATE[game];
+  const freeLeftOf = Number(user[fs.left] || 0);
+  const freeBetOf = Number(user[fs.bet] || 0);
   const isFree = freeLeftOf > 0;
   const mode = isFree ? "free" : "base";
   const betCents = isFree ? freeBetOf : Number(payload?.betCents);
@@ -88,11 +105,10 @@ async function handleSpin(request, env, user, payload) {
     return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
   }
 
-  const result = settleSlot(game, betCents, mode);
+  const result = game === "mf" ? settleMafia(betCents, mode) : settleSlot(game, betCents, mode);
   const previousFreeLeft = freeLeftOf;
   const previousFreeBet = freeBetOf;
-  const previousFreeWin =
-    game === "mj" ? Number(user.mj_free_win_cents || 0) : Number(user.free_win_cents || 0);
+  const previousFreeWin = Number(user[fs.win] || 0);
 
   let newFreeLeft;
   let newFreeBetCents;
@@ -110,23 +126,14 @@ async function handleSpin(request, env, user, payload) {
     newFreeBetCents = previousFreeBet;
     newFreeWinCents = previousFreeWin;
   }
-  // 只写本游戏的免费状态列，另一游戏状态不被覆盖（commitRound 动态列）。
-  const freeStateOptions =
-    game === "mj"
-      ? {
-          expectedMjFreeLeft: previousFreeLeft,
-          expectedMjFreeBetCents: previousFreeBet,
-          newMjFreeLeft: newFreeLeft,
-          newMjFreeBetCents: newFreeBetCents,
-          newMjFreeWinCents: newFreeWinCents,
-        }
-      : {
-          expectedFreeLeft: previousFreeLeft,
-          expectedFreeBetCents: previousFreeBet,
-          newFreeLeft,
-          newFreeBetCents,
-          newFreeWinCents,
-        };
+  // 只写本游戏的免费状态列，其他游戏状态不被覆盖（commitRound 动态列）。
+  const freeStateOptions = {
+    [fs.expLeft]: previousFreeLeft,
+    [fs.expBet]: previousFreeBet,
+    [fs.newLeft]: newFreeLeft,
+    [fs.newBet]: newFreeBetCents,
+    [fs.newWin]: newFreeWinCents,
+  };
 
   const deltaCents = isFree ? result.totalCents : result.totalCents - betCents;
   const committed = await commitRound(env.DB, {
@@ -155,6 +162,9 @@ async function handleSpin(request, env, user, payload) {
 }
 
 async function handleBuyFree(request, env, user, payload) {
+  const game = String(payload?.game || "nr");
+  if (!BUY_FREE[game]) return apiError("BAD_GAME", "该游戏不能购买免费旋转", 400);
+  const fs = FREE_STATE[game];
   if (!validRequestId(payload?.requestId)) {
     return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
   }
@@ -171,23 +181,24 @@ async function handleBuyFree(request, env, user, payload) {
   if (cgError) return cgError;
   const betCents = Number(payload?.betCents);
   if (!BET_LEVELS_CENTS.includes(betCents)) return apiError("BAD_BET", "投注金额不正确", 400);
-  if (Number(user.free_left || 0) > 0) {
+  if (Number(user[fs.left] || 0) > 0) {
     return apiError("FREE_ACTIVE", "免费旋转进行中，不能重复购买", 409);
   }
-  const priceCents = betCents * 75;
+  const priceCents = betCents * BUY_FREE[game].mult;
   if (Number(user.balance_cents || 0) < priceCents) {
     return apiError("INSUFFICIENT_BALANCE", "余额不足，无法购买免费旋转", 402);
   }
 
+  const freeSpins = BUY_FREE[game].spins();
   const result = {
-    game: "nr",
+    game,
     mode: "buyFree",
     betCents,
     priceCents,
     frames: [],
     totalCents: 0,
     winCents: 0,
-    freeSpins: SLOT_CONFIG.nr.baseFree,
+    freeSpins,
     event: null,
     eventAmtCents: 0,
     capped: false,
@@ -195,19 +206,19 @@ async function handleBuyFree(request, env, user, payload) {
   const committed = await commitRound(env.DB, {
     requestId: payload.requestId,
     user,
-    game: "nr-buy",
+    game: `${game}-buy`,
     betCents: priceCents,
     winCents: 0,
     deltaCents: -priceCents,
     result,
     requireBalanceCents: priceCents,
-    expectedFreeLeft: 0,
-    expectedFreeBetCents: Number(user.free_bet_cents || 0),
-    newFreeLeft: SLOT_CONFIG.nr.baseFree,
-    newFreeBetCents: betCents,
-    newFreeWinCents: 0,
+    [fs.expLeft]: 0,
+    [fs.expBet]: Number(user[fs.bet] || 0),
+    [fs.newLeft]: freeSpins,
+    [fs.newBet]: betCents,
+    [fs.newWin]: 0,
     ledgerType: "buy_free",
-    metadata: { game: "nr", betCents, priceCents, freeSpins: SLOT_CONFIG.nr.baseFree },
+    metadata: { game, betCents, priceCents, freeSpins },
   });
   if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
   if (committed.rejected) {
