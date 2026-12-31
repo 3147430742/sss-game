@@ -7,6 +7,8 @@ import {
   ensureSchema,
   getSlotTuning,
   grantSupportQuota,
+  houseOpsAdminData,
+  setHouseAutoOpsEnabled,
   json,
   parseCookies,
   parseJsonBody,
@@ -1435,6 +1437,29 @@ async function slotTuningSet(env, payload) {
   });
 }
 
+/* ---------- 庄家输赢 + 自动运营（仅管理员） ---------- */
+async function houseOpsGet(env, payload) {
+  const range = ["today", "last7", "last30", "all"].includes(payload?.range) ? payload.range : "today";
+  return json({ ok: true, houseOps: await houseOpsAdminData(env.DB, range) });
+}
+async function houseOpsSet(env, payload) {
+  if (!validRequestId(payload?.requestId)) {
+    return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  }
+  if (typeof payload?.enabled !== "boolean") {
+    return apiError("BAD_REQUEST", "enabled 须为 true/false", 400);
+  }
+  const result = await setHouseAutoOpsEnabled(env.DB, payload.enabled, payload.requestId);
+  return json({
+    ok: true,
+    duplicate: Boolean(result.duplicate),
+    houseOps: await houseOpsAdminData(env.DB, "today"),
+    message: result.duplicate
+      ? "该次开关操作已处理，未重复应用"
+      : payload.enabled ? "自动运营已开启：庄家亏损自动下调、盈利很多自动上调（护栏见庄家输赢区）" : "自动运营已关闭：概率只按手动调控面板生效",
+  });
+}
+
 export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
@@ -1480,6 +1505,8 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
     if (payload?.action === "slotTuningGet") return slotTuningGet(env);
     if (payload?.action === "slotTuningSet") return slotTuningSet(env, payload);
+    if (payload?.action === "houseOpsGet") return houseOpsGet(env, payload);
+    if (payload?.action === "houseOpsSet") return houseOpsSet(env, payload);
     if (payload?.action === "stageList") {
       return json({ ok: true, ...(await stageAdminList(env.DB, payload?.limit)) });
     }

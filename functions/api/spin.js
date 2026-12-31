@@ -6,6 +6,7 @@ import {
   getRound,
   getSlotTuning,
   getUserById,
+  maybeRunHouseAutoOps,
   json,
   parseJsonBody,
   processSlotLossCompensationForRound,
@@ -41,6 +42,8 @@ const BUY_FREE = {
 };
 
 async function responseForRound(env, userId, round) {
+  // 自动运营懒触发：冷却/节流内只读一次设置；失败绝不影响本局结算，玩家端不下发调控数据。
+  try { await maybeRunHouseAutoOps(env.DB); } catch {}
   const roomAccounting = await accountSlotRoomRound(env.DB, round.request_id);
   const slotLossCompensation = await processSlotLossCompensationForRound(env.DB, round.request_id);
   let slotRoomPrize = null;
