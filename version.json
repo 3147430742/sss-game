@@ -1,5 +1,5 @@
 {
-  "build": "20270101-announce-dtvoice",
-  "version": "20270101-announce-dtvoice",
-  "updatedAt": "2027-01-01"
+  "build": "20270101-dtvoice-fix",
+  "version": "20270101-dtvoice-fix",
+  "updated": "2027-01-01"
 }

@@ -4385,38 +4385,87 @@ function dtPeekHtml(card){
 }
 
 /* Lily 语音播报：发龙牌读 dragon、发虎牌读 tiger、比牌读 dragon win/tiger win/tie。
-   预加载 + 进桌手势内静音解锁；尊重静音开关；每局每项只播一次；失败不影响游戏。 */
+   根因修复：旧版 5 个 <audio> 元素在进桌手势里同时静音 play() 解锁，iOS 只放行
+   第一个（dragon），其余元素未解锁，后续非手势 play() 被拒且错误被吞。
+   新版：单个 AudioContext 手势内 resume + fetch/decodeAudioData 预解码 5 个 mp3，
+   触发时用 BufferSource 播放（不受逐元素解锁限制）；队列顺序播防重叠；
+   宽容窗口补播（错过触发点、仍在阶段内进桌/卡顿恢复都补）；WebAudio 不可用
+   时回退到单个复用 Audio 元素。尊重静音；每局每项一次。 */
+/*DT-VOICE-LOGIC-START*/
+var DT_VOICE_WINDOWS={dragon:[15000,18200],tiger:[16600,23400],result:[24800,30000]};
+function dtVoiceDue(off,outcome,flags){
+ var due=[];
+ if(off>=DT_VOICE_WINDOWS.dragon[0]&&off<DT_VOICE_WINDOWS.dragon[1]&&!flags.dragon)due.push("dragon");
+ if(off>=DT_VOICE_WINDOWS.tiger[0]&&off<DT_VOICE_WINDOWS.tiger[1]&&!flags.tiger)due.push("tiger");
+ if(off>=DT_VOICE_WINDOWS.result[0]&&off<DT_VOICE_WINDOWS.result[1]&&outcome&&!flags.result)
+  due.push(outcome==="dragon"?"dragon-win":outcome==="tiger"?"tiger-win":"tie");
+ return due;
+}
+/*DT-VOICE-LOGIC-END*/
 var DT_VOICE_FILES={dragon:"dt-dragon.mp3",tiger:"dt-tiger.mp3",
  "dragon-win":"dt-dragon-win.mp3","tiger-win":"dt-tiger-win.mp3",tie:"dt-tie.mp3"};
-var dtVoiceEls={};
-function dtVoicePreload(unlock){
- Object.keys(DT_VOICE_FILES).forEach(function(key){
-  try{
-   if(!dtVoiceEls[key]){
-    var el=new Audio(DT_VOICE_FILES[key]);
-    el.preload="auto";
-    dtVoiceEls[key]=el;
-   }
-   var a=dtVoiceEls[key];
-   if(unlock&&a.paused){
-    a.muted=true;
-    var p=a.play();
-    var done=function(){try{a.pause();a.currentTime=0;}catch(e){}a.muted=false;};
-    if(p&&p.then)p.then(done).catch(function(){a.muted=false;});
-    else done();
-   }
-  }catch(e){}
- });
-}
-function dtVoicePlay(key){
- if(!window.SFX||!SFX.isOn())return;
+var dtVoiceCtx=null,dtVoiceBuffers={},dtVoiceLoading={},dtVoiceQueue=[],dtVoicePlaying=false,dtVoiceFallbackEl=null;
+function dtVoiceEnsureCtx(){
  try{
-  dtVoicePreload(false);
-  var a=dtVoiceEls[key];if(!a)return;
-  a.muted=false;a.currentTime=0;
-  var p=a.play();
-  if(p&&p.catch)p.catch(function(){});
- }catch(e){}
+  if(!dtVoiceCtx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;dtVoiceCtx=new AC();}
+  if(dtVoiceCtx.state==="suspended"){var r=dtVoiceCtx.resume();if(r&&r.catch)r.catch(function(){});}
+  return dtVoiceCtx;
+ }catch(e){return null;}
+}
+function dtVoiceLoad(key){
+ if(dtVoiceBuffers[key]||dtVoiceLoading[key])return;
+ var ctx=dtVoiceEnsureCtx();if(!ctx)return;
+ dtVoiceLoading[key]=true;
+ try{
+  fetch(DT_VOICE_FILES[key]).then(function(res){return res.arrayBuffer();})
+   .then(function(buf){return ctx.decodeAudioData(buf);})
+   .then(function(decoded){dtVoiceBuffers[key]=decoded;dtVoiceLoading[key]=false;dtVoicePump();})
+   .catch(function(){dtVoiceLoading[key]=false;});
+ }catch(e){dtVoiceLoading[key]=false;}
+}
+function dtVoicePreload(unlock){
+ if(unlock)dtVoiceEnsureCtx();
+ Object.keys(DT_VOICE_FILES).forEach(dtVoiceLoad);
+ if(unlock)dtVoicePump();
+}
+function dtVoicePump(){
+ if(dtVoicePlaying||!dtVoiceQueue.length)return;
+ if(!window.SFX||!SFX.isOn()){dtVoiceQueue.length=0;return;}
+ var item=dtVoiceQueue[0],key=item.key;
+ var ctx=dtVoiceEnsureCtx();
+ if(ctx&&dtVoiceBuffers[key]){
+  if(ctx.state!=="running")return; /* 等下一次手势 resume 后由 preload/pump 续播 */
+  dtVoiceQueue.shift();dtVoicePlaying=true;
+  try{
+   var src=ctx.createBufferSource();src.buffer=dtVoiceBuffers[key];
+   var g=ctx.createGain();g.gain.value=1.0;
+   src.connect(g);g.connect(ctx.destination);
+   var done=false,finish=function(){if(done)return;done=true;dtVoicePlaying=false;dtVoicePump();};
+   src.onended=finish;
+   setTimeout(finish,(dtVoiceBuffers[key].duration||1)*1000+400);
+   src.start(0);
+  }catch(e){dtVoicePlaying=false;dtVoicePump();}
+  return;
+ }
+ if(ctx&&dtVoiceLoading[key])return; /* 解码中，完成后 pump 自动续播 */
+ /* WebAudio 不可用/解码失败：回退单个复用 Audio 元素（只解锁一个元素） */
+ dtVoiceQueue.shift();dtVoicePlaying=true;
+ try{
+  if(!dtVoiceFallbackEl)dtVoiceFallbackEl=new Audio();
+  var a=dtVoiceFallbackEl;a.muted=false;a.src=DT_VOICE_FILES[key];
+  var fin2=false,finish2=function(){if(fin2)return;fin2=true;dtVoicePlaying=false;dtVoicePump();};
+  a.onended=finish2;a.onerror=finish2;
+  setTimeout(finish2,2500);
+  var p=a.play();if(p&&p.catch)p.catch(finish2);
+ }catch(e){dtVoicePlaying=false;dtVoicePump();}
+}
+/* 返回 true=已接受（入队/静音跳过），调用方据此打 once 标记 */
+function dtVoicePlay(key){
+ if(!window.SFX||!SFX.isOn())return true;
+ dtVoiceLoad(key);
+ dtVoiceQueue.push({key:key,at:Date.now()});
+ dtVoicePump();
+ return true;
 }
 
 /*DT-VIEW-START*/
@@ -4945,22 +4994,19 @@ function dtAnimate(){
   if(els.double)els.double.disabled=!betting||myTotal<=0;
   if(els.repeat)els.repeat.disabled=!betting||!hasPrev;
  }
- /* 音效 + Lily 语音：每局每项只响一次（窗口外进桌不补播发牌语音） */
+ /* 音效 + Lily 语音：每局每项只响一次，宽容窗口内补播 */
  if(d){
   if(DT.voice.round!==d.roundNo)DT.voice={round:d.roundNo,dragon:false,tiger:false,result:false};
   if(DT.dealSound.round!==d.roundNo)DT.dealSound={round:d.roundNo,dragon:false,tiger:false};
-  if(off>=15000&&off<16600&&!DT.dealSound.dragon){
-   DT.dealSound.dragon=true;AnimFX.sound("deal",0);
-   if(!DT.voice.dragon){DT.voice.dragon=true;dtVoicePlay("dragon");}
-  }
-  if(off>=16600&&off<18200&&!DT.dealSound.tiger){
-   DT.dealSound.tiger=true;AnimFX.sound("deal",0);
-   if(!DT.voice.tiger){DT.voice.tiger=true;dtVoicePlay("tiger");}
-  }
-  if(off>=24800&&off<28000&&d.outcome&&!DT.voice.result){
-   DT.voice.result=true;
-   dtVoicePlay(d.outcome==="dragon"?"dragon-win":d.outcome==="tiger"?"tiger-win":"tie");
-  }
+  if(off>=15000&&off<16600&&!DT.dealSound.dragon){DT.dealSound.dragon=true;AnimFX.sound("deal",0);}
+  if(off>=16600&&off<18200&&!DT.dealSound.tiger){DT.dealSound.tiger=true;AnimFX.sound("deal",0);}
+  /* 宽容窗口：错过触发点但仍在阶段内（卡顿/中途进桌）补播，队列保证 dragon→tiger→结果顺序 */
+  dtVoiceDue(off,d.outcome,DT.voice).forEach(function(key){
+   if(key==="dragon")DT.voice.dragon=true;
+   else if(key==="tiger")DT.voice.tiger=true;
+   else DT.voice.result=true;
+   dtVoicePlay(key);
+  });
   if(phase!==DT.lastPhase&&phase==="settling"){
    var pay=(d.myBets||[]).reduce(function(s,b){return s+Number(b.payoutCents||0);},0);
    if(pay>0){AnimFX.sound("chips",120);if(window.SFX)SFX.winSmall(1);}
@@ -4982,6 +5028,7 @@ function dtAnimate(){
  if(phase!==DT.lastPhase)DT.lastPhase=phase;
  DT.raf=requestAnimationFrame(dtAnimate);
 }
+document.addEventListener("pointerdown",function(){if(DT.open)dtVoicePreload(true);},true);
 function openDragonTigerLive(){
  if(!requireLogin())return;
  ["dt-hand-deal-l.webp","dt-hand-deal-r.webp","dt-hand-pinch-l.webp","dt-hand-pinch-r.webp","dt-card-back.webp","dt-card-face.webp"].forEach(function(src){var im=new Image();im.src=src;});
@@ -6729,6 +6776,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-announce-dtvoice";</script>
+<script>window.SSS_BUILD="20270101-dtvoice-fix";</script>
 </body>
 </html>
