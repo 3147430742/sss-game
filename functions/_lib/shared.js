@@ -297,6 +297,17 @@ export async function ensureSchema(db) {
           new_json TEXT NOT NULL,
           created_at INTEGER NOT NULL
         )`),
+        // 庄家输赢自动运营审计：auto 调整 / manual 手动保存 / toggle 开关。
+        db.prepare(`CREATE TABLE IF NOT EXISTS house_ops_audit (
+          id TEXT PRIMARY KEY,
+          action TEXT NOT NULL,
+          reason TEXT,
+          old_json TEXT,
+          new_json TEXT,
+          metrics_json TEXT,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_house_ops_audit_time ON house_ops_audit(created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
           token_hash TEXT PRIMARY KEY,
           expires_at INTEGER NOT NULL,
@@ -724,12 +735,420 @@ export async function setSlotTuning(db, patch, requestId) {
     db.prepare(
       "INSERT INTO slot_tuning_audit (id, old_json, new_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
     ).bind(requestId, JSON.stringify(before.tuning), JSON.stringify(next), now),
+    // 手动保存也记入庄家运营审计：自动运营以手动值为起点调整。
+    db.prepare(
+      `INSERT INTO house_ops_audit (id, action, reason, old_json, new_json, metrics_json, created_at)
+       VALUES (?, 'manual', ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    ).bind(
+      `manual:${requestId}`,
+      "管理员手动保存概率调控，自动运营以此为起点",
+      JSON.stringify(before.tuning),
+      JSON.stringify(next),
+      JSON.stringify({ source: "manual" }),
+      now,
+    ),
     db.prepare(
       `INSERT INTO app_settings (key, value) VALUES ('slot_tuning_v1', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     ).bind(value),
   ]);
   return { tuning: next, updatedAt: now, duplicate: false };
+}
+
+/* ---------- 庄家输赢 + 自动运营调控 ----------
+   口径：庄家净输赢 = 流水(bet) - 派彩(win)，正=庄家赢。
+   庄家游戏：三款老虎机(含购买免费)、28、龙虎斗(直播桌+历史平台庄家房)、
+   百家乐(独立+多人房平台庄)、牛牛(独立版)、骰宝。
+   多人房间玩家互打（炸金花/德州/麻将/房间牛牛轮庄）庄家不抽水，
+   只显示流水，不计入庄家输赢。
+   自动运营只调三款老虎机 hit/wild/high/free，不改卡牌/28/龙虎发牌赔率。 */
+export const HOUSE_OPS = {
+  sampleTurnoverCents: 2000000, // ¥20,000
+  sampleRounds: 1000,
+  singleTurnoverCents: 1000000, // ¥10,000
+  cooldownMs: 6 * 60 * 60 * 1000,
+  evalThrottleMs: 30 * 60 * 1000,
+  clampMin: 80,
+  clampMax: 115,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+const HOUSE_GAME_DEFS = [
+  { key: "nr", name: "NEON REELS", house: true },
+  { key: "mj", name: "麻将夺宝", house: true },
+  { key: "mf", name: "黑帮风云", house: true },
+  { key: "g28", name: "大小单双 28", house: true },
+  { key: "dragonTiger", name: "龙虎斗直播桌", house: true, note: "含历史平台庄家房；待结算见汇总" },
+  { key: "baccarat", name: "百家乐", house: true, note: "独立版+多人房平台庄" },
+  { key: "niuniu", name: "牛牛", house: true, note: "独立版（房间轮庄计入多人房间）" },
+  { key: "sicbo", name: "骰宝", house: true },
+  { key: "rooms", name: "多人房间（玩家互打）", house: false, note: "炸金花/德州/麻将/房间牛牛，庄家不抽水，不计庄家输赢" },
+];
+const HOUSE_BUCKET_SQL = `CASE
+  WHEN game IN ('nr','nr-buy') THEN 'nr'
+  WHEN game = 'mj' THEN 'mj'
+  WHEN game IN ('mf','mf-buy') THEN 'mf'
+  WHEN game = 'g28' THEN 'g28'
+  WHEN game = 'dragonTiger' THEN 'dragonTiger'
+  WHEN game = 'baccarat' THEN 'baccarat'
+  WHEN game = 'sicbo' THEN 'sicbo'
+  WHEN game = 'niuniu' AND COALESCE(result_json,'') LIKE '%"room":true%' THEN 'rooms'
+  WHEN game = 'niuniu' THEN 'niuniu'
+  WHEN game IN ('zhajinhua','holdem') OR game LIKE 'mahjong-%' THEN 'rooms'
+  ELSE 'other' END`;
+const HOUSE_COST_TYPES = {
+  slotRoomPrizeCents: ["slot_room_prize"],
+  slotLossCompensationCents: ["slot_loss_compensation"],
+  rebateCents: ["rebate_self", "rebate_downline"],
+  support58Cents: ["support58"],
+  autoRewardCents: ["referral_auto_reward"],
+};
+
+export function houseRangeBounds(rangeKey, now = Date.now()) {
+  const day = shanghaiDateBounds(shanghaiDateKey(now));
+  const DAY = 24 * 60 * 60 * 1000;
+  switch (rangeKey) {
+    case "today": return { key: "today", label: "今日", start: day.start, end: day.end };
+    case "last7": return { key: "last7", label: "近7日", start: day.start - 6 * DAY, end: day.end };
+    case "last30": return { key: "last30", label: "近30日", start: day.start - 29 * DAY, end: day.end };
+    default: return { key: "all", label: "全部", start: 0, end: 4102444800000 };
+  }
+}
+
+async function houseAggregate(db, start, end) {
+  const [roundsRes, ledgerRes] = await db.batch([
+    db.prepare(
+      `SELECT ${HOUSE_BUCKET_SQL} AS bucket,
+              COALESCE(SUM(bet_cents),0) AS turnover_cents,
+              COALESCE(SUM(win_cents),0) AS payout_cents,
+              COUNT(*) AS rounds,
+              COUNT(DISTINCT user_id) AS players
+       FROM game_rounds
+       WHERE applied = 1 AND created_at >= ? AND created_at < ?
+       GROUP BY bucket`,
+    ).bind(start, end),
+    db.prepare(
+      `SELECT type, COALESCE(SUM(amount_cents),0) AS amount_cents
+       FROM ledger
+       WHERE created_at >= ? AND created_at < ?
+         AND type IN ('slot_room_prize','slot_loss_compensation','rebate_self','rebate_downline','support58','referral_auto_reward')
+       GROUP BY type`,
+    ).bind(start, end),
+  ]);
+  const byBucket = {};
+  for (const row of roundsRes?.results || []) byBucket[row.bucket] = row;
+  const games = HOUSE_GAME_DEFS.map((def) => {
+    const row = byBucket[def.key] || {};
+    const turnoverCents = Number(row.turnover_cents || 0);
+    const payoutCents = Number(row.payout_cents || 0);
+    return {
+      key: def.key,
+      name: def.name,
+      house: def.house,
+      note: def.note || null,
+      turnoverCents,
+      payoutCents,
+      houseNetCents: def.house ? turnoverCents - payoutCents : null,
+      rtp: turnoverCents > 0 ? payoutCents / turnoverCents : null,
+      rounds: Number(row.rounds || 0),
+      players: Number(row.players || 0),
+    };
+  });
+  const ledgerByType = {};
+  for (const row of ledgerRes?.results || []) ledgerByType[row.type] = Number(row.amount_cents || 0);
+  const costs = {};
+  let costsTotalCents = 0;
+  for (const [field, types] of Object.entries(HOUSE_COST_TYPES)) {
+    costs[field] = types.reduce((sum, t) => sum + Number(ledgerByType[t] || 0), 0);
+    costsTotalCents += costs[field];
+  }
+  costs.totalCents = costsTotalCents;
+  const houseGames = games.filter((g) => g.house);
+  const turnoverCents = houseGames.reduce((s, g) => s + g.turnoverCents, 0);
+  const payoutCents = houseGames.reduce((s, g) => s + g.payoutCents, 0);
+  const houseNetCents = turnoverCents - payoutCents;
+  return {
+    games,
+    totals: {
+      turnoverCents,
+      payoutCents,
+      houseNetCents,
+      rtp: turnoverCents > 0 ? payoutCents / turnoverCents : null,
+      rounds: houseGames.reduce((s, g) => s + g.rounds, 0),
+      costs,
+      comprehensiveNetCents: houseNetCents - costsTotalCents,
+      comprehensiveRtp: turnoverCents > 0 ? (payoutCents + costsTotalCents) / turnoverCents : null,
+    },
+  };
+}
+
+export async function houseStats(db, rangeKey = "today", now = Date.now()) {
+  await ensureSchema(db);
+  const bounds = houseRangeBounds(rangeKey, now);
+  const agg = await houseAggregate(db, bounds.start, bounds.end);
+  const houseRow = await db
+    .prepare("SELECT balance_cents FROM house_banker WHERE id = 1")
+    .first();
+  // 运营建议：非老虎机庄家游戏近7日净亏且流水>=¥10,000 红色提醒，不自动改赔率。
+  const week = houseRangeBounds("last7", now);
+  const weekAgg = bounds.key === "last7" ? agg : await houseAggregate(db, week.start, week.end);
+  const suggestions = weekAgg.games
+    .filter((g) => g.house && !SLOT_TUNING_GAMES.includes(g.key)
+      && g.houseNetCents < 0 && g.turnoverCents >= HOUSE_OPS.singleTurnoverCents)
+    .map((g) => ({
+      game: g.key,
+      name: g.name,
+      level: "danger",
+      turnoverCents: g.turnoverCents,
+      houseNetCents: g.houseNetCents,
+      rtp: g.rtp,
+      advice: g.key === "dragonTiger"
+        ? "近7日庄家净亏：建议降低单人/全桌限额、核查大额玩家与和局注占比；已有单日净亏止损，不自动改赔率。"
+        : `近7日${g.name}庄家净亏：建议核查大额玩家、降低单注上限或人工评估赔率；不自动改发牌/赔率。`,
+    }));
+  return {
+    range: bounds.key,
+    rangeLabel: bounds.label,
+    startAt: bounds.start > 0 ? new Date(bounds.start).toISOString() : null,
+    endAt: new Date(bounds.end).toISOString(),
+    games: agg.games,
+    totals: { ...agg.totals, housePendingCents: Number(houseRow?.balance_cents || 0) },
+    suggestions,
+  };
+}
+
+/* ----- 自动运营设置与评估 ----- */
+export async function getHouseAutoOps(db) {
+  await ensureSchema(db);
+  const row = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'house_auto_ops_v1'")
+    .first();
+  let parsed = null;
+  try { parsed = row?.value ? JSON.parse(row.value) : null; } catch { parsed = null; }
+  return {
+    enabled: parsed?.enabled !== false, // 默认开启
+    lastAdjustAt: Number(parsed?.lastAdjustAt || 0) || null,
+    lastEvalAt: Number(parsed?.lastEvalAt || 0) || null,
+    lastDecision: parsed?.lastDecision || null,
+    updatedAt: Number(parsed?.updatedAt || 0) || null,
+  };
+}
+
+async function saveHouseAutoOps(db, settings, now) {
+  const value = JSON.stringify({ ...settings, updatedAt: now });
+  await db.prepare(
+    `INSERT INTO app_settings (key, value) VALUES ('house_auto_ops_v1', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).bind(value).run();
+}
+
+export async function setHouseAutoOpsEnabled(db, enabled, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const auditId = `toggle:${requestId}`;
+  const existing = await db.prepare("SELECT id FROM house_ops_audit WHERE id = ?").bind(auditId).first();
+  const current = await getHouseAutoOps(db);
+  if (existing) return { ...current, duplicate: true };
+  const next = { ...current, enabled: Boolean(enabled) };
+  await db.batch([
+    db.prepare(
+      `INSERT INTO house_ops_audit (id, action, reason, old_json, new_json, metrics_json, created_at)
+       VALUES (?, 'toggle', ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    ).bind(auditId, enabled ? "管理员开启自动运营" : "管理员关闭自动运营",
+      JSON.stringify({ enabled: current.enabled }), JSON.stringify({ enabled: next.enabled }),
+      JSON.stringify({ source: "manual" }), now),
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('house_auto_ops_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(JSON.stringify({ ...next, updatedAt: now })),
+  ]);
+  return { ...next, duplicate: false };
+}
+
+// 纯判定：输入近24h三款合计(含叠加成本)与单款数据，输出动作。便于测试与后台展示。
+export function decideHouseAutoOps({ turnoverCents, payoutCents, costsCents, rounds, perGame }) {
+  const comprehensivePayoutCents = payoutCents + costsCents;
+  const rtp = turnoverCents > 0 ? comprehensivePayoutCents / turnoverCents : null;
+  const houseNetCents = turnoverCents - comprehensivePayoutCents;
+  const base = { turnoverCents, payoutCents, costsCents, comprehensivePayoutCents, rounds, rtp, houseNetCents };
+  if (turnoverCents < HOUSE_OPS.sampleTurnoverCents || rounds < HOUSE_OPS.sampleRounds) {
+    return { ...base, action: "hold", delta: 0, targets: [],
+      reason: `样本不足（近24h老虎机流水 ¥${(turnoverCents / 100).toFixed(2)} / ${rounds} 局，门槛 ¥20,000 且 1000 局），不动` };
+  }
+  // 单款明显偏离优先只调该款（单款返奖率不含共享叠加成本）。
+  const singles = (perGame || []).filter((g) => g.turnoverCents >= HOUSE_OPS.singleTurnoverCents && g.rtp != null);
+  const downSingle = singles.filter((g) => g.rtp > 1).sort((a, b) => b.rtp - a.rtp)[0];
+  if (downSingle) {
+    return { ...base, action: "down", delta: -5, targets: [downSingle.key],
+      reason: `${downSingle.name} 近24h返奖率 ${(downSingle.rtp * 100).toFixed(1)}% > 100% 且流水达标，只下调该款 5 个百分点` };
+  }
+  const upSingle = singles.filter((g) => g.rtp < 0.85).sort((a, b) => a.rtp - b.rtp)[0];
+  if (upSingle) {
+    return { ...base, action: "up", delta: 5, targets: [upSingle.key],
+      reason: `${upSingle.name} 近24h返奖率 ${(upSingle.rtp * 100).toFixed(1)}% < 85% 且流水达标，只上调该款 5 个百分点` };
+  }
+  const pct = (rtp * 100).toFixed(1);
+  if (rtp > 0.98 || houseNetCents < 0) {
+    return { ...base, action: "down", delta: -5, targets: [...SLOT_TUNING_GAMES],
+      reason: `近24h综合返奖率 ${pct}% > 98%（含瓜分/补偿/返水），庄家优先，三款同步下调 5 个百分点` };
+  }
+  if (rtp > 0.96) {
+    return { ...base, action: "down", delta: -3, targets: [...SLOT_TUNING_GAMES],
+      reason: `近24h综合返奖率 ${pct}% 在 96–98%，三款同步下调 3 个百分点` };
+  }
+  if (rtp >= 0.90) {
+    return { ...base, action: "hold", delta: 0, targets: [],
+      reason: `近24h综合返奖率 ${pct}% 在健康区 90–96%（庄家毛利 4–10%），不动` };
+  }
+  if (rtp >= 0.85) {
+    return { ...base, action: "up", delta: 3, targets: [...SLOT_TUNING_GAMES],
+      reason: `近24h综合返奖率 ${pct}% 在 85–90%，庄家盈利较多，三款同步上调 3 个百分点回馈玩家` };
+  }
+  return { ...base, action: "up", delta: 5, targets: [...SLOT_TUNING_GAMES],
+    reason: `近24h综合返奖率 ${pct}% < 85%，庄家净利超过流水 15%，三款同步上调 5 个百分点回馈玩家` };
+}
+
+export async function evaluateHouseAutoOps(db, now = Date.now()) {
+  await ensureSchema(db);
+  const start = now - HOUSE_OPS.windowMs;
+  const agg = await houseAggregate(db, start, now + 1);
+  const slots = agg.games.filter((g) => SLOT_TUNING_GAMES.includes(g.key));
+  const turnoverCents = slots.reduce((s, g) => s + g.turnoverCents, 0);
+  const payoutCents = slots.reduce((s, g) => s + g.payoutCents, 0);
+  const rounds = slots.reduce((s, g) => s + g.rounds, 0);
+  // 自动评估叠加成本：共享瓜分 + 输额补偿 + 返水（窗口内）。
+  const costsCents = agg.totals.costs.slotRoomPrizeCents
+    + agg.totals.costs.slotLossCompensationCents
+    + agg.totals.costs.rebateCents;
+  const decision = decideHouseAutoOps({ turnoverCents, payoutCents, costsCents, rounds, perGame: slots });
+  return { ...decision, perGame: slots, windowStartAt: new Date(start).toISOString(), evaluatedAt: now };
+}
+
+// 把 delta 应用到目标游戏四项：每项钳制 80–115；手动值在区间外时不强行拉回
+// （尊重手动活动/停机设置），该项跳过并在审计 metrics 中标注。
+export function applyHouseDelta(tuning, targets, delta) {
+  const next = normalizeSlotTuning(tuning);
+  const skipped = [];
+  let changed = false;
+  for (const game of targets) {
+    for (const key of SLOT_TUNING_KEYS) {
+      const old = next[game][key];
+      if (old < HOUSE_OPS.clampMin || old > HOUSE_OPS.clampMax) {
+        skipped.push(`${game}.${key}=${old}`);
+        continue;
+      }
+      const value = Math.max(HOUSE_OPS.clampMin, Math.min(HOUSE_OPS.clampMax, old + delta));
+      if (value !== old) changed = true;
+      next[game][key] = value;
+    }
+  }
+  return { next, changed, skipped };
+}
+
+// spin 后懒触发：开关/冷却/评估节流检查后才聚合评估；调整写审计并更新调控。
+// 任何失败由调用方吞掉，绝不影响本局结算。
+export async function maybeRunHouseAutoOps(db, now = Date.now()) {
+  await ensureSchema(db);
+  const settings = await getHouseAutoOps(db);
+  if (!settings.enabled) return { ran: false, reason: "disabled", settings };
+  const nextAdjustAt = settings.lastAdjustAt ? settings.lastAdjustAt + HOUSE_OPS.cooldownMs : null;
+  if (nextAdjustAt && now < nextAdjustAt) {
+    return { ran: false, reason: "cooldown", nextAdjustAt, settings };
+  }
+  if (settings.lastEvalAt && now - settings.lastEvalAt < HOUSE_OPS.evalThrottleMs) {
+    return { ran: false, reason: "eval_throttle", settings };
+  }
+  const decision = await evaluateHouseAutoOps(db, now);
+  const decisionSummary = {
+    action: decision.action, delta: decision.delta, targets: decision.targets,
+    reason: decision.reason, rtp: decision.rtp, turnoverCents: decision.turnoverCents,
+    rounds: decision.rounds, houseNetCents: decision.houseNetCents, evaluatedAt: now,
+  };
+  if (!decision.delta || !decision.targets.length) {
+    await saveHouseAutoOps(db, { ...settings, lastEvalAt: now, lastDecision: decisionSummary }, now);
+    return { ran: true, adjusted: false, decision, settings: { ...settings, lastEvalAt: now } };
+  }
+  const { tuning } = await getSlotTuning(db);
+  const { next, changed, skipped } = applyHouseDelta(tuning, decision.targets, decision.delta);
+  if (!changed) {
+    const reason = skipped.length
+      ? `手动参数在自动区间 80–115 外（${skipped.join(", ")}），自动运营不强行覆盖`
+      : "参数已到钳制边界（80–115），本次无实际变化";
+    await saveHouseAutoOps(db, {
+      ...settings, lastEvalAt: now,
+      lastDecision: { ...decisionSummary, action: "hold", delta: 0, reason },
+    }, now);
+    return { ran: true, adjusted: false, decision: { ...decision, reason }, skipped, settings };
+  }
+  // 6 小时桶确定性审计 id 防并发双调；与调控/设置同批写入。
+  const bucket = Math.floor(now / HOUSE_OPS.cooldownMs);
+  const auditId = `house-auto:${bucket}`;
+  const existing = await db.prepare("SELECT id FROM house_ops_audit WHERE id = ?").bind(auditId).first();
+  if (existing) return { ran: false, reason: "concurrent", settings };
+  const metrics = { ...decisionSummary, source: "auto", skipped };
+  await db.batch([
+    db.prepare(
+      `INSERT INTO house_ops_audit (id, action, reason, old_json, new_json, metrics_json, created_at)
+       VALUES (?, 'auto', ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    ).bind(auditId, decision.reason, JSON.stringify(tuning), JSON.stringify(next), JSON.stringify(metrics), now),
+    db.prepare(
+      "INSERT INTO slot_tuning_audit (id, old_json, new_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    ).bind(auditId, JSON.stringify(tuning), JSON.stringify(next), now),
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('slot_tuning_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(JSON.stringify({ games: next, updatedAt: now })),
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('house_auto_ops_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(JSON.stringify({
+      ...settings, lastAdjustAt: now, lastEvalAt: now, lastDecision: decisionSummary, updatedAt: now,
+    })),
+  ]);
+  return { ran: true, adjusted: true, decision, tuning: next, skipped };
+}
+
+export async function houseOpsAdminData(db, rangeKey = "today", now = Date.now()) {
+  await ensureSchema(db);
+  const [stats, settings, tuningData, evaluation, auditRes] = await Promise.all([
+    houseStats(db, rangeKey, now),
+    getHouseAutoOps(db),
+    getSlotTuning(db),
+    evaluateHouseAutoOps(db, now),
+    db.prepare(
+      "SELECT id, action, reason, old_json, new_json, metrics_json, created_at FROM house_ops_audit ORDER BY created_at DESC LIMIT 20",
+    ).all(),
+  ]);
+  const nextAdjustAt = settings.lastAdjustAt ? settings.lastAdjustAt + HOUSE_OPS.cooldownMs : null;
+  const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+  return {
+    ...stats,
+    autoOps: {
+      enabled: settings.enabled,
+      lastAdjustAt: settings.lastAdjustAt ? new Date(settings.lastAdjustAt).toISOString() : null,
+      lastEvalAt: settings.lastEvalAt ? new Date(settings.lastEvalAt).toISOString() : null,
+      nextAdjustAt: nextAdjustAt ? new Date(nextAdjustAt).toISOString() : null,
+      cooldownActive: Boolean(nextAdjustAt && now < nextAdjustAt),
+      tuning: tuningData.tuning,
+      evaluation: {
+        action: evaluation.action, delta: evaluation.delta, targets: evaluation.targets,
+        reason: evaluation.reason, rtp: evaluation.rtp,
+        turnoverCents: evaluation.turnoverCents, payoutCents: evaluation.payoutCents,
+        costsCents: evaluation.costsCents, rounds: evaluation.rounds,
+        houseNetCents: evaluation.houseNetCents, perGame: evaluation.perGame,
+        windowStartAt: evaluation.windowStartAt,
+      },
+      guardrails: {
+        sampleTurnoverCents: HOUSE_OPS.sampleTurnoverCents,
+        sampleRounds: HOUSE_OPS.sampleRounds,
+        cooldownHours: 6, clampMin: HOUSE_OPS.clampMin, clampMax: HOUSE_OPS.clampMax,
+      },
+      recentAdjustments: (auditRes?.results || []).map((row) => ({
+        id: row.id, action: row.action, reason: row.reason,
+        oldTuning: parse(row.old_json), newTuning: parse(row.new_json),
+        metrics: parse(row.metrics_json),
+        createdAt: new Date(Number(row.created_at)).toISOString(),
+      })),
+    },
+  };
 }
 
 export function clientIp(request) {
