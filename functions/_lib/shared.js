@@ -2154,6 +2154,14 @@ export async function giftSupport58(db, fromUser, toUid, requestId) {
     }
     return { duplicate: true, toUser };
   }
+  // 图1口径：每个直属下级只能被赠送一次 58 扶持（含历史记录）。
+  const already = await db
+    .prepare("SELECT id FROM support_grants WHERE from_user_id = ? AND to_user_id = ? LIMIT 1")
+    .bind(fromUser.id, toUser.id)
+    .first();
+  if (already) {
+    return { error: apiError("ALREADY_GIFTED", "该下级已赠送过 58 扶持，不能重复赠送", 409) };
+  }
   const claimId = randomId("support_");
   const now = Date.now();
   const marker = `support58:${requestId}`;
@@ -2164,9 +2172,10 @@ export async function giftSupport58(db, fromUser, toUid, requestId) {
         `UPDATE users
          SET support_quota = support_quota - 1, last_round_id = ?, updated_at = ?
          WHERE id = ? AND support_quota >= 1
-           AND NOT EXISTS (SELECT 1 FROM support_grants WHERE id = ?)`,
+           AND NOT EXISTS (SELECT 1 FROM support_grants WHERE id = ?)
+           AND NOT EXISTS (SELECT 1 FROM support_grants WHERE from_user_id = ? AND to_user_id = ?)`,
       )
-      .bind(marker, now, fromUser.id, requestId),
+      .bind(marker, now, fromUser.id, requestId, fromUser.id, toUser.id),
     db
       .prepare(
         `INSERT INTO support_grants (id, from_user_id, to_user_id, amount_cents, claim_id, created_at)
@@ -2228,6 +2237,11 @@ export async function giftSupport58(db, fromUser, toUid, requestId) {
     .bind(requestId)
     .first();
   if (!grant) {
+    const raced = await db
+      .prepare("SELECT id FROM support_grants WHERE from_user_id = ? AND to_user_id = ? LIMIT 1")
+      .bind(fromUser.id, toUser.id)
+      .first();
+    if (raced) return { error: apiError("ALREADY_GIFTED", "该下级已赠送过 58 扶持，不能重复赠送", 409) };
     return { error: apiError("NO_QUOTA", "扶持名额不足，请联系管理员赠送名额", 402) };
   }
   return { duplicate: grant.claim_id !== claimId, toUser };
@@ -2375,6 +2389,327 @@ export async function referralState(db, user) {
         createdAt: iso(row.created_at),
       })),
     },
+  };
+}
+
+
+/* ---------- 独立扶持页 + 合营模式（2027-01-01 参考图口径） ----------
+   扶持：总获得 = 已赠送 + 当前剩余（名额来源为后台赠送与自动奖励 20 个，
+   均记 support_quota_grants；grantedTotal 为审计合计供核对）。
+   每名直属下级只能被赠送一次 58（giftSupport58 服务端校验）。
+   合营：全部=全部下级、直属=直接下级、团队=间接下级（递归、防环、限深 20）。
+   存款=卡密充值到账（ledger type='redeem'）；活跃=有游戏流水（game_rounds）；
+   有效会员=本月新增且累计充值>0。时间按 Asia/Shanghai 自然日/月。 */
+export async function supportSummary(db, user) {
+  const fresh = (await getUserById(db, user.id)) || user;
+  const [givenRow, grantedRow] = await db.batch([
+    db.prepare("SELECT COUNT(*) AS n FROM support_grants WHERE from_user_id = ?").bind(user.id),
+    db.prepare("SELECT COALESCE(SUM(quota),0) AS n FROM support_quota_grants WHERE user_id = ?").bind(user.id),
+  ]);
+  const given = Number(givenRow?.results?.[0]?.n || 0);
+  const remaining = Number(fresh.support_quota || 0);
+  return {
+    given,
+    remaining,
+    total: given + remaining,
+    grantedTotal: Number(grantedRow?.results?.[0]?.n || 0),
+  };
+}
+
+export async function supportPageState(db, user, opts = {}) {
+  const query = String(opts.query || "").trim().toLowerCase();
+  const offset = Math.max(0, Math.min(100000, Number(opts.offset || 0) | 0));
+  const limit = Math.max(1, Math.min(100, Number(opts.limit || 20) | 0));
+  const recOffset = Math.max(0, Math.min(100000, Number(opts.recordsOffset || 0) | 0));
+  const summary = await supportSummary(db, user);
+  const like = `%${query.replace(/[%_\\]/g, "")}%`;
+  const where = query
+    ? "u.parent_id = ? AND (LOWER(u.username) LIKE ? OR u.uid LIKE ?)"
+    : "u.parent_id = ?";
+  const whereParams = query ? [user.id, like, like] : [user.id];
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) AS n FROM users u WHERE ${where}`)
+    .bind(...whereParams)
+    .first();
+  const rows = await db
+    .prepare(
+      `SELECT u.uid, u.username, u.created_at,
+              EXISTS (SELECT 1 FROM support_grants g WHERE g.from_user_id = ? AND g.to_user_id = u.id) AS gifted
+       FROM users u WHERE ${where}
+       ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+    )
+    .bind(user.id, ...whereParams, limit, offset)
+    .all();
+  // 赠送记录 + 每笔后剩余名额：按时间线合并名额获得与赠送推导。
+  const [giftRows, quotaRows] = await db.batch([
+    db
+      .prepare(
+        `SELECT g.amount_cents, g.created_at, u.uid AS to_uid, u.username AS to_username
+         FROM support_grants g JOIN users u ON u.id = g.to_user_id
+         WHERE g.from_user_id = ? ORDER BY g.created_at ASC, g.id ASC`,
+      )
+      .bind(user.id),
+    db
+      .prepare("SELECT quota, created_at FROM support_quota_grants WHERE user_id = ? ORDER BY created_at ASC")
+      .bind(user.id),
+  ]);
+  const gifts = giftRows?.results || [];
+  const quotas = quotaRows?.results || [];
+  let qi = 0;
+  let balance = 0;
+  const recordsAsc = gifts.map((g) => {
+    while (qi < quotas.length && Number(quotas[qi].created_at) <= Number(g.created_at)) {
+      balance += Number(quotas[qi].quota || 0);
+      qi += 1;
+    }
+    balance -= 1;
+    return {
+      toUid: g.to_uid,
+      toUsername: g.to_username,
+      amountCents: Number(g.amount_cents || 0),
+      createdAt: new Date(Number(g.created_at)).toISOString(),
+      remainingAfter: Math.max(0, balance),
+    };
+  });
+  const recordsDesc = recordsAsc.reverse();
+  return {
+    summary,
+    members: (rows?.results || []).map((r) => ({
+      uid: r.uid,
+      username: r.username,
+      createdAt: new Date(Number(r.created_at)).toISOString(),
+      gifted: Number(r.gifted || 0) === 1,
+    })),
+    total: Number(countRow?.n || 0),
+    offset,
+    limit,
+    records: recordsDesc.slice(recOffset, recOffset + 20),
+    recordsTotal: recordsDesc.length,
+    recordsOffset: recOffset,
+  };
+}
+
+/** 递归收集全部下级（BFS、防环、限深 20、总量上限 5000）。 */
+export async function collectDownlines(db, userId) {
+  const seen = new Set([userId]);
+  const out = [];
+  let frontier = [userId];
+  for (let depth = 1; depth <= 20 && frontier.length && out.length < 5000; depth += 1) {
+    const next = [];
+    for (let i = 0; i < frontier.length; i += 200) {
+      const chunk = frontier.slice(i, i + 200);
+      const marks = chunk.map(() => "?").join(",");
+      const rows = await db
+        .prepare(
+          `SELECT id, uid, username, parent_id, balance_cents, created_at
+           FROM users WHERE parent_id IN (${marks}) ORDER BY created_at ASC`,
+        )
+        .bind(...chunk)
+        .all();
+      for (const r of rows?.results || []) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        out.push({ ...r, depth });
+        next.push(r.id);
+        if (out.length >= 5000) break;
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+async function downlineAggregates(db, ids, bounds) {
+  const agg = new Map();
+  const blank = () => ({
+    rechargeCents: 0, rechargeTodayCents: 0, rechargeMonthCents: 0,
+    turnoverCents: 0, turnoverTodayCents: 0, turnoverMonthCents: 0,
+    lastActiveAt: null,
+  });
+  for (const id of ids) agg.set(id, blank());
+  for (let i = 0; i < ids.length; i += 300) {
+    const chunk = ids.slice(i, i + 300);
+    const marks = chunk.map(() => "?").join(",");
+    const [recharge, rounds] = await db.batch([
+      db
+        .prepare(
+          `SELECT user_id,
+                  COALESCE(SUM(amount_cents),0) AS total,
+                  COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN amount_cents ELSE 0 END),0) AS today,
+                  COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN amount_cents ELSE 0 END),0) AS month
+           FROM ledger WHERE type = 'redeem' AND user_id IN (${marks}) GROUP BY user_id`,
+        )
+        .bind(bounds.todayStart, bounds.todayEnd, bounds.monthStart, bounds.monthEnd, ...chunk),
+      db
+        .prepare(
+          `SELECT user_id,
+                  COALESCE(SUM(bet_cents),0) AS total,
+                  COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN bet_cents ELSE 0 END),0) AS today,
+                  COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN bet_cents ELSE 0 END),0) AS month,
+                  MAX(created_at) AS last_active
+           FROM game_rounds WHERE applied = 1 AND user_id IN (${marks}) GROUP BY user_id`,
+        )
+        .bind(bounds.todayStart, bounds.todayEnd, bounds.monthStart, bounds.monthEnd, ...chunk),
+    ]);
+    for (const r of recharge?.results || []) {
+      const a = agg.get(r.user_id);
+      if (a) {
+        a.rechargeCents = Number(r.total || 0);
+        a.rechargeTodayCents = Number(r.today || 0);
+        a.rechargeMonthCents = Number(r.month || 0);
+      }
+    }
+    for (const r of rounds?.results || []) {
+      const a = agg.get(r.user_id);
+      if (a) {
+        a.turnoverCents = Number(r.total || 0);
+        a.turnoverTodayCents = Number(r.today || 0);
+        a.turnoverMonthCents = Number(r.month || 0);
+        a.lastActiveAt = r.last_active ? Number(r.last_active) : null;
+      }
+    }
+  }
+  return agg;
+}
+
+export async function partnerState(db, user, opts = {}) {
+  const scope = ["all", "direct", "team"].includes(opts.scope) ? opts.scope : "all";
+  const query = String(opts.query || "").trim().toLowerCase();
+  const sort = ["created", "turnover", "recharge"].includes(opts.sort) ? opts.sort : "created";
+  const offset = Math.max(0, Math.min(100000, Number(opts.offset || 0) | 0));
+  const limit = Math.max(1, Math.min(100, Number(opts.limit || 20) | 0));
+  const fresh = (await getUserById(db, user.id)) || user;
+  const now = Date.now();
+  const todayKey = shanghaiDateKey(now);
+  const today = shanghaiDateBounds(todayKey);
+  const monthStartKey = `${todayKey.slice(0, 8)}01`;
+  const month = shanghaiDateBounds(monthStartKey);
+  const monthEnd = (() => {
+    const [y, m] = monthStartKey.split("-").map(Number);
+    return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 1) - SHANGHAI_OFFSET_MS;
+  })();
+  const bounds = {
+    todayStart: today.start, todayEnd: today.end,
+    monthStart: month.start, monthEnd,
+  };
+  const all = await collectDownlines(db, user.id);
+  const scoped = all.filter((m) =>
+    scope === "direct" ? m.depth === 1 : scope === "team" ? m.depth >= 2 : true,
+  );
+  const agg = await downlineAggregates(db, scoped.map((m) => m.id), bounds);
+  const members = scoped.map((m) => {
+    const a = agg.get(m.id);
+    return {
+      uid: m.uid,
+      username: m.username,
+      depth: m.depth,
+      levelLabel: m.depth === 1 ? "直属" : `团队第${m.depth}级`,
+      createdAt: new Date(Number(m.created_at)).toISOString(),
+      createdAtMs: Number(m.created_at),
+      balanceCents: Number(m.balance_cents || 0),
+      ...a,
+      lastActiveAt: a.lastActiveAt ? new Date(a.lastActiveAt).toISOString() : null,
+    };
+  });
+  const inMonth = (ms) => ms >= bounds.monthStart && ms < bounds.monthEnd;
+  const inToday = (ms) => ms >= bounds.todayStart && ms < bounds.todayEnd;
+  const overview = {
+    memberCount: members.length,
+    monthRegistered: members.filter((m) => inMonth(m.createdAtMs)).length,
+    monthActive: members.filter((m) => m.turnoverMonthCents > 0).length,
+    monthNewEffective: members.filter((m) => inMonth(m.createdAtMs) && m.rechargeCents > 0).length,
+    todayRegistered: members.filter((m) => inToday(m.createdAtMs)).length,
+    todayActive: members.filter((m) => m.turnoverTodayCents > 0).length,
+    monthDepositCents: members.reduce((n, m) => n + m.rechargeMonthCents, 0),
+    todayDepositCents: members.reduce((n, m) => n + m.rechargeTodayCents, 0),
+    totalTurnoverCents: members.reduce((n, m) => n + m.turnoverCents, 0),
+    todayTurnoverCents: members.reduce((n, m) => n + m.turnoverTodayCents, 0),
+    monthTurnoverCents: members.reduce((n, m) => n + m.turnoverMonthCents, 0),
+    totalRechargeCents: members.reduce((n, m) => n + m.rechargeCents, 0),
+  };
+  let list = members;
+  if (query) {
+    list = list.filter(
+      (m) => m.username.toLowerCase().includes(query) || String(m.uid || "").includes(query),
+    );
+  }
+  const sorters = {
+    created: (a, b) => b.createdAtMs - a.createdAtMs,
+    turnover: (a, b) => b.turnoverCents - a.turnoverCents,
+    recharge: (a, b) => b.rechargeCents - a.rechargeCents,
+  };
+  list = [...list].sort(sorters[sort]);
+  // 财务：返水结算汇总（date_key 为结算对应日期）+ 今日预估。
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+  const rebateRows = await db
+    .prepare(
+      `SELECT date_key, type, COALESCE(SUM(amount_cents),0) AS amount,
+              COALESCE(SUM(turnover_cents),0) AS turnover
+       FROM rebate_settlements WHERE user_id = ? GROUP BY date_key, type`,
+    )
+    .bind(user.id)
+    .all();
+  const finance = {
+    totalCents: 0, selfTotalCents: 0, downlineTotalCents: 0,
+    todaySettledCents: 0, yesterdaySettledCents: 0,
+    todayEstimatedCents: 0, records: [],
+  };
+  for (const r of rebateRows?.results || []) {
+    const amount = Number(r.amount || 0);
+    finance.totalCents += amount;
+    if (r.type === "rebate_self") finance.selfTotalCents += amount;
+    else finance.downlineTotalCents += amount;
+    if (r.date_key === todayKey) finance.todaySettledCents += amount;
+    if (r.date_key === yesterdayKey) finance.yesterdaySettledCents += amount;
+    if (amount > 0) {
+      finance.records.push({
+        dateKey: r.date_key, type: r.type,
+        turnoverCents: Number(r.turnover || 0), amountCents: amount,
+      });
+    }
+  }
+  finance.records.sort((a, b) => (a.dateKey < b.dateKey ? 1 : -1));
+  finance.records = finance.records.slice(0, 30);
+  const [myTodayTurnover, directTodayTurnover] = await Promise.all([
+    userTurnoverCents(db, user.id, today.start, today.end),
+    downlineTurnoverCents(db, user.id, today.start, today.end),
+  ]);
+  finance.todayEstimatedCents =
+    Math.floor((myTodayTurnover * REBATE_SELF_BPS) / 10000) +
+    Math.floor((directTodayTurnover * REBATE_DOWNLINE_BPS) / 10000);
+  // 直属下级返水贡献估算（累计流水 × 0.4%）。
+  const directAgg = scope === "direct" ? agg : await downlineAggregates(
+    db, all.filter((m) => m.depth === 1).map((m) => m.id), bounds,
+  );
+  finance.downlineContributions = all
+    .filter((m) => m.depth === 1)
+    .map((m) => {
+      const a = directAgg.get(m.id);
+      const turnover = a ? a.turnoverCents : 0;
+      return {
+        uid: m.uid, username: m.username, turnoverCents: turnover,
+        estimatedCents: Math.floor((turnover * REBATE_DOWNLINE_BPS) / 10000),
+      };
+    })
+    .sort((a, b) => b.estimatedCents - a.estimatedCents)
+    .slice(0, 20);
+  return {
+    scope,
+    overview,
+    members: list.slice(offset, offset + limit).map(({ createdAtMs, ...rest }) => rest),
+    total: list.length,
+    offset,
+    limit,
+    finance,
+    promo: {
+      uid: fresh.uid || null,
+      inviteCode: fresh.uid || null,
+      inviteLink: fresh.uid ? `https://sss-game.pages.dev/?ref=${fresh.uid}` : null,
+      directCount: all.filter((m) => m.depth === 1).length,
+      teamCount: all.filter((m) => m.depth >= 2).length,
+      totalCount: all.length,
+    },
+    support: await supportSummary(db, user),
   };
 }
 
