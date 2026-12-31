@@ -2331,6 +2331,28 @@ export async function referralState(db, user) {
   };
 }
 
+// 轻量状态：供玩家页面每几秒轮询余额，只返回用户与余额相关字段，
+// 不带订单/历史/兑换/下级等大字段。仍做返水、自动奖励与共享房间瓜分的
+// 懒结算（均幂等），保证外部到账能被轮询及时发现。
+export async function liteStateForUser(db, user) {
+  if (!user) {
+    return { ok: true, lite: true, authenticated: false, user: null, serverNow: Date.now() };
+  }
+  await ensureSchema(db);
+  await maintainSlotRoom(db);
+  await settleRebates(db, user);
+  await checkReferralAutoReward(db, user.id);
+  if (user.parent_id) await checkReferralAutoReward(db, user.parent_id);
+  const freshUser = (await getUserById(db, user.id)) || user;
+  return {
+    ok: true,
+    lite: true,
+    authenticated: true,
+    user: publicUser(freshUser),
+    serverNow: Date.now(),
+  };
+}
+
 export async function stateForUser(db, user) {
   const slotRoom = await slotRoomState(db, user?.id || null);
   if (!user) {
