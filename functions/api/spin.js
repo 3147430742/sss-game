@@ -33,7 +33,8 @@ const FREE_STATE = {
         newLeft: "newMfFreeLeft", newBet: "newMfFreeBetCents", newWin: "newMfFreeWinCents" },
 };
 const BUY_FREE = {
-  nr: { mult: 75, spins: () => SLOT_CONFIG.nr.baseFree },
+  // NEON 购买价投注x13（免费期望返还约10-11倍投注，旧价x75明显不划算）。
+  nr: { mult: 13, spins: () => SLOT_CONFIG.nr.baseFree },
   mf: { mult: MAFIA_CONFIG.buyFreeMult, spins: () => MAFIA_CONFIG.baseFree },
 };
 
