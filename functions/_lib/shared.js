@@ -308,6 +308,15 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_house_ops_audit_time ON house_ops_audit(created_at DESC)"),
+        // 官方公告审计：request_id 幂等，记录保存/清空的旧值/新值。
+        db.prepare(`CREATE TABLE IF NOT EXISTS announcement_audit (
+          id TEXT PRIMARY KEY,
+          action TEXT NOT NULL,
+          old_json TEXT,
+          new_json TEXT,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_announcement_audit_time ON announcement_audit(created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
           token_hash TEXT PRIMARY KEY,
           expires_at INTEGER NOT NULL,
@@ -846,6 +855,62 @@ export async function setSlotTuning(db, patch, requestId) {
     ).bind(value),
   ]);
   return { tuning: next, updatedAt: now, duplicate: false };
+}
+
+/* ---------- 官方公告（后台编辑，大舞台顶部置顶，玩家只读） ----------
+   存 app_settings.official_announcement_v1；从未编辑过时下发默认欢迎语，
+   管理员清空后存空标题/正文，玩家端不显示。保存/清空写 announcement_audit，
+   requestId 幂等（重复请求不重复应用）。 */
+export const DEFAULT_ANNOUNCEMENT = {
+  title: "欢迎来到 SSS娱乐",
+  body: "希望你的每一次投注都是SSS级。龙虎斗、CG飞行员、shannxi28 24 小时不间断开局，老虎机共享房间奖金池持续累积中，祝各位老板爆奖连连！",
+  updatedAt: null,
+};
+export function validateAnnouncement(title, body) {
+  const t = String(title ?? "").trim();
+  const b = String(body ?? "").trim();
+  if (!t && !b) return { title: "", body: "" }; // 清空
+  if (!t || !b) return null;
+  if (t.length > 60 || b.length > 1000) return null;
+  return { title: t, body: b };
+}
+export async function getAnnouncement(db) {
+  await ensureSchema(db);
+  const row = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'official_announcement_v1'")
+    .first();
+  if (!row?.value) return { ...DEFAULT_ANNOUNCEMENT };
+  let parsed = null;
+  try { parsed = JSON.parse(row.value); } catch { parsed = null; }
+  if (!parsed) return { ...DEFAULT_ANNOUNCEMENT };
+  return {
+    title: String(parsed.title || ""),
+    body: String(parsed.body || ""),
+    updatedAt: Number(parsed.updatedAt || 0) || null,
+  };
+}
+export async function setAnnouncement(db, announcement, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const auditId = `announce:${requestId}`;
+  const existing = await db
+    .prepare("SELECT id FROM announcement_audit WHERE id = ?")
+    .bind(auditId)
+    .first();
+  const before = await getAnnouncement(db);
+  if (existing) return { announcement: before, duplicate: true };
+  const next = { title: announcement.title, body: announcement.body, updatedAt: now };
+  const action = next.title || next.body ? "save" : "clear";
+  await db.batch([
+    db.prepare(
+      `INSERT INTO announcement_audit (id, action, old_json, new_json, created_at)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+    ).bind(auditId, action, JSON.stringify(before), JSON.stringify(next), now),
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('official_announcement_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(JSON.stringify(next)),
+  ]);
+  return { announcement: next, duplicate: false };
 }
 
 /* ---------- 庄家输赢 + 自动运营调控 ----------
