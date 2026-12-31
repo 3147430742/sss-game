@@ -58,6 +58,52 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .bigwin-ticker{display:flex;align-items:center;gap:8px;margin:10px 0;padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,#3a165e,#7b2ff7 60%,#c026d3);color:#fff;cursor:pointer;box-shadow:0 4px 14px rgba(80,40,160,.18)}
 .bigwin-ticker .bw-tag{flex:none;font-weight:900;font-size:12px;background:rgba(255,209,92,.95);color:#5a3200;border-radius:999px;padding:3px 9px}
 .bigwin-ticker .bw-text{flex:1;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 合营/扶持独立页：参考图浅色紫白风 */
+.pp-page{background:#fff;color:#241b3a;border-radius:18px;padding:14px 14px 90px;min-height:70vh;box-shadow:0 6px 24px rgba(80,40,160,.12)}
+.pp-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.pp-back{border:0;background:none;font-size:16px;font-weight:800;color:#3a2b5c;cursor:pointer;padding:6px 2px}
+.pp-title{flex:1;text-align:center;font-size:19px;font-weight:900;margin-right:52px}
+.pp-banner{background:linear-gradient(90deg,#6d28d9,#9333ea);color:#fff;border-radius:14px;padding:14px;text-align:center;font-size:16px;font-weight:900;margin:6px 0 18px}
+.pp-banner b{color:#ffe27a;font-size:24px;margin-left:6px}
+.pp-h{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:900;margin:20px 0 12px}
+.pp-h:before{content:"";width:4px;height:22px;background:#9333ea;border-radius:2px}
+.pp-h .pp-link{margin-left:auto;font-size:13px;color:#7c3aed;text-decoration:underline;cursor:pointer;font-weight:700}
+.pp-h .pp-arrow{margin-left:auto;color:#3a2b5c;cursor:pointer;font-size:15px}
+.pp-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.pp-cols .k{font-size:12.5px;color:#4a3f6b;line-height:1.5}
+.pp-cols .v{font-size:24px;font-weight:900;color:#7c3aed;margin-top:4px}
+.pp-search{display:flex;gap:10px;margin:10px 0}
+.pp-search input{flex:1;min-width:0;border:0;background:#f1eef7;border-radius:14px;padding:14px;font-size:15px;font-family:inherit}
+.pp-search button{flex:none;border:0;background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff;border-radius:14px;padding:0 26px;font-size:16px;font-weight:900;cursor:pointer}
+.pp-thead{display:grid;grid-template-columns:1.2fr 1.3fr .8fr;gap:6px;background:#f1eef7;border-radius:12px;padding:12px 10px;font-weight:800;text-align:center;font-size:14px}
+.pp-row{display:grid;grid-template-columns:1.2fr 1.3fr .8fr;gap:6px;align-items:center;padding:14px 10px;border-bottom:1px solid #eee7fa;text-align:center;font-size:13.5px}
+.pp-row .acc{font-weight:900;word-break:break-all}
+.pp-gift{color:#7c3aed;text-decoration:underline;font-weight:800;cursor:pointer;background:none;border:0;font-size:14px;font-family:inherit}
+.pp-gifted{color:#4a3f6b}
+.pp-seg{display:flex;background:#f4f1fa;border:1px solid #e5def2;border-radius:14px;padding:4px;max-width:420px;margin:0 auto 6px}
+.pp-seg button{flex:1;border:0;background:none;padding:11px;border-radius:11px;font-size:16px;font-weight:800;color:#3a2b5c;cursor:pointer;font-family:inherit}
+.pp-seg button.on{background:linear-gradient(90deg,#a855f7,#d946ef);color:#fff}
+.pp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:0;text-align:center}
+.pp-grid>div{padding:14px 4px;border-bottom:1px solid #eee7fa}
+.pp-grid .k{font-size:12.5px;color:#4a3f6b;line-height:1.5}
+.pp-grid .v{font-size:19px;font-weight:800;margin-top:6px}
+.pp-note{font-size:11.5px;color:#9a8fb5;line-height:1.7;margin-top:8px}
+.pp-member{border:1px solid #eee7fa;border-radius:14px;padding:12px;margin:10px 0;font-size:12.5px;line-height:1.9;color:#4a3f6b}
+.pp-member .acc{font-size:15px;font-weight:900;color:#241b3a}
+.pp-member b{color:#7c3aed}
+.pp-bottom{position:sticky;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:#fff;border-top:1px solid #eee7fa;margin:18px -14px -90px;padding:8px 0 calc(8px + env(safe-area-inset-bottom));text-align:center}
+.pp-bottom button{border:0;background:none;font-size:12px;color:#4a3f6b;cursor:pointer;font-family:inherit;line-height:1.5}
+.pp-bottom button i{display:block;font-style:normal;font-size:20px}
+.pp-bottom button.on{color:#9333ea;font-weight:900}
+.pp-more{width:100%;border:0;background:#f4f1fa;color:#7c3aed;border-radius:12px;padding:12px;font-weight:900;cursor:pointer;margin-top:12px;font-family:inherit}
+.pp-empty{text-align:center;color:#9a8fb5;padding:22px 0;font-size:13px;line-height:1.8}
+.pp-sort{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:13px}
+.pp-sort select{flex:1;border:1px solid #e5def2;border-radius:10px;padding:10px;font-family:inherit;background:#fff}
+.bigwin-ticker.collapsed{padding:7px 12px}
+.bigwin-ticker.collapsed .bw-text{display:none}
+.bw-toggle{flex:none;font-weight:900;cursor:pointer;padding:2px 6px}
+.collapse-head{cursor:pointer;display:flex;align-items:center;gap:6px}
+.collapse-head .ch-arrow{margin-left:auto;color:#9a8fb5;font-size:14px}
 .stage-post{background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(80,40,160,.08);padding:14px;margin-bottom:12px}
 .stage-head{display:flex;align-items:center;gap:10px}
 .stage-avatar{flex:none;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#8b4dff,#ff8ad4);color:#fff;display:grid;place-items:center;font-weight:900;font-size:16px}
@@ -855,13 +901,17 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <span style="background:rgba(255,255,255,.22);padding:4px 8px;border-radius:99px;font-size:10.5px">试玩</span>
 </div>
 </div>
-<div class="bigwin-ticker" id="bigwinTicker"><span class="bw-tag">🏆 爆奖公告</span><span class="bw-text" id="bigwinTickerText">近期爆奖加载中…</span><span>›</span></div>
+<div class="bigwin-ticker" id="bigwinTicker"><span class="bw-tag">🏆 爆奖公告</span><span class="bw-text" id="bigwinTickerText">近期爆奖加载中…</span><span>›</span><span class="bw-toggle" id="bigwinToggle" title="收起/展开爆奖公告">▾</span></div>
 <div class="grid-menu" style="grid-template-columns:repeat(5,1fr)">
 <button class="gm" id="gmPlay"><i>🎮</i>游戏入口</button>
 <button class="gm" id="gmStage"><i>🎭</i>大舞台</button>
 <button class="gm" id="gmRecharge"><i>💳</i>卡密充值</button>
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
+</div>
+<div class="grid-menu" style="grid-template-columns:repeat(2,1fr);margin-top:8px">
+<button class="gm" id="gmPartner"><i>🤝</i>合营模式</button>
+<button class="gm" id="gmSupport"><i>🎁</i>58扶持</button>
 </div>
 <div class="panel">
 <h3>选择游戏</h3>
@@ -949,9 +999,11 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 
 <section id="tab-stage" hidden>
 <div class="panel" id="bigwinPanel">
-<h3>🏆 爆奖公告</h3>
-<p style="font-size:12px;color:#7b7098;margin:0 0 6px">近期单局派彩 ¥1,000 以上的获奖（玩家名已打码），自动更新。</p>
+<h3 class="collapse-head" id="bigwinPanelHead">🏆 爆奖公告<span class="ch-arrow" id="bigwinPanelArrow">▲</span></h3>
+<div id="bigwinPanelBody">
+<p style="font-size:12px;color:#7b7098;margin:0 0 6px">近期单局派彩 ¥1,000 以上的获奖（玩家名已打码），自动更新。点标题可折叠。</p>
 <div id="bigwinList" style="font-size:13px;color:#6b5d87">加载中…</div>
+</div>
 </div>
 <div class="panel">
 <h3>🎭 大舞台</h3>
@@ -964,6 +1016,69 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div id="stageFeed"></div>
 <button class="btn sec" id="stageMoreBtn" style="width:100%" hidden>加载更多</button>
+</section>
+
+<section id="tab-support" hidden>
+<div class="pp-page">
+<div class="pp-head"><button class="pp-back" id="supportBack">← 返回</button><div class="pp-title">58扶持</div></div>
+<div class="pp-banner">总剩余扶持赠送彩金名额：<b id="supportRemainBanner">-</b></div>
+<div class="pp-h">扶持赠送名额</div>
+<div class="pp-cols">
+<div><div class="k">已赠送扶持名额</div><div class="v" id="supportGiven">-</div></div>
+<div><div class="k">总获得扶持名额</div><div class="v" id="supportTotal">-</div></div>
+<div><div class="k">当前剩余扶持名额</div><div class="v" id="supportRemain">-</div></div>
+</div>
+<div class="pp-h">扶持用户<span class="pp-link" id="supportRecordsToggle">查看赠送记录</span></div>
+<div class="pp-search"><input id="supportSearch" placeholder="请输入会员账号" autocomplete="off"><button id="supportSearchBtn">搜索</button></div>
+<div class="pp-thead"><span>会员账号</span><span>注册时间</span><span>操作</span></div>
+<div id="supportList"><div class="pp-empty">加载中…</div></div>
+<button class="pp-more" id="supportMoreBtn" hidden>加载更多</button>
+<div id="supportRecords" hidden>
+<div class="pp-h">赠送记录</div>
+<div id="supportRecordList"></div>
+<button class="pp-more" id="supportRecordsMoreBtn" hidden>加载更多记录</button>
+</div>
+<div class="pp-note">每名直属下级只能赠送一次 58 扶持：消耗 1 个名额，下级到账 58 余额，不扣你的余额。名额由管理员赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 20 个（只发一次）。收到扶持者累计流水满 ¥500 后才可兑换 100 CG 币。</div>
+</div>
+</section>
+
+<section id="tab-partner" hidden>
+<div class="pp-page">
+<div class="pp-head"><button class="pp-back" id="partnerBack">退出</button><div class="pp-title" id="partnerTitle">会员</div></div>
+<div id="partnerMember">
+<div class="pp-seg" id="partnerSeg">
+<button data-scope="all" class="on">全部</button><button data-scope="direct">直属</button><button data-scope="team">团队</button>
+</div>
+<div class="pp-h collapse-head" id="partnerOverviewHead">下级概览<span class="pp-arrow" id="partnerOverviewArrow">▲</span></div>
+<div id="partnerOverviewBody">
+<div class="pp-grid" id="partnerOverview"><div class="pp-empty" style="grid-column:1/-1">加载中…</div></div>
+<div class="pp-note">口径：存款 = 下级卡密充值到账；活跃 = 有游戏流水的下级；有效会员 = 本月新增且累计充值 &gt; 0。时间按上海时间自然日/月。</div>
+</div>
+<div class="pp-h collapse-head" id="partnerListHead">下级成员列表<span class="pp-arrow" id="partnerListArrow">▼</span></div>
+<div id="partnerListBody" hidden>
+<div class="pp-search"><input id="partnerSearch" placeholder="搜索下级账号 / UID" autocomplete="off"><button id="partnerSearchBtn">搜索</button></div>
+<div class="pp-sort"><span>排序</span><select id="partnerSort"><option value="created">注册时间</option><option value="turnover">累计流水</option><option value="recharge">累计充值</option></select></div>
+<div id="partnerList"></div>
+<button class="pp-more" id="partnerMoreBtn" hidden>加载更多</button>
+</div>
+</div>
+<div id="partnerFinance" hidden>
+<div class="pp-h">财务 · 返水收益</div>
+<div id="partnerFinanceBody"><div class="pp-empty">加载中…</div></div>
+</div>
+<div id="partnerPromo" hidden>
+<div class="pp-h">推广</div>
+<div id="partnerPromoBody"><div class="pp-empty">加载中…</div></div>
+<button class="pp-more" id="partnerToSupport">🎁 58扶持赠送 ›</button>
+</div>
+<div class="pp-bottom" id="partnerBottom">
+<button data-pp="home"><i>🏠</i>首页</button>
+<button data-pp="member" class="on"><i>👤</i>会员</button>
+<button data-pp="finance"><i>¥</i>财务</button>
+<button data-pp="promo"><i>▦</i>推广</button>
+<button data-pp="news"><i>📣</i>资讯</button>
+</div>
+</div>
 </section>
 
 <section id="tab-recharge" hidden>
@@ -1005,6 +1120,10 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div class="panel" id="referralPanel">
 <h3>UID / 下级 / 58扶持 / 返水</h3>
+<div class="row" style="gap:8px;margin:8px 0">
+<button class="btn" id="minePartnerBtn" style="flex:1">🤝 合营模式</button>
+<button class="btn ok" id="mineSupportBtn" style="flex:1">🎁 58扶持</button>
+</div>
 <div id="referralInfo" style="font-size:12.5px;color:#6b5d87;line-height:1.8">登录后查看 UID、邀请链接和下级</div>
 <div class="row" style="gap:8px;margin-top:8px">
 <input class="input" id="inviteLinkInput" readonly placeholder="邀请链接" style="flex:1">
@@ -2013,7 +2132,8 @@ function renderReferral(){
  if(sel){
   var cur=sel.value;
   sel.innerHTML='<option value="">选择下级赠送 58 扶持</option>'+(r.downlines||[]).map(function(d){
-   return '<option value="'+esc(d.uid)+'">'+esc(d.username)+"（UID "+esc(d.uid)+"）</option>";
+   var gifted=Number(d.supportCount||0)>0;
+   return '<option value="'+esc(d.uid)+'"'+(gifted?" disabled":"")+'>'+esc(d.username)+"（UID "+esc(d.uid)+"）"+(gifted?" · 已赠送":"")+"</option>";
   }).join("");
   if(cur)sel.value=cur;
  }
@@ -2243,13 +2363,15 @@ function renderOrders(){
  }).join("");
 }
 function showTab(name){
- ["home","game","stage","recharge","mine"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ ["home","game","stage","recharge","mine","support","partner"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
- var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的"};
+ var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
  if(name==="game"){renderSlotRoom();refreshServerState(false);}
  if(name==="stage"){loadStage(true);}
  if(name==="mine"){renderExchange();renderReferral();loadHistory(true);refreshServerState(false);}
+ if(name==="support"){loadSupport(true);}
+ if(name==="partner"){loadPartner(true);}
 }
 function savedInviteCode(){
  try{
@@ -5343,6 +5465,235 @@ function stageInit(){
  setInterval(function(){if(!document.hidden)loadBigwinTicker();},60000);
 }
 
+/* ================= 58扶持独立页 + 合营模式 =================
+   参考图浅色紫白风；数据全部服务端聚合（/api/referral?view=support|partner）。
+   扶持每名直属下级限赠一次；合营全部/直属/团队递归统计下级流水充值。 */
+var SupportState={offset:0,total:0,query:"",recordsOffset:0,recordsTotal:0,loading:false,pendingGift:null};
+var PartnerState={scope:"all",query:"",sort:"created",offset:0,total:0,loading:false,tab:"member"};
+function ppTime(v){try{return new Date(v).toLocaleString("zh-CN",{hour12:false});}catch(e){return "";}}
+function ppMoney(cents){return fmtY(Number(cents||0)/100);}
+function ppRequireLogin(){
+ if(isLoggedIn())return true;
+ toast("请先登录","登录后查看扶持与合营",2400);openRegister();return false;
+}
+async function loadSupport(reset,mode){
+ if(!ppRequireLogin())return;
+ if(SupportState.loading)return;
+ SupportState.loading=true;
+ try{
+  if(reset){SupportState.offset=0;SupportState.recordsOffset=0;}
+  var memberOffset=mode==="records"?100000:SupportState.offset;
+  var recordsOffset=mode==="members"?100000:SupportState.recordsOffset;
+  var q="/api/referral?view=support&limit=20&offset="+memberOffset+
+   "&recordsOffset="+recordsOffset+"&q="+encodeURIComponent(SupportState.query);
+  var data=await apiRequest(q,{method:"GET"});
+  var s=data.support||{},sum=s.summary||{};
+  $("supportRemainBanner").textContent=sum.remaining==null?"-":sum.remaining;
+  $("supportGiven").textContent=sum.given==null?"-":sum.given;
+  $("supportTotal").textContent=sum.total==null?"-":sum.total;
+  $("supportRemain").textContent=sum.remaining==null?"-":sum.remaining;
+  SupportState.total=s.total||0;
+  var html=(s.members||[]).map(function(m){
+   return '<div class="pp-row"><span class="acc">'+esc(m.username)+'<br><span style="font-size:11px;color:#9a8fb5;font-weight:700">UID '+esc(m.uid||"-")+'</span></span>'+
+    '<span>'+esc(ppTime(m.createdAt))+'</span>'+
+    (m.gifted?'<span class="pp-gifted">已赠送</span>'
+      :'<button class="pp-gift" data-support-gift="'+esc(m.uid)+'" data-support-name="'+esc(m.username)+'">赠送彩金</button>')+'</div>';
+  }).join("");
+  if(reset||SupportState.offset===0)$("supportList").innerHTML=html||'<div class="pp-empty">暂无直属下级<br>把邀请链接发给朋友，注册后自动成为你的下级</div>';
+  else $("supportList").insertAdjacentHTML("beforeend",html);
+  SupportState.offset+= (s.members||[]).length;
+  $("supportMoreBtn").hidden=SupportState.offset>=SupportState.total;
+  SupportState.recordsTotal=s.recordsTotal||0;
+  var recHtml=(s.records||[]).map(function(r){
+   return '<div class="pp-row"><span class="acc">'+esc(r.toUsername)+'<br><span style="font-size:11px;color:#9a8fb5;font-weight:700">UID '+esc(r.toUid||"-")+'</span></span>'+
+    '<span>'+esc(ppTime(r.createdAt))+'</span>'+
+    '<span style="color:#7c3aed;font-weight:900">'+esc(ppMoney(r.amountCents))+'<br><span style="font-size:11px;color:#9a8fb5;font-weight:700">剩余名额 '+esc(r.remainingAfter)+'</span></span></div>';
+  }).join("");
+  if(reset||SupportState.recordsOffset===0)$("supportRecordList").innerHTML=recHtml||'<div class="pp-empty">暂无赠送记录</div>';
+  else $("supportRecordList").insertAdjacentHTML("beforeend",recHtml);
+  SupportState.recordsOffset+=(s.records||[]).length;
+  $("supportRecordsMoreBtn").hidden=SupportState.recordsOffset>=SupportState.recordsTotal;
+  bindSupportGifts();
+ }catch(e){
+  toast("扶持加载失败",e.message||"请稍后再试",2800);
+ }finally{SupportState.loading=false;}
+}
+function bindSupportGifts(){
+ document.querySelectorAll("[data-support-gift]").forEach(function(btn){
+  btn.onclick=async function(){
+   var toUid=btn.dataset.supportGift,name=btn.dataset.supportName||toUid;
+   if(!confirm("确认给下级 "+name+"（UID "+toUid+"）赠送 58 扶持彩金？\n下级到账 58 余额，消耗 1 个名额，不扣你的余额；每名下级只能赠送一次。"))return;
+   if(!SupportState.pendingGift||SupportState.pendingGift.toUid!==toUid){
+    SupportState.pendingGift={toUid:toUid,requestId:newRequestId()};
+   }
+   btn.disabled=true;btn.textContent="赠送中…";
+   try{
+    var data=await apiRequest("/api/referral",{method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({action:"giftSupport58",toUid:toUid,requestId:SupportState.pendingGift.requestId})});
+    SupportState.pendingGift=null;
+    applyServerState(data);
+    toast("扶持已赠送",data.message||"",2800);
+    loadSupport(true);
+   }catch(e){
+    toast("赠送失败",e.message||"请稍后再试",3000);
+    btn.disabled=false;btn.textContent="赠送彩金";
+   }
+  };
+ });
+}
+function partnerOverviewHtml(o){
+ var cells=[
+  ["下级成员统计",o.memberCount],["本月注册",o.monthRegistered],["本月活跃用户",o.monthActive],
+  ["本月新增有效会员",o.monthNewEffective],["今日新增注册",o.todayRegistered],["今日活跃",o.todayActive],
+  ["本月存款（元）",ppMoney(o.monthDepositCents).replace("¥ ","")],["今日存款（元）",ppMoney(o.todayDepositCents).replace("¥ ","")],
+  ["下级累计流水",ppMoney(o.totalTurnoverCents)]
+ ];
+ return cells.map(function(c){
+  return '<div><div class="k">'+esc(c[0])+'</div><div class="v">'+esc(c[1])+'</div></div>';
+ }).join("");
+}
+function partnerMemberHtml(m){
+ return '<div class="pp-member"><span class="acc">'+esc(m.username)+'</span> · UID '+esc(m.uid||"-")+' · '+esc(m.levelLabel)+
+  '<br>注册 '+esc(ppTime(m.createdAt))+' · 当前余额 <b>'+esc(ppMoney(m.balanceCents))+'</b>'+
+  '<br>累计充值 <b>'+esc(ppMoney(m.rechargeCents))+'</b> · 今日充值 '+esc(ppMoney(m.rechargeTodayCents))+
+  '<br>累计流水 <b>'+esc(ppMoney(m.turnoverCents))+'</b> · 今日流水 '+esc(ppMoney(m.turnoverTodayCents))+' · 本月流水 '+esc(ppMoney(m.turnoverMonthCents))+
+  '<br>最后活跃 '+(m.lastActiveAt?esc(ppTime(m.lastActiveAt)):"暂无")+'</div>';
+}
+function partnerFinanceHtml(f){
+ var rows=(f.records||[]).map(function(r){
+  return '<div class="pp-row"><span class="acc">'+esc(r.dateKey)+'</span><span>'+(r.type==="rebate_self"?"本人返水 0.9%":"下级返水 0.4%")+'<br><span style="font-size:11px;color:#9a8fb5">流水 '+esc(ppMoney(r.turnoverCents))+'</span></span><span style="color:#7c3aed;font-weight:900">+'+esc(ppMoney(r.amountCents))+'</span></div>';
+ }).join("");
+ var contrib=(f.downlineContributions||[]).map(function(c){
+  return '<div class="pp-row"><span class="acc">'+esc(c.username)+'</span><span>累计流水 '+esc(ppMoney(c.turnoverCents))+'</span><span style="color:#7c3aed;font-weight:900">约 +'+esc(ppMoney(c.estimatedCents))+'</span></div>';
+ }).join("");
+ return '<div class="pp-cols">'+
+  '<div><div class="k">累计返水收益</div><div class="v" style="font-size:19px">'+esc(ppMoney(f.totalCents))+'</div></div>'+
+  '<div><div class="k">昨日返水（已结算）</div><div class="v" style="font-size:19px">'+esc(ppMoney(f.yesterdaySettledCents))+'</div></div>'+
+  '<div><div class="k">今日预估返水</div><div class="v" style="font-size:19px">'+esc(ppMoney(f.todayEstimatedCents))+'</div></div></div>'+
+  '<div class="pp-note">本人流水返水 0.9%（累计 '+esc(ppMoney(f.selfTotalCents))+'）+ 直属下级流水返水 0.4%（累计 '+esc(ppMoney(f.downlineTotalCents))+'），每天按前一天流水自动结算到余额。今日预估次日结算。</div>'+
+  '<div class="pp-h">返水记录</div>'+(rows||'<div class="pp-empty">暂无返水记录</div>')+
+  '<div class="pp-h">直属下级贡献（估算）</div>'+(contrib||'<div class="pp-empty">暂无直属下级</div>');
+}
+function partnerPromoHtml(p){
+ return '<div class="pp-cols">'+
+  '<div><div class="k">我的邀请码（UID）</div><div class="v" style="font-size:19px">'+esc(p.uid||"-")+'</div></div>'+
+  '<div><div class="k">直属下级</div><div class="v">'+esc(p.directCount||0)+'</div></div>'+
+  '<div><div class="k">团队下级</div><div class="v">'+esc(p.teamCount||0)+'</div></div></div>'+
+  '<div class="pp-search" style="margin-top:16px"><input id="partnerInviteLink" readonly value="'+esc(p.inviteLink||"")+'"><button id="partnerCopyInvite">复制链接</button></div>'+
+  '<div class="pp-note">朋友通过邀请链接或填写邀请码注册，自动绑定为你的下级且不可改。你可获得直属下级流水 0.4% 返水，并可用 58 扶持名额给直属下级赠送彩金。</div>';
+}
+async function loadPartner(reset){
+ if(!ppRequireLogin())return;
+ if(PartnerState.loading)return;
+ PartnerState.loading=true;
+ try{
+  if(reset)PartnerState.offset=0;
+  var q="/api/referral?view=partner&limit=20&offset="+PartnerState.offset+
+   "&scope="+encodeURIComponent(PartnerState.scope)+
+   "&sort="+encodeURIComponent(PartnerState.sort)+
+   "&q="+encodeURIComponent(PartnerState.query);
+  var data=await apiRequest(q,{method:"GET"});
+  var p=data.partner||{};
+  $("partnerOverview").innerHTML=partnerOverviewHtml(p.overview||{});
+  PartnerState.total=p.total||0;
+  var html=(p.members||[]).map(partnerMemberHtml).join("");
+  if(reset||PartnerState.offset===0)$("partnerList").innerHTML=html||'<div class="pp-empty">暂无下级成员<br>去「推广」复制邀请链接发展下级</div>';
+  else $("partnerList").insertAdjacentHTML("beforeend",html);
+  PartnerState.offset+=(p.members||[]).length;
+  $("partnerMoreBtn").hidden=PartnerState.offset>=PartnerState.total;
+  $("partnerFinanceBody").innerHTML=partnerFinanceHtml(p.finance||{});
+  $("partnerPromoBody").innerHTML=partnerPromoHtml(p.promo||{});
+  var copyBtn=$("partnerCopyInvite");
+  if(copyBtn)copyBtn.onclick=function(){
+   var input=$("partnerInviteLink");
+   if(input){input.select();try{navigator.clipboard.writeText(input.value);}catch(e){document.execCommand("copy");}toast("邀请链接已复制");}
+  };
+ }catch(e){
+  toast("合营加载失败",e.message||"请稍后再试",2800);
+ }finally{PartnerState.loading=false;}
+}
+function partnerSetTab(tab){
+ PartnerState.tab=tab;
+ $("partnerMember").hidden=tab!=="member";
+ $("partnerFinance").hidden=tab!=="finance";
+ $("partnerPromo").hidden=tab!=="promo";
+ $("partnerTitle").textContent=tab==="finance"?"财务":tab==="promo"?"推广":"会员";
+ document.querySelectorAll("#partnerBottom button").forEach(function(b){
+  b.classList.toggle("on",b.dataset.pp===tab);
+ });
+}
+function ppToggle(headId,bodyId,arrowId,storageKey,defaultOpen){
+ var body=$(bodyId),arrow=$(arrowId);
+ var open=defaultOpen;
+ try{
+  var saved=localStorage.getItem(storageKey);
+  if(saved!==null)open=saved==="1";
+ }catch(e){}
+ function apply(){
+  body.hidden=!open;
+  if(arrow)arrow.textContent=open?"▲":"▼";
+  try{localStorage.setItem(storageKey,open?"1":"0");}catch(e){}
+ }
+ apply();
+ $(headId).onclick=function(){open=!open;apply();};
+}
+function partnerSupportInit(){
+ $("gmPartner").onclick=function(){showTab("partner");};
+ $("gmSupport").onclick=function(){showTab("support");};
+ $("minePartnerBtn").onclick=function(){showTab("partner");};
+ $("mineSupportBtn").onclick=function(){showTab("support");};
+ $("supportBack").onclick=function(){showTab("mine");};
+ $("partnerBack").onclick=function(){showTab("home");};
+ $("partnerToSupport").onclick=function(){showTab("support");};
+ $("supportSearchBtn").onclick=function(){SupportState.query=$("supportSearch").value.trim();loadSupport(true);};
+ $("supportSearch").addEventListener("keydown",function(e){if(e.key==="Enter")$("supportSearchBtn").click();});
+ $("supportMoreBtn").onclick=function(){loadSupport(false,"members");};
+ $("supportRecordsMoreBtn").onclick=function(){loadSupport(false,"records");};
+ $("supportRecordsToggle").onclick=function(){
+  var el=$("supportRecords");el.hidden=!el.hidden;
+  if(!el.hidden)el.scrollIntoView({behavior:"smooth",block:"start"});
+ };
+ document.querySelectorAll("#partnerSeg button").forEach(function(btn){
+  btn.onclick=function(){
+   PartnerState.scope=btn.dataset.scope;
+   document.querySelectorAll("#partnerSeg button").forEach(function(b){b.classList.toggle("on",b===btn);});
+   loadPartner(true);
+  };
+ });
+ $("partnerSearchBtn").onclick=function(){PartnerState.query=$("partnerSearch").value.trim();loadPartner(true);};
+ $("partnerSearch").addEventListener("keydown",function(e){if(e.key==="Enter")$("partnerSearchBtn").click();});
+ $("partnerSort").addEventListener("change",function(){PartnerState.sort=this.value;loadPartner(true);});
+ $("partnerMoreBtn").onclick=function(){loadPartner(false);};
+ document.querySelectorAll("#partnerBottom button").forEach(function(btn){
+  btn.onclick=function(){
+   var t=btn.dataset.pp;
+   if(t==="home")showTab("home");
+   else if(t==="news"){showTab("stage");}
+   else partnerSetTab(t);
+  };
+ });
+ ppToggle("partnerOverviewHead","partnerOverviewBody","partnerOverviewArrow","SSS_PP_OVERVIEW_OPEN",true);
+ ppToggle("partnerListHead","partnerListBody","partnerListArrow","SSS_PP_LIST_OPEN",false);
+ ppToggle("bigwinPanelHead","bigwinPanelBody","bigwinPanelArrow","SSS_BIGWIN_LIST_OPEN",true);
+ // 主页爆奖滚动条折叠（状态记住）
+ var ticker=$("bigwinTicker"),toggle=$("bigwinToggle");
+ function applyTicker(){
+  var collapsed=false;
+  try{collapsed=localStorage.getItem("SSS_BIGWIN_COLLAPSED")==="1";}catch(e){}
+  ticker.classList.toggle("collapsed",collapsed);
+  toggle.textContent=collapsed?"▸":"▾";
+ }
+ applyTicker();
+ toggle.onclick=function(e){
+  e.stopPropagation();
+  try{
+   var collapsed=localStorage.getItem("SSS_BIGWIN_COLLAPSED")==="1";
+   localStorage.setItem("SSS_BIGWIN_COLLAPSED",collapsed?"0":"1");
+  }catch(err){}
+  applyTicker();
+ };
+}
+
 var deferredPrompt=null;
 window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferredPrompt=e;});
 function installApp(){
@@ -5357,7 +5708,7 @@ function installApp(){
  $("gmRegister").onclick=openRegister;
  $("gmExchange").onclick=function(){showTab("mine");setTimeout(function(){$("exchangePanel").scrollIntoView({behavior:"smooth",block:"start"});},50);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。<br>16. 新增「大舞台」：玩家可晒截图发文字（累计流水满 ¥3,000 可发布），可点赞、评论、打赏（全额到作者、不抽成、不计流水）；「爆奖公告」展示近期单局派彩 ¥1,000 以上的获奖，玩家名打码。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。<br>16. 新增「大舞台」：玩家可晒截图发文字（累计流水满 ¥3,000 可发布），可点赞、评论、打赏（全额到作者、不抽成、不计流水）；「爆奖公告」展示近期单局派彩 ¥1,000 以上的获奖，玩家名打码。<br>17. 新增「合营模式」与独立「58扶持」页：合营可按全部/直属/团队查看下级概览、成员列表（充值/流水/余额）、返水财务与推广邀请；58扶持每名直属下级只能赠送一次。主页爆奖公告与后台用户列表可折叠。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
 $("launchMf").onclick=function(){openGame("mf");};
@@ -5395,10 +5746,11 @@ $("launchMf").onclick=function(){openGame("mf");};
  $("mask").addEventListener("click",function(e){if(e.target.id==="mask")$("mask").hidden=true;});
  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
  stageInit();
+ partnerSupportInit();
  syncOuter();showTab("home");refreshServerState(false);
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-stage-bigwin";</script>
+<script>window.SSS_BUILD="20270101-partner-support";</script>
 </body>
 </html>

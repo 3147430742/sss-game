@@ -162,7 +162,9 @@ details>div{padding-bottom:12px}
 </section>
 
 <section class="card" id="usersCard">
-<h2>👥 用户列表</h2>
+<details data-collapsible data-group-key="users" open>
+<summary>👥 用户列表 <span class="sum-meta">· 点击展开/收起</span></summary>
+<div>
 <div class="filters">
 <div><label for="query">搜索用户名 / UID / CG 地址</label><input id="query" autocomplete="off" placeholder="完整或部分用户名 / 6 位 UID / CG 地址"></div>
 <div><label for="userRange">时间范围</label><select id="userRange">
@@ -182,6 +184,8 @@ details>div{padding-bottom:12px}
 <div class="page-info" id="pageInfo">第 1 页</div>
 <button class="subbtn" id="nextPageBtn">下一页</button>
 </div>
+</div>
+</details>
 </section>
 
 <section class="card hidden" id="userDetailCard">
