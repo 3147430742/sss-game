@@ -516,6 +516,53 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL,
           PRIMARY KEY (user_id, date_key, type)
         )`),
+        // 大舞台（朋友圈式晒图）+ 爆奖公告。图片压缩后以 data URL 存 D1（无 R2 绑定）。
+        db.prepare(`CREATE TABLE IF NOT EXISTS stage_posts (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          text TEXT NOT NULL DEFAULT '',
+          image_data TEXT,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+          deleted_by TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_status_time ON stage_posts(status, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_user_time ON stage_posts(user_id, created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS stage_likes (
+          post_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (post_id, user_id)
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS stage_comments (
+          id TEXT PRIMARY KEY,
+          post_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          text TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+          deleted_by TEXT,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_comments_post_time ON stage_comments(post_id, status, created_at)"),
+        // 打赏记录 id 即 requestId（幂等）；玩家间转账全额到作者、不抽成、不计游戏流水。
+        db.prepare(`CREATE TABLE IF NOT EXISTS stage_tips (
+          id TEXT PRIMARY KEY,
+          post_id TEXT NOT NULL,
+          from_user_id TEXT NOT NULL,
+          to_user_id TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_tips_post_time ON stage_tips(post_id, created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS stage_admin_audit (
+          id TEXT PRIMARY KEY,
+          action TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          detail TEXT,
+          created_at INTEGER NOT NULL
+        )`),
       ]);
 
       // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
@@ -2700,3 +2747,460 @@ export function validatePassword(value) {
 }
 
 export { changes };
+
+// ================= 大舞台 + 爆奖公告（2027-01-01 Xin 确认） =================
+// 大舞台：朋友圈式晒截图+文字，发布需累计流水 >= ¥3,000（game_rounds 有效投注累计，
+// 与返水/扶持同一口径 userTurnoverCents）；看/点赞/评论/打赏不限流水。
+// 打赏：玩家间转账，全额到作者、不抽成；不写 game_rounds，因此不计游戏流水
+// （不能靠互打赏刷 3000 发布门槛或返水），只写双方 ledger 明细。
+// 爆奖公告：game_rounds 单局派彩 win_cents >= ¥1,000，玩家名打码。
+export const STAGE_POST_TURNOVER_CENTS = 300000; // 发布门槛：累计流水 ¥3,000
+export const STAGE_TEXT_MAX = 500;
+export const STAGE_COMMENT_MAX = 200;
+export const STAGE_IMAGE_MAX_CHARS = 350 * 1024; // data URL 字符数上限（约 350KB）
+export const STAGE_TIP_MAX_CENTS = 1000000; // 单次打赏上限 ¥10,000
+export const BIG_WIN_MIN_CENTS = 100000; // 爆奖公告：单局派彩 >= ¥1,000
+
+const STAGE_GAME_NAMES = {
+  nr: "NEON REELS", "nr-buy": "NEON REELS 购买免费旋转",
+  mj: "麻将夺宝", mf: "黑帮风云", "mf-buy": "黑帮风云 购买免费旋转",
+  g28: "大小单双 28", dragonTiger: "龙虎斗", baccarat: "百家乐",
+  niuniu: "牛牛", sicbo: "骰宝", zhajinhua: "炸金花", holdem: "德州扑克",
+  "mahjong-tuidaohu": "麻将 · 推倒胡", "mahjong-hongzhong": "麻将 · 红中麻将",
+  "mahjong-xuezhan": "麻将 · 血战到底",
+};
+
+export function maskStageName(username) {
+  const name = String(username || "").trim();
+  if (!name) return "***";
+  const chars = [...name];
+  if (chars.length === 1) return chars[0] + "***";
+  if (chars.length === 2) return chars[0] + "***";
+  return chars[0] + "***" + chars[chars.length - 1];
+}
+
+export function validateStageImage(image) {
+  if (image === undefined || image === null || image === "") return { ok: true, image: null };
+  if (typeof image !== "string") return { ok: false, message: "截图格式不正确" };
+  if (image.length > STAGE_IMAGE_MAX_CHARS) {
+    return { ok: false, message: "截图太大了，请换一张或裁剪后再发（压缩后需小于约 350KB）" };
+  }
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) {
+    return { ok: false, message: "只支持 JPG / PNG / WebP 截图" };
+  }
+  return { ok: true, image };
+}
+
+export async function stageMe(db, user) {
+  if (!user) {
+    return {
+      authenticated: false, turnoverCents: 0,
+      requiredTurnoverCents: STAGE_POST_TURNOVER_CENTS,
+      remainingTurnoverCents: STAGE_POST_TURNOVER_CENTS, canPost: false,
+    };
+  }
+  const turnoverCents = await userTurnoverCents(db, user.id);
+  return {
+    authenticated: true,
+    username: user.username,
+    uid: user.uid || null,
+    balanceCents: Number(user.balance_cents || 0),
+    turnoverCents,
+    requiredTurnoverCents: STAGE_POST_TURNOVER_CENTS,
+    remainingTurnoverCents: Math.max(0, STAGE_POST_TURNOVER_CENTS - turnoverCents),
+    canPost: turnoverCents >= STAGE_POST_TURNOVER_CENTS,
+  };
+}
+
+export async function bigWins(db, limit = 30) {
+  const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
+  const rows = await db
+    .prepare(
+      `SELECT r.game, r.bet_cents, r.win_cents, r.created_at, u.username
+       FROM game_rounds r JOIN users u ON u.id = r.user_id
+       WHERE r.applied = 1 AND r.win_cents >= ?
+       ORDER BY r.created_at DESC LIMIT ?`,
+    )
+    .bind(BIG_WIN_MIN_CENTS, capped)
+    .all();
+  return (rows?.results || []).map((row) => ({
+    player: maskStageName(row.username),
+    game: row.game,
+    gameName: STAGE_GAME_NAMES[row.game] || row.game,
+    betCents: Number(row.bet_cents || 0),
+    payoutCents: Number(row.win_cents || 0),
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+  }));
+}
+
+function publicStagePost(row, userId, comments, recentTips) {
+  return {
+    id: row.id,
+    username: row.username,
+    uidTail: row.uid ? String(row.uid).slice(-3) : null,
+    mine: Boolean(userId) && row.user_id === userId,
+    text: row.text || "",
+    image: row.image_data || null,
+    likeCount: Number(row.like_count || 0),
+    liked: Boolean(Number(row.liked || 0)),
+    commentCount: Number(row.comment_count || 0),
+    tipTotalCents: Number(row.tip_total_cents || 0),
+    tipCount: Number(row.tip_count || 0),
+    comments: comments || [],
+    recentTips: recentTips || [],
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+  };
+}
+
+export async function stageFeed(db, user, limit = 10, offset = 0) {
+  const cappedLimit = Math.min(20, Math.max(1, Math.floor(Number(limit) || 10)));
+  const cappedOffset = Math.min(100000, Math.max(0, Math.floor(Number(offset) || 0)));
+  const userId = user?.id || "";
+  const [rows, countRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT p.id, p.user_id, p.text, p.image_data, p.created_at, u.username, u.uid,
+           (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
+           (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
+           (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
+           (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents,
+           (SELECT COUNT(*) FROM stage_tips t WHERE t.post_id = p.id) AS tip_count
+         FROM stage_posts p JOIN users u ON u.id = p.user_id
+         WHERE p.status = 'active'
+         ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+      )
+      .bind(userId, cappedLimit, cappedOffset)
+      .all(),
+    db.prepare("SELECT COUNT(*) AS n FROM stage_posts WHERE status = 'active'").first(),
+  ]);
+  const posts = rows?.results || [];
+  const commentsByPost = new Map();
+  const tipsByPost = new Map();
+  if (posts.length) {
+    const ids = posts.map((p) => p.id);
+    const marks = ids.map(() => "?").join(",");
+    const [commentRows, tipRows] = await Promise.all([
+      db
+        .prepare(
+          `SELECT c.id, c.post_id, c.user_id, c.text, c.created_at, u.username, u.uid
+           FROM stage_comments c JOIN users u ON u.id = c.user_id
+           WHERE c.status = 'active' AND c.post_id IN (${marks})
+           ORDER BY c.created_at ASC, c.id ASC`,
+        )
+        .bind(...ids)
+        .all(),
+      db
+        .prepare(
+          `SELECT t.post_id, t.amount_cents, t.created_at, u.username
+           FROM stage_tips t JOIN users u ON u.id = t.from_user_id
+           WHERE t.post_id IN (${marks})
+           ORDER BY t.created_at DESC LIMIT 60`,
+        )
+        .bind(...ids)
+        .all(),
+    ]);
+    for (const c of commentRows?.results || []) {
+      const list = commentsByPost.get(c.post_id) || [];
+      list.push({
+        id: c.id, username: c.username,
+        uidTail: c.uid ? String(c.uid).slice(-3) : null,
+        mine: Boolean(userId) && c.user_id === userId,
+        text: c.text, createdAt: new Date(Number(c.created_at)).toISOString(),
+      });
+      commentsByPost.set(c.post_id, list);
+    }
+    for (const t of tipRows?.results || []) {
+      const list = tipsByPost.get(t.post_id) || [];
+      if (list.length < 5) {
+        list.push({
+          username: maskStageName(t.username),
+          amountCents: Number(t.amount_cents || 0),
+          createdAt: new Date(Number(t.created_at)).toISOString(),
+        });
+      }
+      tipsByPost.set(t.post_id, list);
+    }
+  }
+  const total = Number(countRow?.n || 0);
+  return {
+    posts: posts.map((row) =>
+      publicStagePost(row, userId, commentsByPost.get(row.id) || [], tipsByPost.get(row.id) || [])),
+    total,
+    hasMore: cappedOffset + posts.length < total,
+    nextOffset: cappedOffset + posts.length,
+  };
+}
+
+export async function createStagePost(db, user, text, image) {
+  const turnoverCents = await userTurnoverCents(db, user.id);
+  if (turnoverCents < STAGE_POST_TURNOVER_CENTS) {
+    const remaining = STAGE_POST_TURNOVER_CENTS - turnoverCents;
+    return {
+      error: apiError(
+        "STAGE_TURNOVER",
+        `累计流水满 ¥3,000 才能在大舞台发布，你还差 ¥${(remaining / 100).toFixed(2)} 流水`,
+        403,
+      ),
+      turnoverCents, remainingTurnoverCents: remaining,
+    };
+  }
+  const cleanText = String(text || "").trim();
+  if ([...cleanText].length > STAGE_TEXT_MAX) {
+    return { error: apiError("TEXT_TOO_LONG", `文字最多 ${STAGE_TEXT_MAX} 字`, 400) };
+  }
+  const checked = validateStageImage(image);
+  if (!checked.ok) return { error: apiError("BAD_IMAGE", checked.message, 400) };
+  if (!cleanText && !checked.image) {
+    return { error: apiError("EMPTY_POST", "写点文字或加一张截图再发布", 400) };
+  }
+  const now = Date.now();
+  const day = shanghaiDateBounds(shanghaiDateKey(now));
+  const recent = await db
+    .prepare(
+      `SELECT COUNT(*) AS n, MAX(created_at) AS last_at FROM stage_posts
+       WHERE user_id = ? AND created_at >= ?`,
+    )
+    .bind(user.id, day.start)
+    .first();
+  if (Number(recent?.n || 0) >= 20) {
+    return { error: apiError("RATE_LIMIT", "今天发布太多了，明天再晒吧（每天最多 20 帖）", 429) };
+  }
+  if (recent?.last_at && now - Number(recent.last_at) < 30000) {
+    return { error: apiError("RATE_LIMIT", "发布太频繁，稍等半分钟再发", 429) };
+  }
+  const id = randomId("stage_");
+  await db
+    .prepare(
+      "INSERT INTO stage_posts (id, user_id, text, image_data, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
+    )
+    .bind(id, user.id, cleanText, checked.image, now, now)
+    .run();
+  return { postId: id };
+}
+
+async function stagePostRow(db, postId) {
+  return db.prepare("SELECT * FROM stage_posts WHERE id = ?").bind(String(postId || "")).first();
+}
+
+export async function deleteStagePost(db, user, postId) {
+  const post = await stagePostRow(db, postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  if (post.user_id !== user.id) return { error: apiError("FORBIDDEN", "只能删除自己的帖子", 403) };
+  await db
+    .prepare("UPDATE stage_posts SET status = 'deleted', deleted_by = ?, updated_at = ? WHERE id = ? AND status = 'active'")
+    .bind(user.id, Date.now(), post.id)
+    .run();
+  return { ok: true };
+}
+
+export async function toggleStageLike(db, user, postId) {
+  const post = await stagePostRow(db, postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  const existing = await db
+    .prepare("SELECT post_id FROM stage_likes WHERE post_id = ? AND user_id = ?")
+    .bind(post.id, user.id)
+    .first();
+  if (existing) {
+    await db.prepare("DELETE FROM stage_likes WHERE post_id = ? AND user_id = ?").bind(post.id, user.id).run();
+  } else {
+    await db
+      .prepare("INSERT OR IGNORE INTO stage_likes (post_id, user_id, created_at) VALUES (?, ?, ?)")
+      .bind(post.id, user.id, Date.now())
+      .run();
+  }
+  const count = await db
+    .prepare("SELECT COUNT(*) AS n FROM stage_likes WHERE post_id = ?")
+    .bind(post.id)
+    .first();
+  return { liked: !existing, likeCount: Number(count?.n || 0) };
+}
+
+export async function addStageComment(db, user, postId, text) {
+  const post = await stagePostRow(db, postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return { error: apiError("EMPTY_COMMENT", "评论不能为空", 400) };
+  if ([...cleanText].length > STAGE_COMMENT_MAX) {
+    return { error: apiError("TEXT_TOO_LONG", `评论最多 ${STAGE_COMMENT_MAX} 字`, 400) };
+  }
+  const now = Date.now();
+  const recent = await db
+    .prepare("SELECT COUNT(*) AS n FROM stage_comments WHERE user_id = ? AND created_at >= ?")
+    .bind(user.id, now - 60 * 1000)
+    .first();
+  if (Number(recent?.n || 0) >= 10) {
+    return { error: apiError("RATE_LIMIT", "评论太频繁，稍后再试", 429) };
+  }
+  const id = randomId("stagec_");
+  await db
+    .prepare("INSERT INTO stage_comments (id, post_id, user_id, text, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)")
+    .bind(id, post.id, user.id, cleanText, now)
+    .run();
+  return { commentId: id };
+}
+
+export async function deleteStageComment(db, user, commentId) {
+  const comment = await db
+    .prepare("SELECT * FROM stage_comments WHERE id = ?")
+    .bind(String(commentId || ""))
+    .first();
+  if (!comment || comment.status !== "active") {
+    return { error: apiError("COMMENT_NOT_FOUND", "评论不存在或已删除", 404) };
+  }
+  const post = await stagePostRow(db, comment.post_id);
+  if (comment.user_id !== user.id && post?.user_id !== user.id) {
+    return { error: apiError("FORBIDDEN", "只能删除自己的评论，或自己帖子下的评论", 403) };
+  }
+  await db
+    .prepare("UPDATE stage_comments SET status = 'deleted', deleted_by = ? WHERE id = ? AND status = 'active'")
+    .bind(user.id, comment.id)
+    .run();
+  return { ok: true };
+}
+
+export async function tipStagePost(db, fromUser, postId, amountCents, requestId) {
+  const amount = Number(amountCents);
+  if (!Number.isInteger(amount) || amount < 100 || amount > STAGE_TIP_MAX_CENTS || amount % 100 !== 0) {
+    return { error: apiError("BAD_AMOUNT", "打赏金额需为 ¥1~¥10,000 的整元", 400) };
+  }
+  const post = await stagePostRow(db, postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  if (post.user_id === fromUser.id) return { error: apiError("SELF_TIP", "不能打赏自己的帖子", 400) };
+  const existing = await db.prepare("SELECT * FROM stage_tips WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (
+      existing.from_user_id !== fromUser.id ||
+      existing.post_id !== post.id ||
+      Number(existing.amount_cents) !== amount
+    ) {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409) };
+    }
+    return { duplicate: true, amountCents: amount };
+  }
+  const author = await getUserById(db, post.user_id);
+  if (!author) return { error: apiError("POST_NOT_FOUND", "帖子作者不存在", 404) };
+  const claimId = randomId("stagetip_");
+  const marker = `stage-tip:${requestId}`;
+  const now = Date.now();
+  await db.batch([
+    // 条件扣款：余额足且该 requestId 未处理才扣，防负余额与重复扣款。
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
+         WHERE id = ? AND balance_cents >= ?
+           AND NOT EXISTS (SELECT 1 FROM stage_tips WHERE id = ?)`,
+      )
+      .bind(amount, marker, now, fromUser.id, amount, requestId),
+    db
+      .prepare(
+        `INSERT INTO stage_tips (id, post_id, from_user_id, to_user_id, amount_cents, claim_id, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ? FROM users
+         WHERE id = ? AND last_round_id = ?
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, post.id, fromUser.id, author.id, amount, claimId, now, fromUser.id, marker),
+    // 全额进作者余额（不抽成），凭 claim 标记只入一次。
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND EXISTS (SELECT 1 FROM stage_tips WHERE id = ? AND claim_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amount, now, author.id, requestId, claimId, `stage-tip-in:${requestId}`),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'stage_tip', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (SELECT 1 FROM stage_tips WHERE id = ? AND claim_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        `stage-tip-out:${requestId}`, fromUser.id, -amount, post.id,
+        JSON.stringify({ note: "大舞台打赏", toUsername: author.username, postId: post.id }),
+        now, fromUser.id, requestId, claimId,
+      ),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'stage_tip_received', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (SELECT 1 FROM stage_tips WHERE id = ? AND claim_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(
+        `stage-tip-in:${requestId}`, author.id, amount, post.id,
+        JSON.stringify({ note: "大舞台收到打赏", fromUsername: fromUser.username, postId: post.id }),
+        now, author.id, requestId, claimId,
+      ),
+  ]);
+  const tip = await db.prepare("SELECT claim_id FROM stage_tips WHERE id = ?").bind(requestId).first();
+  if (!tip) return { error: apiError("INSUFFICIENT_BALANCE", "余额不足，打赏失败", 402) };
+  return { duplicate: tip.claim_id !== claimId, amountCents: amount, authorUsername: author.username };
+}
+
+export async function stageAdminList(db, limit = 30) {
+  const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
+  const rows = await db
+    .prepare(
+      `SELECT p.id, p.text, p.status, p.created_at, (p.image_data IS NOT NULL) AS has_image,
+         u.username, u.uid,
+         (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
+         (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
+         (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents
+       FROM stage_posts p JOIN users u ON u.id = p.user_id
+       ORDER BY p.created_at DESC LIMIT ?`,
+    )
+    .bind(capped)
+    .all();
+  const posts = [];
+  for (const row of rows?.results || []) {
+    const comments = await db
+      .prepare(
+        `SELECT c.id, c.text, c.created_at, u.username
+         FROM stage_comments c JOIN users u ON u.id = c.user_id
+         WHERE c.post_id = ? AND c.status = 'active'
+         ORDER BY c.created_at DESC LIMIT 20`,
+      )
+      .bind(row.id)
+      .all();
+    posts.push({
+      id: row.id, username: row.username, uid: row.uid || null,
+      text: String(row.text || "").slice(0, 200), hasImage: Boolean(Number(row.has_image || 0)),
+      status: row.status, likeCount: Number(row.like_count || 0),
+      commentCount: Number(row.comment_count || 0),
+      tipTotalCents: Number(row.tip_total_cents || 0),
+      createdAt: new Date(Number(row.created_at)).toISOString(),
+      comments: (comments?.results || []).map((c) => ({
+        id: c.id, username: c.username, text: String(c.text || "").slice(0, 200),
+        createdAt: new Date(Number(c.created_at)).toISOString(),
+      })),
+    });
+  }
+  return { posts };
+}
+
+export async function stageAdminDelete(db, kind, targetId, requestId) {
+  const now = Date.now();
+  const auditId = `stage-admin:${requestId}`;
+  if (kind === "post") {
+    const post = await stagePostRow(db, targetId);
+    if (!post) return { error: apiError("POST_NOT_FOUND", "帖子不存在", 404) };
+    await db.batch([
+      db.prepare("UPDATE stage_posts SET status = 'deleted', deleted_by = 'admin', updated_at = ? WHERE id = ?")
+        .bind(now, post.id),
+      db.prepare("INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at) VALUES (?, 'delete_post', ?, ?, ?)")
+        .bind(auditId, post.id, JSON.stringify({ authorId: post.user_id }), now),
+    ]);
+    return { ok: true };
+  }
+  if (kind === "comment") {
+    const comment = await db.prepare("SELECT * FROM stage_comments WHERE id = ?").bind(String(targetId || "")).first();
+    if (!comment) return { error: apiError("COMMENT_NOT_FOUND", "评论不存在", 404) };
+    await db.batch([
+      db.prepare("UPDATE stage_comments SET status = 'deleted', deleted_by = 'admin' WHERE id = ?").bind(comment.id),
+      db.prepare("INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at) VALUES (?, 'delete_comment', ?, ?, ?)")
+        .bind(auditId, comment.id, JSON.stringify({ authorId: comment.user_id, postId: comment.post_id }), now),
+    ]);
+    return { ok: true };
+  }
+  return { error: apiError("BAD_ACTION", "请求类型不正确", 400) };
+}
