@@ -809,7 +809,6 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="topbar">
 <div class="logo">SSS娱乐</div>
 <div class="top-title" id="topTitle">大厅</div>
-<button class="mini-btn" id="btnCloud">云更新</button>
 <button class="mini-btn ghost" id="btnNotice">公告</button>
 </div>
 
@@ -833,7 +832,6 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="gm" id="gmRecharge"><i>💳</i>卡密充值</button>
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
-<button class="gm" id="gmCloud"><i>☁️</i>云更新</button>
 </div>
 <div class="panel">
 <h3>选择游戏</h3>
@@ -986,11 +984,6 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div id="historyList" style="font-size:12.5px;color:#6b5d87">登录后查看记录</div>
 <button class="btn sec" id="historyMore" style="margin-top:12px" hidden>加载更多</button>
-</div>
-<div class="panel">
-<h3>云更新</h3>
-<p style="font-size:12px;color:#7b7098;margin:0 0 10px">检查版本文件并更新缓存。</p>
-<button class="btn" id="cloudUpdateBtn">检查更新</button>
 </div>
 </section>
 </main>
@@ -1769,8 +1762,9 @@ window.AnimFX=AnimFX;
 
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
-   浏览器本地只保存云更新版本号和未完成请求的幂等编号。 */
+   浏览器本地只保存版本号和未完成请求的幂等编号。 */
 var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null};
+var rtLastFullApplyAt=0; /* 最近一次完整状态/结算应用时刻，防旧 lite 快照覆盖新余额 */
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
  save:function(){try{localStorage.setItem("SSS_VERSION",this.data.version||"initial");}catch(e){}},
@@ -1814,6 +1808,7 @@ async function apiRequest(path,opts){
 }
 function applyServerState(data){
  if(!data)return;
+ rtLastFullApplyAt=Date.now();
  if(Object.prototype.hasOwnProperty.call(data,"authenticated")){
  ServerState.authenticated=!!data.authenticated;
  ServerState.user=data.user||null;
@@ -2258,37 +2253,173 @@ async function logoutAccount(){
  toast("退出失败",e.message||"请稍后再试",2400);
  }
 }
-/* 云更新：打开游戏自动检查 version.json，有新版自动刷新到最新 */
-async function cloudUpdate(manual){
- if(manual)toast("正在检查更新…");
+/* ================= 实时版本监测 + 余额实时更新 =================
+   版本：打开后每 20 秒查 version.json（隐藏时暂停，切回前台/恢复网络立即查）；
+   发现新版且空闲时清缓存自动刷新，游戏进行中先提示、等空闲再更新，防循环刷新。
+   余额：登录后每 4 秒轻量轮询 /api/state?lite=1（隐藏降频 30 秒），
+   后台下发/扣减、返水、扶持、瓜分、补偿、龙虎派彩等外部变动自动上屏；
+   旋转/乐观下注等进行中先暂存，空闲后应用，避免覆盖动画与乐观状态。 */
+/*RT-PURE-START*/
+function rtIsBusy(s){
+ s=s||{};
+ return !!(s.splash||s.sheet||s.slotBusy||s.slotAuto||s.slotFree||s.freeOverlay||
+  s.dtBusy||s.roomBusy||s.cardBusy||s.g28Busy);
+}
+function rtBalanceDecision(s){
+ s=s||{};
+ /* 只在真正会覆盖动画/乐观状态时暂存：旋转中、免费庆祝、龙虎未确认注、
+    房间/卡牌/28 请求进行中。自动旋转间隔、龙虎无注观看不暂存。 */
+ if(s.slotBusy||s.freeOverlay||s.dtPending||s.roomReq||s.cardReq||s.g28Req)return "defer";
+ return "apply";
+}
+function rtVersionDecision(current,latest,tried,busy){
+ if(!latest||latest===current)return "none";
+ if(tried)return "guarded";
+ return busy?"defer":"apply";
+}
+function rtNextDelay(kind,hidden){
+ if(kind==="version")return hidden?0:20000;
+ if(kind==="balance")return hidden?30000:4000;
+ return 1000;
+}
+/*RT-PURE-END*/
+function rtSnapshot(){
+ var snap={};
  try{
- var res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
- if(res.ok){
+  var splash=$("entranceSplash");
+  snap.splash=!!(splash&&!splash.classList.contains("hide"));
+  snap.sheet=!$("mask").hidden;
+  var fsGame=$("fsGame"),gs=(window.Game&&Game.state)||{};
+  var ov=document.getElementById("gFreeOverlay");
+  snap.freeOverlay=!!(fsGame&&!fsGame.hidden&&ov&&!ov.hidden);
+  snap.slotBusy=!!(fsGame&&!fsGame.hidden&&gs.busy);
+  snap.slotAuto=!!(fsGame&&!fsGame.hidden&&Number(gs.auto||0)>0);
+  snap.slotFree=!!(fsGame&&!fsGame.hidden&&Number(gs.freeLeft||0)>0);
+  var dtOpen=!!(typeof DT!=="undefined"&&DT.open);
+  var dtPending=dtOpen&&(Object.keys(DT.pending||{}).length>0||Object.keys(DT.cancels||{}).length>0||DT.sending||(DT.outbox||[]).length>0);
+  snap.dtPending=!!dtPending;
+  var dtMy=0;
+  if(dtOpen&&DT.data){try{dtMy=dtView().myTotalCents;}catch(e){}}
+  snap.dtBusy=!!(dtOpen&&(dtPending||dtMy>0||(DT.stack||[]).length>0));
+  snap.roomReq=!!(typeof RoomUI!=="undefined"&&RoomUI.busy);
+  snap.roomBusy=!!(!$("fsRoom").hidden&&typeof RoomUI!=="undefined"&&RoomUI.roomId);
+  var cg=(window.CardGames&&CardGames.states&&CardGames.current)?CardGames.states[CardGames.current]:null;
+  snap.cardReq=!!(cg&&cg.busy);
+  snap.cardBusy=!!(!$("fsCard").hidden&&cg&&(cg.busy||(cg.stack||[]).length>0));
+  snap.g28Req=!!(typeof G28!=="undefined"&&G28.busy);
+  snap.g28Busy=!!(!$("fs28").hidden&&typeof G28!=="undefined"&&(G28.busy||(G28.stack||[]).length>0));
+ }catch(e){}
+ return snap;
+}
+var RT={pendingVersion:"",notifiedVersion:"",applying:false,versionTimer:null,
+ balanceTimer:null,idleTimer:null,balanceInFlight:false,pendingBalance:null,lastLiteServerNow:0};
+async function rtApplyVersion(latest){
+ if(RT.applying)return;
+ RT.applying=true;
+ try{sessionStorage.setItem("SSS_UPDATED_"+latest,"1");}catch(e){}
+ App.data.version=latest;App.save();
+ toast("发现新版本","正在自动更新…");
+ try{
+  if(window.caches){var ks=await caches.keys();for(var i=0;i<ks.length;i++)await caches.delete(ks[i]);}
+  if(navigator.serviceWorker){
+   var regs=await navigator.serviceWorker.getRegistrations();
+   for(var r=0;r<regs.length;r++)await regs[r].unregister();
+  }
+ }catch(e){}
+ setTimeout(function(){
+  var u=new URL(location.href);u.searchParams.set("v",latest);location.replace(u.toString());
+ },500);
+}
+async function rtCheckVersion(){
+ if(location.protocol==="file:"||RT.applying)return;
+ try{
+  var res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+  if(!res.ok)return;
   var j=await res.json();
   var latest=j.build||j.version;
   var current=window.SSS_BUILD||App.data.version;
-  if(latest&&latest!==current){
-   var guard="SSS_UPDATED_"+latest;
-   if(sessionStorage.getItem(guard)){
-    if(manual)toast("新版本部署中","请稍等片刻再打开");
-    return;
+  var tried=false;
+  try{tried=!!sessionStorage.getItem("SSS_UPDATED_"+latest);}catch(e){}
+  var decision=rtVersionDecision(current,latest,tried,rtIsBusy(rtSnapshot()));
+  if(decision==="apply"){RT.pendingVersion="";rtApplyVersion(latest);}
+  else if(decision==="defer"){
+   RT.pendingVersion=latest;
+   if(RT.notifiedVersion!==latest){
+    RT.notifiedVersion=latest;
+    toast("新版本已就绪","空闲时自动更新，不打断当前游戏",2600);
    }
-   sessionStorage.setItem(guard,"1");
-   App.data.version=latest;App.save();
-   toast("发现新版本","正在自动更新…");
-   if(window.caches){var ks=await caches.keys();for(var i=0;i<ks.length;i++)await caches.delete(ks[i]);}
-   if(navigator.serviceWorker){
-    var regs=await navigator.serviceWorker.getRegistrations();
-    for(var r=0;r<regs.length;r++)await regs[r].unregister();
-   }
-   setTimeout(function(){
-    var u=new URL(location.href);u.searchParams.set("v",latest);location.replace(u.toString());
-   },700);
-   return;
+  }else if(decision==="none"){
+   RT.pendingVersion="";
+  }
+ }catch(e){}
+}
+function rtScheduleVersion(){
+ if(RT.versionTimer)clearTimeout(RT.versionTimer);
+ var delay=rtNextDelay("version",document.hidden);
+ if(!delay)return; /* 隐藏时暂停，切回前台由 visibilitychange 立即查 */
+ RT.versionTimer=setTimeout(function(){rtCheckVersion();rtScheduleVersion();},delay);
+}
+function rtApplyLite(data){
+ if(!data)return;
+ if(data.serverNow&&RT.lastLiteServerNow&&Number(data.serverNow)<RT.lastLiteServerNow)return;
+ if(data.serverNow)RT.lastLiteServerNow=Number(data.serverNow);
+ if(data.authenticated===false){
+  if(ServerState.authenticated){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
+  return;
+ }
+ if(data.user){
+  var before=ServerState.user?Number(ServerState.user.balanceCents||0):null;
+  ServerState.authenticated=true;
+  ServerState.user=data.user;
+  syncOuter();
+  /* 龙虎桌内余额由 dtPoll + 乐观视图对账，这里只同步大厅/我的等外层显示 */
+  if(before!==null&&before!==Number(data.user.balanceCents||0)&&typeof DT!=="undefined"&&DT.open&&$("dtBalance")){
+   try{dtPaint();}catch(e){}
   }
  }
+}
+async function rtPollBalance(){
+ if(location.protocol==="file:"||RT.balanceInFlight||!isLoggedIn())return;
+ RT.balanceInFlight=true;
+ var startedAt=Date.now();
+ try{
+  var data=await apiRequest("/api/state?lite=1",{method:"GET"});
+  if(rtLastFullApplyAt>startedAt){RT.balanceInFlight=false;return;} /* 期间已有结算/完整状态，旧快照丢弃，下轮再查 */
+  if(rtBalanceDecision(rtSnapshot())==="defer"){data._rtFetchedAt=startedAt;RT.pendingBalance=data;}
+  else{RT.pendingBalance=null;rtApplyLite(data);}
  }catch(e){}
- if(manual)toast("当前已是最新版本");
+ RT.balanceInFlight=false;
+}
+function rtScheduleBalance(){
+ if(RT.balanceTimer)clearTimeout(RT.balanceTimer);
+ RT.balanceTimer=setTimeout(function(){rtPollBalance();rtScheduleBalance();},
+  rtNextDelay("balance",document.hidden));
+}
+function rtIdleTick(){
+ var snap=rtSnapshot();
+ if(RT.pendingBalance&&rtBalanceDecision(snap)==="apply"){
+  var data=RT.pendingBalance;RT.pendingBalance=null;
+  if(!(data._rtFetchedAt&&rtLastFullApplyAt>data._rtFetchedAt))rtApplyLite(data);
+ }
+ if(RT.pendingVersion&&!RT.applying&&!rtIsBusy(snap)){
+  var latest=RT.pendingVersion;RT.pendingVersion="";
+  var tried=false;
+  try{tried=!!sessionStorage.getItem("SSS_UPDATED_"+latest);}catch(e){}
+  if(rtVersionDecision(window.SSS_BUILD||App.data.version,latest,tried,false)==="apply")rtApplyVersion(latest);
+ }
+}
+function rtStartRealtime(){
+ setTimeout(rtCheckVersion,600);
+ rtScheduleVersion();
+ rtScheduleBalance();
+ if(RT.idleTimer)clearInterval(RT.idleTimer);
+ RT.idleTimer=setInterval(rtIdleTick,1000);
+ document.addEventListener("visibilitychange",function(){
+  if(document.hidden){rtScheduleVersion();rtScheduleBalance();return;}
+  rtCheckVersion();rtPollBalance();rtScheduleVersion();rtScheduleBalance();
+ });
+ window.addEventListener("online",function(){rtCheckVersion();rtPollBalance();});
+ window.addEventListener("focus",function(){rtCheckVersion();rtPollBalance();});
 }
 
 /* ================= 服务器端卡密验证 =================
@@ -4060,7 +4191,7 @@ function dtApplyData(data){
  }
  DT.data=data;
  if(data.serverNow)DT.skew=Number(data.serverNow)-Date.now();
- if(data.user){ServerState.authenticated=true;ServerState.user=data.user;syncOuter();}
+ if(data.user){ServerState.authenticated=true;ServerState.user=data.user;rtLastFullApplyAt=Date.now();syncOuter();}
  /* 对账：服务器已包含的 pending 移除；已取消的 cancels 移除 */
  (data.myBets||[]).forEach(function(b){
   if(b.status==="active"||b.status==="paid")delete DT.pending[b.id];
@@ -4903,8 +5034,6 @@ function installApp(){
  $("gmRecharge").onclick=function(){showTab("recharge");};
  $("gmRegister").onclick=openRegister;
  $("gmExchange").onclick=function(){showTab("mine");setTimeout(function(){$("exchangePanel").scrollIntoView({behavior:"smooth",block:"start"});},50);};
- $("gmCloud").onclick=function(){cloudUpdate(true);};
- $("btnCloud").onclick=function(){cloudUpdate(true);};
  $("installApp").onclick=installApp;
  $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
@@ -4933,7 +5062,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  $("serverPing").onclick=serverPing;
  $("openRegister").onclick=openRegister;
  $("logoutBtn").onclick=logoutAccount;
- $("cloudUpdateBtn").onclick=function(){cloudUpdate(true);};
  $("copyInviteBtn").onclick=copyInviteLink;
  $("supportGiftBtn").onclick=giftSupport58;
  savedInviteCode();
@@ -4945,9 +5073,9 @@ $("launchMf").onclick=function(){openGame("mf");};
  $("mask").addEventListener("click",function(e){if(e.target.id==="mask")$("mask").hidden=true;});
  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
  syncOuter();showTab("home");refreshServerState(false);
- setTimeout(function(){cloudUpdate(false);},600);
+ rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-dt-bet-smooth";</script>
+<script>window.SSS_BUILD="20270101-realtime-update";</script>
 </body>
 </html>
