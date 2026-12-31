@@ -86,16 +86,43 @@ function pickWeighted(rng, entries) {
   return entries[entries.length - 1][0];
 }
 
-function drawSymbol(rng, column) {
+// 概率实时调控倍率因子 {hit,wild,high,free}，全 1 时与定版完全一致。
+function normalizeTuning(tuning) {
+  const t = { hit: 1, wild: 1, high: 1, free: 1, ...(tuning || {}) };
+  for (const key of Object.keys(t)) {
+    const v = Number(t[key]);
+    t[key] = Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1;
+  }
+  return t;
+}
+
+function drawSymbol(rng, column, tuning) {
+  const t = tuning || normalizeTuning();
+  // hit：符号权重倾斜。hit>1 时权重向高频图案集中（ways 更易成奖），
+  // hit<1 时权重摊平（更难成奖）；hit=0 为最大摊平（ways 玩法下限）。
+  const alpha = Math.max(-1, Math.min(2, t.hit - 1)) * 0.6;
+  // 倾斜后按原总权重归一化，避免百搭/夺宝相对占比被连带改变。
+  let winScale = 1;
+  if (alpha !== 0) {
+    let origTotal = 0, tiltedTotal = 0;
+    for (const name of WIN_NAMES) {
+      origTotal += MAFIA_SYMBOLS[name].weight;
+      tiltedTotal += Math.pow(MAFIA_SYMBOLS[name].weight, 1 + alpha);
+    }
+    winScale = origTotal / tiltedTotal;
+  }
   const entries = [];
   for (const name of MAFIA_NAMES) {
     let w = MAFIA_SYMBOLS[name].weight;
     if (name === "wild") {
       if (column === 0) continue; // 第一列不出百搭
       if (MAFIA_PARAMS.wildWeight != null) w = MAFIA_PARAMS.wildWeight;
-    }
-    if (name === "scatter" && MAFIA_PARAMS.scatterWeight != null) {
-      w = MAFIA_PARAMS.scatterWeight;
+      w *= t.wild;
+    } else if (name === "scatter") {
+      if (MAFIA_PARAMS.scatterWeight != null) w = MAFIA_PARAMS.scatterWeight;
+      w *= t.free;
+    } else if (alpha !== 0) {
+      w = Math.pow(w, 1 + alpha) * winScale;
     }
     if (w > 0) entries.push([name, w]);
   }
@@ -106,22 +133,23 @@ function isGoldable(column, symbol) {
   return column >= 2 && symbol !== "wild" && symbol !== "scatter";
 }
 
-function rollGold(rng, column, symbol, mode) {
+function rollGold(rng, column, symbol, mode, tuning) {
   if (!isGoldable(column, symbol)) return false;
-  const rate = mode === "free" ? MAFIA_PARAMS.freeGoldRate : MAFIA_PARAMS.goldRate;
+  const base = mode === "free" ? MAFIA_PARAMS.freeGoldRate : MAFIA_PARAMS.goldRate;
+  const rate = Math.min(0.4, base * (tuning ? tuning.wild : 1));
   return rng() < rate;
 }
 
-function dealGrid(rng, mode) {
+function dealGrid(rng, mode, tuning) {
   const grid = [];
   const gold = [];
   for (let c = 0; c < MAFIA_REELS; c += 1) {
     const col = [];
     const goldCol = [];
     for (let r = 0; r < MAFIA_ROWS[c]; r += 1) {
-      const sym = drawSymbol(rng, c);
+      const sym = drawSymbol(rng, c, tuning);
       col.push(sym);
-      goldCol.push(rollGold(rng, c, sym, mode));
+      goldCol.push(rollGold(rng, c, sym, mode, tuning));
     }
     grid.push(col);
     gold.push(goldCol);
@@ -188,14 +216,21 @@ function countScatter(grid) {
   return n;
 }
 
-function rollMultiplier(rng) {
-  return pickWeighted(rng, MAFIA_MULTIPLIERS);
+function rollMultiplier(rng, tuning) {
+  const high = tuning ? tuning.high : 1;
+  if (high === 1) return pickWeighted(rng, MAFIA_MULTIPLIERS);
+  // high：x20 以上高倍权重缩放；high=0 时不出 x20+。
+  const entries = MAFIA_MULTIPLIERS
+    .map(([value, w]) => [value, value >= 20 ? w * Math.pow(high, 1.5) : w])
+    .filter(([, w]) => w > 0);
+  return pickWeighted(rng, entries);
 }
 
 // settleMafia(betCents, mode, opts)
 // mode: "base" | "free"；opts.random 注入随机（测试/模拟）；opts.initialGrid/initialGold 注入首帧（测试）。
 export function settleMafia(betCents, mode, opts = {}) {
   const rng = makeRng(opts);
+  const tuning = normalizeTuning(opts.tuning);
   let grid;
   let gold;
   if (opts.initialGrid) {
@@ -204,7 +239,7 @@ export function settleMafia(betCents, mode, opts = {}) {
       col.slice(),
     );
   } else {
-    ({ grid, gold } = dealGrid(rng, mode));
+    ({ grid, gold } = dealGrid(rng, mode, tuning));
   }
   const firstScatters = countScatter(grid);
   const frames = [];
@@ -266,9 +301,9 @@ export function settleMafia(betCents, mode, opts = {}) {
       let ki = 0;
       freeSlots.forEach((r, idx) => {
         if (idx < fillCount) {
-          const sym = drawSymbol(rng, c);
+          const sym = drawSymbol(rng, c, tuning);
           next[r] = sym;
-          nextGold[r] = rollGold(rng, c, sym, mode);
+          nextGold[r] = rollGold(rng, c, sym, mode, tuning);
           popped.push([c, r]);
         } else {
           const [sym, g] = keep[ki];
@@ -294,9 +329,9 @@ export function settleMafia(betCents, mode, opts = {}) {
       for (let r = 0; r < grid[c].length; r += 1) {
         if (grid[c][r] !== "wild") continue;
         const convert =
-          mode === "free" || rng() < MAFIA_PARAMS.baseMultChance;
+          mode === "free" || rng() < Math.min(1, MAFIA_PARAMS.baseMultChance * tuning.high);
         if (!convert) continue;
-        const value = rollMultiplier(rng);
+        const value = rollMultiplier(rng, tuning);
         multipliers.push({ col: c, row: r, value });
         multiplierTotal += value;
       }

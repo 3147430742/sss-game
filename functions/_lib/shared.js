@@ -290,6 +290,13 @@ export async function ensureSchema(db) {
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
         )`),
+        // 老虎机概率实时调控审计：request_id 幂等，记录旧值/新值/时间。
+        db.prepare(`CREATE TABLE IF NOT EXISTS slot_tuning_audit (
+          id TEXT PRIMARY KEY,
+          old_json TEXT NOT NULL,
+          new_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
           token_hash TEXT PRIMARY KEY,
           expires_at INTEGER NOT NULL,
@@ -522,6 +529,113 @@ export async function ensureSchema(db) {
 async function ratePepper(db) {
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'rate_pepper'").first();
   return row?.value || "sss-rate-limit";
+}
+
+/* ---------- 老虎机概率实时调控 ----------
+   每款游戏一组百分比倍率（100=当前定版概率），存 app_settings.slot_tuning_v1。
+   spin 每局直接读 D1，保存后下一局立即生效；玩家端接口不下发这些参数。 */
+export const SLOT_TUNING_GAMES = ["nr", "mj", "mf"];
+export const SLOT_TUNING_KEYS = ["hit", "wild", "high", "free"];
+export const SLOT_TUNING_DEFAULT = { hit: 100, wild: 100, high: 100, free: 100 };
+
+export function defaultSlotTuning() {
+  return {
+    nr: { ...SLOT_TUNING_DEFAULT },
+    mj: { ...SLOT_TUNING_DEFAULT },
+    mf: { ...SLOT_TUNING_DEFAULT },
+  };
+}
+
+function normalizeSlotTuning(raw) {
+  const out = defaultSlotTuning();
+  if (raw && typeof raw === "object") {
+    for (const game of SLOT_TUNING_GAMES) {
+      const src = raw[game];
+      if (!src || typeof src !== "object") continue;
+      for (const key of SLOT_TUNING_KEYS) {
+        const value = Number(src[key]);
+        if (Number.isFinite(value)) {
+          out[game][key] = Math.max(0, Math.min(300, Math.round(value)));
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// 校验后台提交的调控值：支持 {nr:{hit..}} 部分游戏/部分字段合并；
+// 任一值非整数或超出 0-300 返回 null（服务器拒绝，不做静默钳制）。
+export function validateSlotTuningPatch(patch) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return null;
+  const games = Object.keys(patch);
+  if (!games.length) return null;
+  const out = {};
+  for (const game of games) {
+    if (!SLOT_TUNING_GAMES.includes(game)) return null;
+    const src = patch[game];
+    if (!src || typeof src !== "object" || Array.isArray(src)) return null;
+    const keys = Object.keys(src);
+    if (!keys.length) return null;
+    out[game] = {};
+    for (const key of keys) {
+      if (!SLOT_TUNING_KEYS.includes(key)) return null;
+      const value = src[key];
+      if (!Number.isInteger(value) || value < 0 || value > 300) return null;
+      out[game][key] = value;
+    }
+  }
+  return out;
+}
+
+export async function getSlotTuning(db) {
+  await ensureSchema(db);
+  const row = await db
+    .prepare("SELECT value FROM app_settings WHERE key = 'slot_tuning_v1'")
+    .first();
+  let parsed = null;
+  try { parsed = row?.value ? JSON.parse(row.value) : null; } catch { parsed = null; }
+  return {
+    tuning: normalizeSlotTuning(parsed?.games),
+    updatedAt: Number(parsed?.updatedAt || 0) || null,
+  };
+}
+
+// 百分比 -> 倍率因子（100 -> 1），供引擎使用。
+export function slotTuningFactors(tuning, game) {
+  const src = (tuning && tuning[game]) || SLOT_TUNING_DEFAULT;
+  const out = {};
+  for (const key of SLOT_TUNING_KEYS) {
+    const value = Number(src[key]);
+    out[key] = Number.isFinite(value) ? Math.max(0, Math.min(300, value)) / 100 : 1;
+  }
+  return out;
+}
+
+export async function setSlotTuning(db, patch, requestId) {
+  await ensureSchema(db);
+  const existing = await db
+    .prepare("SELECT id FROM slot_tuning_audit WHERE id = ?")
+    .bind(requestId)
+    .first();
+  if (existing) {
+    const current = await getSlotTuning(db);
+    return { ...current, duplicate: true };
+  }
+  const before = await getSlotTuning(db);
+  const next = normalizeSlotTuning(before.tuning);
+  for (const game of Object.keys(patch)) Object.assign(next[game], patch[game]);
+  const now = Date.now();
+  const value = JSON.stringify({ games: next, updatedAt: now });
+  await db.batch([
+    db.prepare(
+      "INSERT INTO slot_tuning_audit (id, old_json, new_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    ).bind(requestId, JSON.stringify(before.tuning), JSON.stringify(next), now),
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('slot_tuning_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(value),
+  ]);
+  return { tuning: next, updatedAt: now, duplicate: false };
 }
 
 export function clientIp(request) {

@@ -169,15 +169,59 @@ function rollChainTargets(cfg, mode, cascadeScale = 1) {
   const ge5 = e5 + e6;
   const ge4 = e4 + ge5;
   const ge3 = prob.chainBase.e3 * chainScale + ge4;
-  return [0, prob.chainT1, ge3 / prob.chainT1, ge4 / ge3, ge5 / ge4, ge6 / ge5];
+  // hit=0 等极端调控下形成率为 0，避免 0/0。
+  const ratio = (a, b) => (b > 0 ? Math.min(1, a / b) : 0);
+  return [0, prob.chainT1, ratio(ge3, prob.chainT1), ratio(ge4, ge3), ratio(ge5, ge4), ratio(ge6, ge5)];
 }
 
-function createContext(game, mode) {
+// 概率实时调控：tuning 为倍率因子 {hit,wild,high,free}，全 1 时与定版完全一致。
+function tunedConfig(game, tuning) {
+  const base = SLOT_CONFIG[game];
+  const t = { hit: 1, wild: 1, high: 1, free: 1, ...(tuning || {}) };
+  for (const key of Object.keys(t)) {
+    const v = Number(t[key]);
+    t[key] = Number.isFinite(v) ? Math.max(0, Math.min(3, v)) : 1;
+  }
+  if (t.hit === 1 && t.wild === 1 && t.high === 1 && t.free === 1) {
+    return { cfg: base, tuning: t };
+  }
+  const p = base.probability;
+  const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const cfg = {
+    ...base,
+    probability: {
+      ...p,
+      // hit：缩放中奖形成率（3/4/5/6 连）
+      chainBase: {
+        e3: clamp(p.chainBase.e3 * t.hit, 0.9),
+        e4: clamp(p.chainBase.e4 * t.hit, 0.5),
+        e5: clamp(p.chainBase.e5 * t.hit, 0.2),
+        e6: clamp(p.chainBase.e6 * t.hit, 0.1),
+      },
+      // wild：金边/金色牌率与百搭上限
+      gildRate: clamp(p.gildRate * t.wild, 0.4),
+      freeGildRate: clamp(p.freeGildRate * t.wild, 0.4),
+      maxWilds: t.wild === 0 ? 0 : Math.max(p.maxWilds, Math.min(6, Math.round(p.maxWilds * t.wild))),
+      // high：连锁延续衰减 + 免费成奖（高倍阶梯到达率）
+      cascadeDecay: clamp(p.cascadeDecay * t.high, 0.95),
+      freeChainScale: clamp(p.freeChainScale * t.high, 3),
+      // free：scatter/胡权重
+      scatterWeight: (p.scatterWeight ?? SYMBOLS.scatter.weight) * t.free,
+    },
+  };
+  return { cfg, tuning: t };
+}
+
+function createContext(game, mode, tuning) {
+  const { cfg, tuning: t } = tunedConfig(game, tuning);
+  // high 调控酒桶高倍权重：high>1 时 x12/x40 更常见，high=0 只出 x2。
+  const barrelWeights = BARREL_WEIGHTS.map((w, i) => Math.round(w * Math.pow(t.high, i * 0.9) * 100));
   return {
-    cfg: SLOT_CONFIG[game],
+    cfg,
+    tuning: t,
     wildPairBlock: secureRandomFloat() < 0.5 ? 1 : 2,
-    chainTargets: rollChainTargets(SLOT_CONFIG[game], mode),
-    barrel: SLOT_CONFIG[game].barrel ? BARREL_VALUES[pick(BARREL_WEIGHTS)] : 2,
+    chainTargets: rollChainTargets(cfg, mode),
+    barrel: cfg.barrel ? BARREL_VALUES[pick(barrelWeights)] : 2,
   };
 }
 
@@ -187,7 +231,9 @@ function gateTarget(ctx, column) {
 
 function gildChance(ctx, column, mode) {
   if ((ctx.cfg.noGildCols || []).includes(column)) return 0;
-  if (mode === "free" && ctx.cfg.freeGildForceCols.includes(column)) return 1;
+  if (mode === "free" && ctx.cfg.freeGildForceCols.includes(column)) {
+    return ctx.tuning && ctx.tuning.wild === 0 ? 0 : 1;
+  }
   return mode === "free" ? ctx.cfg.probability.freeGildRate : ctx.cfg.probability.gildRate;
 }
 
@@ -221,14 +267,18 @@ function chainSet(grid, column) {
 }
 
 function drawSymbol(ctx, column, wildCounter, exclude) {
-  const weights = WEIGHTS.slice();
+  // 权重放大 100 倍取整，支持调控后的小数权重（wild/scatter）。
+  const weights = WEIGHTS.map((w) => w * 100);
   const wildIndex = NAMES.indexOf("wild");
   const scatterIndex = NAMES.indexOf("scatter");
+  weights[wildIndex] = Math.round(SYMBOLS.wild.weight * 100 * (ctx.tuning ? ctx.tuning.wild : 1));
   if (ctx.cfg.noWildCols.includes(column)) weights[wildIndex] = 0;
   if (column === ctx.wildPairBlock) weights[wildIndex] = 0;
   if (wildCounter.n >= ctx.cfg.probability.maxWilds) weights[wildIndex] = 0;
   if (!ctx.cfg.scatterEnabled) weights[scatterIndex] = 0;
-  else if (ctx.cfg.probability.scatterWeight != null) weights[scatterIndex] = ctx.cfg.probability.scatterWeight;
+  else if (ctx.cfg.probability.scatterWeight != null) {
+    weights[scatterIndex] = Math.round(ctx.cfg.probability.scatterWeight * 100);
+  }
   if (exclude) {
     NAMES.forEach((name, index) => {
       if (exclude[name]) weights[index] = 0;
@@ -419,8 +469,8 @@ function settleGrid(ctx, grid, gold, betCents, mode, step, payScatter) {
   };
 }
 
-export function settleSlot(game, betCents, mode) {
-  const ctx = createContext(game, mode);
+export function settleSlot(game, betCents, mode, tuning) {
+  const ctx = createContext(game, mode, tuning);
   const deal = dealGrid(ctx, mode);
   let grid = deal.grid;
   let gold = deal.gold;
@@ -533,7 +583,7 @@ export function settleSlot(game, betCents, mode) {
 
   let event = null;
   let eventAmtCents = 0;
-  if (secureRandomFloat() < RARE.luckyRate) {
+  if (secureRandomFloat() < Math.min(0.05, RARE.luckyRate * (ctx.tuning ? ctx.tuning.high : 1))) {
     event = "lucky";
     eventAmtCents = Math.floor(
       betCents * (RARE.luckyMinMult + secureRandomFloat() * (RARE.luckyMaxMult - RARE.luckyMinMult)),
