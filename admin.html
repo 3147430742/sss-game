@@ -203,7 +203,7 @@ function pickFile(f){
     throw new Error("这个 HTML 含有旧版浏览器端卡密密钥，已阻止上传。请改用云端发牌版作为更新基础。");
    }
   }
-  var required=["/api/state","/api/auth","/api/spin","/api/g28","/api/redeem","/api/exchange","/api/history","/api/cardgames","/api/rooms","/api/referral"];
+  var required=["/api/state","/api/auth","/api/spin","/api/g28","/api/redeem","/api/exchange","/api/history","/api/cardgames","/api/rooms","/api/referral","/api/dragontiger"];
   for(var j=0;j<required.length;j++){
    if(html.indexOf(required[j])<0){
     throw new Error("这个 HTML 缺少服务器接口 "+required[j]+"，已阻止上传，避免覆盖后账号、余额或云端发牌失效。请改用云端发牌版作为更新基础。");
