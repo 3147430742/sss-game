@@ -978,6 +978,15 @@ function renderHouseOps(data){
     +kv("叠加成本合计",plainMoney(c.totalCents))
     +kv("综合返奖率（含成本）",esc(pctText(t.comprehensiveRtp)))
     +'</div>';
+  var dtr=h.dragonTigerRisk||null;
+  if(dtr){
+    html+='<div class="record"><b>🐉 龙虎直播桌风控</b><div class="kv-grid">'
+      +kv("当前档位",esc(dtr.label||"—"))
+      +kv("今日庄家净输赢",signedMoney(dtr.dailyNetCents))
+      +kv("单局敞口上限",plainMoney(dtr.exposureCapCents))
+      +kv("单人 / 全桌上限",plainMoney(dtr.maxUserCents)+" / "+plainMoney(dtr.maxTableCents))
+      +'</div><span class="muted">按当日净输赢分级动态限额，只控敞口不改牌不改赔率；单日净亏 ¥200,000 暂停下注。</span></div>';
+  }
   var sug=Array.isArray(h.suggestions)?h.suggestions:[];
   if(sug.length){
     html+=sug.map(function(s){
