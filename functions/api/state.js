@@ -4,6 +4,7 @@ import {
   getSessionUser,
   json,
   requireSameOrigin,
+  liteStateForUser,
   stateForUser,
 } from "../_lib/shared.js";
 
@@ -14,7 +15,8 @@ export async function onRequestGet({ request, env }) {
   try {
     await ensureSchema(env.DB);
     const user = await getSessionUser(env.DB, request);
-    return json(await stateForUser(env.DB, user));
+    const lite = new URL(request.url).searchParams.get("lite") === "1";
+    return json(lite ? await liteStateForUser(env.DB, user) : await stateForUser(env.DB, user));
   } catch {
     return apiError("SERVER_ERROR", "服务器状态读取失败，请稍后再试", 500);
   }
