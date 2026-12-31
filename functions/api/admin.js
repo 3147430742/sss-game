@@ -16,6 +16,8 @@ import {
   setSlotTuning,
   sha256Hex,
   slotRoomAdminData,
+  stageAdminDelete,
+  stageAdminList,
   timingSafeEqual,
   validateSlotTuningPatch,
   validateUsername,
@@ -138,6 +140,8 @@ const LEDGER_NAMES = {
   support_quota_grant: "扶持名额赠送",
   referral_auto_reward: "下级自动奖励288",
   rebate_self: "每日返水0.9%",
+  stage_tip: "大舞台打赏",
+  stage_tip_received: "大舞台收到打赏",
   rebate_downline: "下级返水0.4%",
 };
 // 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
@@ -1476,6 +1480,22 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
     if (payload?.action === "slotTuningGet") return slotTuningGet(env);
     if (payload?.action === "slotTuningSet") return slotTuningSet(env, payload);
+    if (payload?.action === "stageList") {
+      return json({ ok: true, ...(await stageAdminList(env.DB, payload?.limit)) });
+    }
+    if (payload?.action === "stageDeletePost" || payload?.action === "stageDeleteComment") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const kind = payload.action === "stageDeletePost" ? "post" : "comment";
+      const result = await stageAdminDelete(env.DB, kind, payload?.targetId, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true,
+        ...(await stageAdminList(env.DB, payload?.limit)),
+        message: kind === "post" ? "帖子已删除" : "评论已删除",
+      });
+    }
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);

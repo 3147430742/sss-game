@@ -50,6 +50,8 @@ const LEDGER_NAMES = {
   referral_auto_reward: "下级自动奖励288",
   rebate_self: "每日返水0.9%",
   rebate_downline: "下级返水0.4%",
+  stage_tip: "大舞台打赏",
+  stage_tip_received: "大舞台收到打赏",
 };
 
 function parseJson(value) {
