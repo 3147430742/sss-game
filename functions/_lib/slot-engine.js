@@ -34,23 +34,28 @@ const PROBABILITY = {
     maxWilds: 2,
     gildRate: 0.01,
     freeGildRate: 0.03,
-    chainBase: { e3: 0.14, e4: 0.01, e5: 0.0001, e6: 0.00001 },
+    // 2026-12-31 平衡上调：3 连形成率大幅提高（中奖率约15%->25%），
+    // 4 连以上与连锁延续同步压低对冲，总 RTP 约94-96%（50万局模拟）。
+    chainBase: { e3: 0.24, e4: 0.0015, e5: 0.0001, e6: 0.00001 },
     chainT1: 0.6,
     chainExtraDown: 200,
-    cascadeDecay: 0.65,
-    freeChainScale: 0.8,
+    cascadeDecay: 0.28,
+    freeChainScale: 0.46,
+    scatterWeight: 11,
   },
   mj: {
     maxWilds: 2,
     gildRate: 0.01,
     freeGildRate: 0.03,
-    chainBase: { e3: 0.205, e4: 0.025, e5: 0.0001, e6: 0.00001 },
+    // 2026-12-31 平衡上调：3 连形成率提高（中奖率约21%->28.5%）、胡权重 7->8，
+    // 4 连以上与连锁延续压低对冲，总 RTP 约93.5%（50万局模拟）。
+    chainBase: { e3: 0.28, e4: 0.0085, e5: 0.0001, e6: 0.00001 },
     chainT1: 0.6,
     chainExtraDown: 200,
-    cascadeDecay: 0.78,
-    // 免费倍率 x16 起，免费局成奖概率单独大幅调低以控制总 RTP（模拟调参）。
-    freeChainScale: 0.32,
-    scatterWeight: 7,
+    cascadeDecay: 0.47,
+    // 免费倍率 x16 起，免费局成奖概率单独调低以控制总 RTP（模拟调参）。
+    freeChainScale: 0.26,
+    scatterWeight: 8,
   },
 };
 const CAP_RATE = 3000;

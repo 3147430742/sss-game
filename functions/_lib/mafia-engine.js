@@ -12,18 +12,18 @@ export const MAFIA_REELS = 6;
 
 // pay: [3连,4连,5连,6连] 每条 way 的赔付倍数（相对总投注），总赔付 = pay × ways。
 export const MAFIA_SYMBOLS = {
-  godfather: { label: "教父", weight: 26, pay: [0.8, 1.2, 2.0, 4.0] },
-  chips: { label: "筹码", weight: 36, pay: [0.5, 0.8, 1.2, 2.4] },
-  whiskey: { label: "威士忌雪茄", weight: 42, pay: [0.5, 0.8, 1.2, 2.4] },
-  knuckles: { label: "指虎", weight: 54, pay: [0.25, 0.4, 0.7, 1.4] },
-  hat: { label: "黑礼帽", weight: 60, pay: [0.25, 0.4, 0.7, 1.4] },
-  rose: { label: "玫瑰", weight: 66, pay: [0.2, 0.32, 0.55, 1.1] },
-  revolver: { label: "左轮手枪", weight: 74, pay: [0.16, 0.26, 0.45, 0.9] },
-  moneybag: { label: "钱袋", weight: 84, pay: [0.13, 0.2, 0.36, 0.72] },
-  A: { label: "A", weight: 104, pay: [0.09, 0.15, 0.27, 0.55] },
-  K: { label: "K", weight: 114, pay: [0.08, 0.13, 0.23, 0.46] },
-  Q: { label: "Q", weight: 124, pay: [0.07, 0.11, 0.2, 0.4] },
-  J: { label: "J", weight: 134, pay: [0.06, 0.1, 0.17, 0.34] },
+  godfather: { label: "教父", weight: 22, pay: [0.8, 1.2, 2.0, 4.0] },
+  chips: { label: "筹码", weight: 32, pay: [0.5, 0.8, 1.2, 2.4] },
+  whiskey: { label: "威士忌雪茄", weight: 38, pay: [0.5, 0.8, 1.2, 2.4] },
+  knuckles: { label: "指虎", weight: 48, pay: [0.25, 0.4, 0.7, 1.4] },
+  hat: { label: "黑礼帽", weight: 54, pay: [0.25, 0.4, 0.7, 1.4] },
+  rose: { label: "玫瑰", weight: 60, pay: [0.2, 0.32, 0.55, 1.1] },
+  revolver: { label: "左轮手枪", weight: 68, pay: [0.16, 0.26, 0.45, 0.9] },
+  moneybag: { label: "钱袋", weight: 76, pay: [0.13, 0.2, 0.36, 0.72] },
+  A: { label: "A", weight: 120, pay: [0.09, 0.15, 0.27, 0.55] },
+  K: { label: "K", weight: 132, pay: [0.08, 0.13, 0.23, 0.46] },
+  Q: { label: "Q", weight: 144, pay: [0.07, 0.11, 0.2, 0.4] },
+  J: { label: "J", weight: 158, pay: [0.06, 0.1, 0.17, 0.34] },
   wild: { label: "百搭", weight: 4, pay: [0, 0, 0, 0] },
   scatter: { label: "夺宝", weight: 15, pay: [0, 0, 0, 0] },
 };
@@ -32,11 +32,15 @@ const WIN_NAMES = MAFIA_NAMES.filter((k) => k !== "wild" && k !== "scatter");
 
 // 可调概率参数（模拟调参用，赔付表不动时靠这里控制 RTP）。
 export const MAFIA_PARAMS = {
-  goldRate: 0.027, // 第3-6转轴普通图案带金框概率
-  freeGoldRate: 0.041,
-  baseMultChance: 0.3, // 普通局每个百搭在局末变倍数符号的概率（免费局为 1）
-  scatterWeight: null, // null 用 MAFIA_SYMBOLS.scatter.weight
-  wildWeight: null,
+  // 2026-12-31 平衡上调：金框概率约翻倍（2.7%->5.5%、免费4.1%->8.5%），
+  // 图案权重向低赔字母集中提高中奖率（约25%->28.5%），夺宝权重 15->17；
+  // 金框翻倍单独模拟 RTP 约251%（粘性百搭连锁放大），故自然百搭权重与
+  // 普通局倍数触发率下调对冲，总 RTP 约94.8%（100万局模拟）。
+  goldRate: 0.055, // 第3-6转轴普通图案带金框概率
+  freeGoldRate: 0.085,
+  baseMultChance: 0.25, // 普通局每个百搭在局末变倍数符号的概率（免费局为 1）
+  scatterWeight: 17,
+  wildWeight: 1.53,
   payScale: 1,
 };
 
