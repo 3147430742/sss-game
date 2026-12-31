@@ -16,7 +16,8 @@ h3{font-size:16px;margin:18px 0 8px}
 .card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:18px;padding:17px;margin-bottom:14px;box-shadow:0 12px 32px rgba(0,0,0,.28);min-width:0}
 label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:14px 0 6px}
 label:first-child{margin-top:0}
-input,select{width:100%;min-width:0;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px;font-family:inherit}
+input,select,textarea{width:100%;min-width:0;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px;font-family:inherit}
+textarea{resize:vertical;line-height:1.7}
 button{border:0;border-radius:13px;padding:14px 16px;font-size:16px;font-weight:900;cursor:pointer;font-family:inherit;width:100%}
 button:disabled{opacity:.55;cursor:not-allowed}
 button.loading{opacity:.75}
@@ -240,6 +241,25 @@ details>div{padding-bottom:12px}
 </details>
 </section>
 
+
+<section class="card" id="announcementCard">
+<details data-collapsible data-group-key="announcement" open>
+<summary>📢 官方公告 <span class="sum-meta">· 大舞台顶部置顶展示，玩家只读</span></summary>
+<div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">保存后立即在大舞台顶部置顶显示（带「官方」徽章）；清空后不再显示。标题与正文须同时填写。</div>
+<label for="announceTitle">公告标题（≤60字）</label>
+<input id="announceTitle" maxlength="60" autocomplete="off" placeholder="例如：欢迎来到 SSS娱乐">
+<label for="announceBody">公告正文（≤1000字）</label>
+<textarea id="announceBody" rows="5" maxlength="1000" placeholder="公告内容…"></textarea>
+<div class="muted" id="announceMeta" style="font-size:12px;margin-top:8px">正在加载当前公告…</div>
+<div class="row" style="margin-top:12px">
+<button class="main" id="announceSaveBtn">保存公告</button>
+<button class="subbtn" id="announceRefreshBtn">刷新</button>
+<button class="danger" id="announceClearBtn">清空公告</button>
+</div>
+</div>
+</details>
+</section>
 
 <section class="card" id="stageAdminCard">
 <details data-collapsible data-group-key="stage-admin">
@@ -938,6 +958,7 @@ function showAdmin(data){
   loadTuning();
   loadHouseOps(null);
   loadStageAdmin(null);
+  loadAnnouncement(null);
 }
 async function check(){
   try{
@@ -1060,6 +1081,51 @@ $("houseAutoToggleBtn").onclick=async function(){
   }catch(e){showMsg(e.message+"（如网络中断，可再次确认，系统不会重复应用）",true)}
   finally{setLoading(btn,false)}
 };
+
+/* ---------- 官方公告 ---------- */
+var announcementPending=null;
+function renderAnnouncement(data){
+  var a=(data&&data.announcement)||{};
+  $("announceTitle").value=a.title||"";
+  $("announceBody").value=a.body||"";
+  $("announceMeta").textContent=(!a.title&&!a.body)
+    ? "当前无公告（大舞台顶部不显示）"
+    : "当前公告已在大舞台顶部展示"+(a.updatedAt?" · 更新于 "+fmtTime(a.updatedAt):" · 默认欢迎语（尚未编辑）");
+}
+async function loadAnnouncement(btn){
+  setLoading(btn,true,"加载中…");
+  try{
+    renderAnnouncement(await api({action:"announcementGet"}));
+  }catch(e){
+    $("announceMeta").textContent="公告加载失败："+e.message;
+  }finally{setLoading(btn,false);}
+}
+async function saveAnnouncement(title,body,btn){
+  var key=title+"\n"+body;
+  if(!announcementPending||announcementPending.key!==key){
+    announcementPending={key:key,requestId:requestId()};
+  }
+  setLoading(btn,true,"保存中…");
+  try{
+    var data=await api({action:"announcementSet",title:title,body:body,requestId:announcementPending.requestId});
+    announcementPending=null;
+    renderAnnouncement(data);
+    showMsg(data.message||"官方公告已保存");
+  }catch(e){
+    showMsg(e.message+"（如网络中断，可保持内容不变再次保存，系统不会重复应用）",true);
+  }finally{setLoading(btn,false);}
+}
+$("announceSaveBtn").onclick=function(){
+  var title=$("announceTitle").value.trim(),body=$("announceBody").value.trim();
+  if(!title||!body){showMsg("公告标题与正文须同时填写；如需下线公告请点「清空公告」",true);return;}
+  if(!confirm("确认保存官方公告？\n保存后立即在大舞台顶部置顶展示。"))return;
+  saveAnnouncement(title,body,this);
+};
+$("announceClearBtn").onclick=function(){
+  if(!confirm("确认清空官方公告？\n清空后大舞台顶部不再显示公告。"))return;
+  saveAnnouncement("","",this);
+};
+$("announceRefreshBtn").onclick=function(){loadAnnouncement(this);};
 
 /* ---------- 大舞台管理 ---------- */
 function renderStageAdmin(data){

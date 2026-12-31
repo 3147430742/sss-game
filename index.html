@@ -126,6 +126,12 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .stage-comment-form{display:flex;gap:8px;margin-top:8px}
 .stage-comment-form input{flex:1}
 .stage-comment-form button{flex:none}
+.official-announce{position:relative;background:linear-gradient(135deg,#fff8e6,#fff1f6);border:1.5px solid #f2c94c;border-radius:16px;box-shadow:0 4px 14px rgba(180,120,0,.14);padding:14px;margin-bottom:12px;overflow:hidden}
+.official-announce:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,#f2c94c,#e5484d)}
+.official-badge{display:inline-block;background:linear-gradient(90deg,#e5484d,#c026d3);color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 9px;vertical-align:2px;margin-right:7px;letter-spacing:1px}
+.official-title{font-size:16px;font-weight:900;color:#5e3c00;line-height:1.5;word-break:break-word}
+.official-body{margin-top:7px;font-size:13.5px;line-height:1.75;color:#6b5636;white-space:pre-wrap;word-break:break-word}
+.official-time{margin-top:8px;font-size:11px;color:#b39b6b}
 .bigwin-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1ecfb;font-size:13px;color:#5a4a7a}
 .bigwin-row:last-child{border-bottom:0}
 .bigwin-amt{font-weight:900;color:#d97706;white-space:nowrap}
@@ -809,6 +815,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-road span{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#fff}
 .dt-road .red{background:#c8102e}.dt-road .blue{background:#1d5fc8}.dt-road .green{background:#128a4a}
 .dt-road .empty{width:auto;height:auto;background:none;color:#9fb8a8;font-size:12px}
+.dt-participants{margin-top:8px;text-align:center;color:#ffe9b8;font-size:12.5px;font-weight:800;background:rgba(10,20,16,.72);border:1px solid rgba(233,200,122,.4);border-radius:99px;padding:6px 10px}
 .dt-bets{display:grid;grid-template-columns:1fr .72fr 1fr;gap:9px;margin-top:12px}
 .dt-bet{border:2px solid rgba(255,255,255,.22);border-radius:16px;padding:12px 4px 10px;color:#fff;cursor:pointer;position:relative;
  font-family:inherit;transition:transform .08s,box-shadow .15s}
@@ -1081,6 +1088,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 
 
 <section id="tab-stage" hidden>
+<div class="official-announce" id="officialAnnounce" hidden></div>
 <div class="panel" id="bigwinPanel">
 <h3 class="collapse-head" id="bigwinPanelHead">🏆 爆奖公告<span class="ch-arrow" id="bigwinPanelArrow">▲</span></h3>
 <div id="bigwinPanelBody">
@@ -2090,6 +2098,7 @@ async function apiRequest(path,opts){
  }
  opts=opts||{};
  var headers=Object.assign({"X-SSS-Request":"1"},opts.headers||{});
+ var sentAt=Date.now();
  var res=await fetchTimeout(path,Object.assign({},opts,{
  cache:"no-store",
  credentials:"same-origin",
@@ -2097,6 +2106,10 @@ async function apiRequest(path,opts){
  }),45000);
  var data=null;
  try{data=await res.json();}catch(e){}
+ /* 统一服务器时钟校准：龙虎/飞行员/shannxi28 响应带 serverNow，
+    用往返中点估 offset 并 EMA 平滑，倒计时本地 rAF/100ms 刷新，
+    不再被轮询到达时刻顶着跳。只影响本地显示，结算口径不变。 */
+ if(data&&data.serverNow&&typeof srvClockSync==="function")srvClockSync(data.serverNow,sentAt,Date.now());
  if(!res.ok||!data||data.ok!==true){
  var err=new Error((data&&data.message)||"服务器暂时不可用，请稍后再试");
  err.code=(data&&data.code)||("HTTP_"+res.status);
@@ -4243,12 +4256,39 @@ function exitCardGame(){
 
 
 
+/* ================= 服务器时钟校准（龙虎/飞行员/shannxi28 共用） =================
+   offset = serverNow - (sentAt+recvAt)/2（假设往返对称），EMA 平滑防跳变；
+   倒计时全部用 srvNow() 本地 rAF/100ms 刷新，轮询只校准不覆盖本地时钟。
+   只用于本地显示与动画触发，服务器结算口径（封盘/派彩时刻）不变。 */
+var SrvClock={offset:null,latencyMs:null};
+function srvClockOffset(serverNow,sentAt,recvAt){return Number(serverNow)-(Number(sentAt)+Number(recvAt))/2;}
+function srvClockSync(serverNow,sentAt,recvAt){
+ var rtt=Math.max(0,Number(recvAt)-Number(sentAt));
+ if(rtt>3000)return SrvClock.offset; /* 超长往返样本不可靠，丢弃 */
+ var sample=srvClockOffset(serverNow,sentAt,recvAt);
+ if(SrvClock.offset===null)SrvClock.offset=sample;
+ else{
+  var diff=sample-SrvClock.offset;
+  var alpha=Math.abs(diff)>2000?0.8:0.35; /* 设备时钟被改等大跳变快速跟随 */
+  SrvClock.offset+=diff*alpha;
+ }
+ SrvClock.latencyMs=SrvClock.latencyMs===null?rtt:SrvClock.latencyMs*0.6+rtt*0.4;
+ return SrvClock.offset;
+}
+function srvNow(){return Date.now()+(SrvClock.offset||0);}
+function fmtCountdown(ms){
+ var s=Math.max(0,Number(ms||0))/1000;
+ return s<10?s.toFixed(1):String(Math.ceil(s));
+}
+
 /* ================= 龙虎斗直播桌（24小时全球同桌） =================
    服务器时钟 30 秒一局：下注15s → 发牌开牌10s → 结算展示5s。
    双手发牌/眯牌/翻牌动画按服务器时间插值，中途进桌也同步。 */
-var DT={open:false,chip:10,chipSource:"std",customChip:0,data:null,skew:0,pollTimer:null,raf:0,
+var DT={open:false,chip:10,chipSource:"std",customChip:0,data:null,pollTimer:null,raf:0,
  lastPhase:"",soundRound:-1,pending:{},outbox:[],flushTimer:null,sending:false,retries:0,
- cancels:{},stack:[],known:{},prevBets:null,viewCache:null,els:null,btnSig:"",roadKey:"",textCache:{}};
+ cancels:{},stack:[],known:{},prevBets:null,viewCache:null,els:null,btnSig:"",roadKey:"",textCache:{},
+ voice:{round:-1,dragon:false,tiger:false,result:false},dealSound:{round:-1,dragon:false,tiger:false},
+ boundaryPollKey:""};
 try{
  DT.customChip=parseInt(localStorage.getItem("SSS_DT_CUSTOM_CHIP")||"0",10)||0;
  var dtSavedChip=parseInt(localStorage.getItem("SSS_DT_CHIP")||"10",10);
@@ -4256,7 +4296,7 @@ try{
  if(localStorage.getItem("SSS_DT_CHIP_SOURCE")==="custom"&&DT.customChip>0){DT.chip=DT.customChip;DT.chipSource="custom";}
 }catch(e){}
 var DT_ZONES=[{key:"dragon",name:"龙",odds:"×1.95"},{key:"tie",name:"和",odds:"×8.00"},{key:"tiger",name:"虎",odds:"×1.95"}];
-function dtNow(){return Date.now()+DT.skew;}
+function dtNow(){return srvNow();}
 function dtOffset(){var d=DT.data;if(!d)return 0;return Math.max(0,Math.min(29999,dtNow()-Number(d.cycleStartedAt||dtNow())));}
 function dtPhaseOf(off){return off<15000?"betting":off<25000?"opening":"settling";}
 function dtEase(x){return x<0?0:x>1?1:x*x*(3-2*x);}
@@ -4272,17 +4312,28 @@ function dtTrack(pts,t){
 }
 /* 照片级真人手轨迹：[时刻ms, x(cqw,相对本侧,向中心为正), y(cqw), 旋转deg, 缩放] 左手基准右手镜像
    摊掌指尖约在容器(7~16,53)，捏牌指尖约在(18,56.5)；牌位顶边 y≈25.4cqw、龙牌 x 7~34cqw */
-var DT_HAND_TRACK=[
+/* 发牌顺序先龙后虎：15.0s 发龙牌（左手）→ 16.6s 发虎牌（右手）→
+   18.2s 双手捏牌眯牌 → 23.4s 翻龙牌 → 24.1s 翻虎牌 → 24.8s 比牌播报。
+   总周期 30s 不变，牌面仍 23.4s 前不下发。 */
+var DT_HAND_TRACK_DRAGON=[
  [0,-3,-41,-4,1],[14500,-3,-40.4,-4,1],
- [15200,13,-37,5,1.01],[16200,5,-27,3,1.02],[17200,0,-20,1,1.02],
- [17800,0,-18.6,1,1.03],
- [18600,1,-30,2,1.02],[20500,1.4,-28.2,3,1.03],[22400,1.6,-26.6,3.4,1.04],
+ [15200,13,-37,5,1.01],[16000,4,-26,2,1.02],[16600,0,-20,1,1.02],
+ [17400,-2,-34,-2,1],[18200,0,-24,0,1.02],
+ [18800,1,-30,2,1.02],[20500,1.4,-28.2,3,1.03],[22400,1.6,-26.6,3.4,1.04],
  [23400,1,-27,2,1.03],[24200,-2,-40,-3,1],[25000,-3,-41,-4,1],
  [25800,9,-33,4,1.01],[27200,13,-25,7,1.02],[28600,3,-36,-2,1],
  [30000,-3,-41,-4,1]
 ];
+var DT_HAND_TRACK_TIGER=[
+ [0,-3,-41,-4,1],[16100,-3,-40.4,-4,1],
+ [16800,13,-37,5,1.01],[17600,4,-26,2,1.02],[18200,0,-20,1,1.02],
+ [18800,1,-30,2,1.02],[20500,1.4,-28.2,3,1.03],[22400,1.6,-26.6,3.4,1.04],
+ [23400,1,-27,2,1.03],[24100,1,-27,2,1.03],[24900,-2,-40,-3,1],[25400,-3,-41,-4,1],
+ [26200,9,-33,4,1.01],[27400,13,-25,7,1.02],[28800,3,-36,-2,1],
+ [30000,-3,-41,-4,1]
+];
 /* 姿势交叉淡化：[时刻, 捏牌姿势不透明度] 摊掌=1-该值 */
-var DT_POSE_TRACK=[[0,0],[17800,0],[18600,1],[23400,1],[24200,0],[30000,0]];
+var DT_POSE_TRACK=[[0,0],[18200,0],[18800,1],[23400,1],[24900,0],[30000,0]];
 function dtPose(off){
  for(var i=1;i<DT_POSE_TRACK.length;i++){
   if(off<=DT_POSE_TRACK[i][0]){
@@ -4292,8 +4343,11 @@ function dtPose(off){
  }
  return 0;
 }
-var DT_CARD_TRACK=[ /* 发牌滑入：[时刻, x偏移cqw(向中心为正,左卡), y偏移cqw, 旋转] 落桌带回弹 */
- [15000,24,-24,-14],[16000,8,-8,-6],[16800,-1.3,1.3,1.6],[17400,.6,-.6,-.7],[18000,0,0,0],[30000,0,0,0]
+var DT_CARD_TRACK_DRAGON=[ /* 龙牌先发：15.0s 滑入落龙位 */
+ [15000,24,-24,-14],[15800,8,-8,-6],[16400,-1.3,1.3,1.6],[16800,.6,-.6,-.7],[17200,0,0,0],[30000,0,0,0]
+];
+var DT_CARD_TRACK_TIGER=[ /* 虎牌后发：16.6s 滑入落虎位 */
+ [16600,24,-24,-14],[17400,8,-8,-6],[18000,-1.3,1.3,1.6],[18400,.6,-.6,-.7],[18800,0,0,0],[30000,0,0,0]
 ];
 /* 标准扑克 pip 布局：[x%,y%,倒置] */
 var DT_PIPS={
@@ -4328,6 +4382,41 @@ function dtPeekHtml(card){
  var red=card.color==="red"?" red":"";
  return '<img src="dt-card-face.webp" alt="" draggable="false"><div class="dt-peek-shade"></div>'+
   '<div class="dt-peek-rank'+red+'">'+esc(card.label)+'<small>'+esc(card.suitLabel)+'</small></div>';
+}
+
+/* Lily 语音播报：发龙牌读 dragon、发虎牌读 tiger、比牌读 dragon win/tiger win/tie。
+   预加载 + 进桌手势内静音解锁；尊重静音开关；每局每项只播一次；失败不影响游戏。 */
+var DT_VOICE_FILES={dragon:"dt-dragon.mp3",tiger:"dt-tiger.mp3",
+ "dragon-win":"dt-dragon-win.mp3","tiger-win":"dt-tiger-win.mp3",tie:"dt-tie.mp3"};
+var dtVoiceEls={};
+function dtVoicePreload(unlock){
+ Object.keys(DT_VOICE_FILES).forEach(function(key){
+  try{
+   if(!dtVoiceEls[key]){
+    var el=new Audio(DT_VOICE_FILES[key]);
+    el.preload="auto";
+    dtVoiceEls[key]=el;
+   }
+   var a=dtVoiceEls[key];
+   if(unlock&&a.paused){
+    a.muted=true;
+    var p=a.play();
+    var done=function(){try{a.pause();a.currentTime=0;}catch(e){}a.muted=false;};
+    if(p&&p.then)p.then(done).catch(function(){a.muted=false;});
+    else done();
+   }
+  }catch(e){}
+ });
+}
+function dtVoicePlay(key){
+ if(!window.SFX||!SFX.isOn())return;
+ try{
+  dtVoicePreload(false);
+  var a=dtVoiceEls[key];if(!a)return;
+  a.muted=false;a.currentTime=0;
+  var p=a.play();
+  if(p&&p.catch)p.catch(function(){});
+ }catch(e){}
 }
 
 /*DT-VIEW-START*/
@@ -4425,6 +4514,7 @@ function dtRenderShell(){
  '<div class="dt-hand tiger" id="dtHandTiger"><img class="dt-hand-deal" src="dt-hand-deal-r.webp" alt="" draggable="false"><img class="dt-hand-pinch" src="dt-hand-pinch-r.webp" alt="" draggable="false"></div>'+
  '<div class="dt-banner" id="dtBanner" hidden></div></div></div>'+
  '<div class="dt-road" id="dtRoad"><b>路单</b><span class="empty">加载中…</span></div>'+
+ '<div class="dt-participants" id="dtParticipants">本局参与 - 人 · 人数无上限</div>'+
  '<div class="dt-bets">'+DT_ZONES.map(function(z){
    return '<button class="dt-bet '+z.key+'" data-dt-bet="'+z.key+'"><span class="mine" id="dtMine-'+z.key+'" hidden></span>'+
    '<div class="nm">'+z.name+'</div><div class="od">赔率 '+z.odds+'</div><div class="tot" id="dtTot-'+z.key+'">总注 ¥0 · 0人</div></button>';
@@ -4441,7 +4531,7 @@ function dtRenderShell(){
  '<div class="pl-list"><h4>近期投注记录</h4><div id="dtDisplayRecent"><div class="pl-row"><span>加载中…</span></div></div></div>'+
  '<div class="dt-rules">24 小时全球同桌 · 每局 30 秒（下注 15 秒 / 开牌 10 秒 / 结算 5 秒）<br>'+
  '龙/虎各一张比点数，K 最大 A 最小；龙/虎 ×1.95、和 ×8.00（含本金），开和龙/虎注退一半<br>'+
- '平台坐庄系统额度先赔 · 按当日庄家输赢分级限额（正常单人 ¥10,000 / 全桌 ¥100,000 / 单局敞口 ¥40,000）<br>'+
+ '平台坐庄系统额度先赔 · 人数无上限 · 按当日庄家输赢分级限额（正常单人 ¥10,000 / 全桌 ¥100,000 / 单局敞口 ¥40,000）<br>'+
  '点「自定义」筹码可设任意整元金额；连点下注即时生效</div>';
  DT.els={count:$("dtCount"),arc:$("dtRingArc"),phase:$("dtPhase"),banner:$("dtBanner"),
   handDragon:$("dtHandDragon"),handTiger:$("dtHandTiger"),
@@ -4504,7 +4594,7 @@ function dtApplyData(data){
   DT.stack=[];DT.cancels={};DT.known={};
  }
  DT.data=data;
- if(data.serverNow)DT.skew=Number(data.serverNow)-Date.now();
+ /* 时钟校准统一在 apiRequest 里用往返中点 EMA 完成，这里不覆盖本地时钟 */
  if(data.user){ServerState.authenticated=true;ServerState.user=data.user;rtLastFullApplyAt=Date.now();syncOuter();}
  /* 对账：服务器已包含的 pending 移除；已取消的 cancels 移除 */
  (data.myBets||[]).forEach(function(b){
@@ -4544,6 +4634,11 @@ function dtPaint(){
   if(badge.hidden!==(mine<=0))badge.hidden=mine<=0;
   if(badge.textContent!==badgeText)badge.textContent=badgeText;
  });
+ var part=d.participants||null;
+ var partTotal=part?Number(part.total||0)
+  :(view.counts.dragon+view.counts.tie+view.counts.tiger);
+ dtSetText("dtParticipants","本局参与 "+partTotal.toLocaleString("zh-CN")+" 人 · 人数无上限"+
+  (SrvClock.latencyMs===null?"":" · 延迟约 "+Math.round(SrvClock.latencyMs)+"ms"));
  dtSetText("dtMyTotal","¥"+(view.myTotalCents/100).toLocaleString("zh-CN"));
  dtSetText("dtBalance","¥"+(view.balanceCents/100).toFixed(2));
  var last=d.lastSettled;
@@ -4764,18 +4859,18 @@ function dtAnimate(){
   var frac=1-(off-phaseStart)/(phaseEnd-phaseStart);
   arc.style.strokeDashoffset=String(119.4*(1-Math.max(0,Math.min(1,frac))));
   arc.style.stroke=remain<=3?"#ff5a5a":"#ffd75e";
-  var phaseText=phase==="betting"?"下注阶段":off<17500?"荷官发牌中…":off<23400?"眯牌中…":off<25000?"开牌！":"结算派彩";
+  var phaseText=phase==="betting"?"下注阶段":off<16600?"发龙牌…":off<18200?"发虎牌…":off<23400?"眯牌中…":off<24100?"翻龙牌！":off<25000?"翻虎牌！":"结算派彩";
   if(phaseEl.textContent!==phaseText)phaseEl.textContent=phaseText;
  }
-  /* 双手：照片级真人手，摊掌发牌/捏牌眯牌交叉淡化，投影随高度变化 */
-  var hp=dtTrack(DT_HAND_TRACK,off);
+  /* 双手：先左手发龙牌、再右手发虎牌，之后双手捏牌眯牌交叉淡化 */
+  var hpD=dtTrack(DT_HAND_TRACK_DRAGON,off),hpT=dtTrack(DT_HAND_TRACK_TIGER,off);
   var breathe=Math.sin(dtNow()/620)*0.35;
   var pinch=dtPose(off);
   var tremble=(off>=20500&&off<23400)?Math.sin(dtNow()/90)*0.12:0;
   var hl=els.handDragon||$("dtHandDragon"),hr=els.handTiger||$("dtHandTiger");
   if(hl&&hr){
-   hl.style.transform="translate("+(hp[0]+tremble)+"cqw,"+(hp[1]+breathe)+"cqw) rotate("+hp[2]+"deg) scale("+hp[3]+")";
-   hr.style.transform="translate("+(-hp[0]-tremble)+"cqw,"+(hp[1]-breathe)+"cqw) rotate("+(-hp[2])+"deg) scale("+hp[3]+")";
+   hl.style.transform="translate("+(hpD[0]+tremble)+"cqw,"+(hpD[1]+breathe)+"cqw) rotate("+hpD[2]+"deg) scale("+hpD[3]+")";
+   hr.style.transform="translate("+(-hpT[0]-tremble)+"cqw,"+(hpT[1]-breathe)+"cqw) rotate("+(-hpT[2])+"deg) scale("+hpT[3]+")";
    var shadowY=(off>=15000&&off<25000)?3.4:2.0;
    var shadow="drop-shadow(0 "+shadowY+"cqw "+(shadowY*0.85)+"cqw rgba(0,0,0,.52))";
    if(DT.shadow!==shadow){DT.shadow=shadow;hl.style.filter=shadow;hr.style.filter=shadow;}
@@ -4785,15 +4880,16 @@ function dtAnimate(){
     if(imgs[1])imgs[1].style.opacity=String(pinch);
    });
   }
- /* 牌：发牌滑入 + 眯牌掀角 + 翻牌 */
- var cp=dtTrack(DT_CARD_TRACK,off);
- var flip=off<23400?0:dtEase((off-23400)/700);
- var squeeze=off<18600?0:off<22400?dtEase((off-18600)/3800):1;
+ /* 牌：龙牌先发先翻、虎牌后发后翻；眯牌掀角在双牌落位后 */
+ var squeeze=off<18800?0:off<22800?dtEase((off-18800)/4000):1;
  ["Dragon","Tiger"].forEach(function(side,idx){
   var card=$("dtCard"+side),inner=$("dtInner"+side),peek=$("dtPeek"+side);
   if(!card)return;
   var dir=idx===0?1:-1;
-  var show=off>=15000;
+  var cp=dtTrack(idx===0?DT_CARD_TRACK_DRAGON:DT_CARD_TRACK_TIGER,off);
+  var flipStart=idx===0?23400:24100;
+  var flip=off<flipStart?0:dtEase((off-flipStart)/700);
+  var show=off>=(idx===0?15000:16600);
   card.style.opacity=show?"1":"0";
   var bend=squeeze*(1-flip);
   var lift=bend*2.2+Math.sin(flip*Math.PI)*1.6;
@@ -4803,8 +4899,9 @@ function dtAnimate(){
   var peekSize=bend*10.5;
   peek.style.width=peekSize+"cqw";peek.style.height=peekSize*1.3+"cqw";
   var outcome=d&&d.outcome;
-  var win=off>=24100&&outcome&&((idx===0&&outcome!=="tiger")||(idx===1&&outcome!=="dragon"));
-  var lose=off>=24100&&outcome&&!win;
+  /* 虎牌翻完（24.8s）才亮胜负，避免龙牌先翻时提前剧透 */
+  var win=off>=24800&&outcome&&((idx===0&&outcome!=="tiger")||(idx===1&&outcome!=="dragon"));
+  var lose=off>=24800&&outcome&&!win;
   card.classList.toggle("win",!!win);
   card.classList.toggle("lose",!!lose);
   /* 厚度投影随高度变化；胜方金光、败方压暗 */
@@ -4828,11 +4925,11 @@ function dtAnimate(){
  var banner=els.banner||$("dtBanner");
  if(banner&&d){
   var text="";
-  if(off>=24100&&d.outcome){
+  if(off>=24800&&d.outcome){
    var name=d.outcome==="dragon"?"🐉 龙胜":d.outcome==="tiger"?"🐯 虎胜":"🤝 和局";
    var myPay=(d.myBets||[]).reduce(function(s,b){return s+Number(b.payoutCents||0);},0)/100;
    text=name+(phase==="settling"&&myPay>0?" · 派彩 ¥"+myPay.toLocaleString("zh-CN"):"");
-  }else if(phase==="betting")text="请下注 · "+remain+" 秒后封盘";
+  }else if(phase==="betting")text="请下注 · "+fmtCountdown(phaseEnd-off)+" 秒后封盘";
   if(banner.hidden!==!text)banner.hidden=!text;
   if(banner.textContent!==text)banner.textContent=text;
  }
@@ -4848,23 +4945,50 @@ function dtAnimate(){
   if(els.double)els.double.disabled=!betting||myTotal<=0;
   if(els.repeat)els.repeat.disabled=!betting||!hasPrev;
  }
- /* 音效：每局各阶段只响一次 */
- if(d&&DT.soundRound!==d.roundNo){
-  if(off>=15000&&off<16000){DT.soundRound=d.roundNo;AnimFX.sound("deal",0);AnimFX.sound("deal",420);}
- }else if(d&&phase!==DT.lastPhase){
-  if(phase==="settling"){
+ /* 音效 + Lily 语音：每局每项只响一次（窗口外进桌不补播发牌语音） */
+ if(d){
+  if(DT.voice.round!==d.roundNo)DT.voice={round:d.roundNo,dragon:false,tiger:false,result:false};
+  if(DT.dealSound.round!==d.roundNo)DT.dealSound={round:d.roundNo,dragon:false,tiger:false};
+  if(off>=15000&&off<16600&&!DT.dealSound.dragon){
+   DT.dealSound.dragon=true;AnimFX.sound("deal",0);
+   if(!DT.voice.dragon){DT.voice.dragon=true;dtVoicePlay("dragon");}
+  }
+  if(off>=16600&&off<18200&&!DT.dealSound.tiger){
+   DT.dealSound.tiger=true;AnimFX.sound("deal",0);
+   if(!DT.voice.tiger){DT.voice.tiger=true;dtVoicePlay("tiger");}
+  }
+  if(off>=24800&&off<28000&&d.outcome&&!DT.voice.result){
+   DT.voice.result=true;
+   dtVoicePlay(d.outcome==="dragon"?"dragon-win":d.outcome==="tiger"?"tiger-win":"tie");
+  }
+  if(phase!==DT.lastPhase&&phase==="settling"){
    var pay=(d.myBets||[]).reduce(function(s,b){return s+Number(b.payoutCents||0);},0);
    if(pay>0){AnimFX.sound("chips",120);if(window.SFX)SFX.winSmall(1);}
   }
  }
- if(d&&off>=23400&&DT.flipRound!==d.roundNo){DT.flipRound=d.roundNo;AnimFX.sound("flip",0);AnimFX.sound("land",650,true);}
+ if(d&&off>=23400&&DT.flipRound!==d.roundNo){DT.flipRound=d.roundNo;AnimFX.sound("flip",0);AnimFX.sound("flip",700);AnimFX.sound("land",1350,true);}
+ /* 阶段边界立即拉一次状态：封盘/亮牌/新一局不被轮询间隔拖住 */
+ if(d&&d.cycleStartedAt){
+  var cyc=Number(d.cycleStartedAt),nowMs=dtNow(),bKey="";
+  if(nowMs>=cyc+30000)bKey=d.roundNo+":next";
+  else if(off>=23400&&!d.cards)bKey=d.roundNo+":reveal";
+  else if(off>=15000&&d.phase==="betting")bKey=d.roundNo+":seal";
+  if(bKey&&DT.boundaryPollKey!==bKey){
+   DT.boundaryPollKey=bKey;
+   clearTimeout(DT.pollTimer);
+   DT.pollTimer=setTimeout(dtPoll,30);
+  }
+ }
  if(phase!==DT.lastPhase)DT.lastPhase=phase;
  DT.raf=requestAnimationFrame(dtAnimate);
 }
 function openDragonTigerLive(){
  if(!requireLogin())return;
  ["dt-hand-deal-l.webp","dt-hand-deal-r.webp","dt-hand-pinch-l.webp","dt-hand-pinch-r.webp","dt-card-back.webp","dt-card-face.webp"].forEach(function(src){var im=new Image();im.src=src;});
+ dtVoicePreload(true); /* 进桌点击手势内预加载+解锁 Lily 语音 */
  DT.open=true;DT.data=null;DT.lastPhase="";DT.soundRound=-1;DT.cardKey=null;DT.viewCache=null;DT.btnSig="";
+ DT.voice={round:-1,dragon:false,tiger:false,result:false};
+ DT.dealSound={round:-1,dragon:false,tiger:false};DT.boundaryPollKey="";
  $("fsDT").hidden=false;
  if(window.SFX){SFX.unlock();SFX.startMusic("nr");}
  $("fsDTSfx").textContent=SFX.isOn()?"🔊":"🔇";
@@ -5368,7 +5492,16 @@ function exitRoom(){
    朋友圈式信息流：晒截图+文字，发布需累计流水满 ¥3,000（服务器校验）；
    点赞/评论/打赏需登录不限流水；打赏全额到作者、不抽成、不计流水。
    爆奖公告：单局派彩 >= ¥1,000，玩家名服务器打码。所有文本经 esc 转义。 */
-var StageState={posts:[],bigWins:[],displayActivity:[],me:null,offset:0,hasMore:false,loading:false,loaded:false,tickerIdx:0,tickerTimer:null};
+var StageState={posts:[],bigWins:[],displayActivity:[],me:null,announcement:null,offset:0,hasMore:false,loading:false,loaded:false,tickerIdx:0,tickerTimer:null};
+function renderAnnouncement(){
+ var el=$("officialAnnounce");if(!el)return;
+ var a=StageState.announcement;
+ if(!a||(!a.title&&!a.body)){el.hidden=true;el.innerHTML="";return;}
+ el.hidden=false;
+ el.innerHTML='<div class="official-title"><span class="official-badge">📢 官方</span>'+esc(a.title||"官方公告")+'</div>'+
+  (a.body?'<div class="official-body">'+esc(a.body)+'</div>':"")+
+  (a.updatedAt?'<div class="official-time">'+esc(stageTime(a.updatedAt))+'</div>':"");
+}
 function stageWinFeed(){return (StageState.bigWins||[]).concat(StageState.displayActivity||[]).sort(function(a,b){return String(b.createdAt).localeCompare(String(a.createdAt));});}
 function stageTime(v){try{return new Date(v).toLocaleString("zh-CN",{hour12:false,month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}catch(e){return "";}}
 function stageMoney(cents){return fmtY(Number(cents||0)/100);}
@@ -5600,11 +5733,12 @@ async function loadStage(reset){
   StageState.bigWins=data.bigWins||[];
   StageState.displayActivity=data.displayActivity||[];
   StageState.me=data.me||null;
+  if(data.announcement!==undefined)StageState.announcement=data.announcement;
   StageState.posts=reset?(data.posts||[]):StageState.posts.concat(data.posts||[]);
   StageState.offset=data.nextOffset||StageState.posts.length;
   StageState.hasMore=!!data.hasMore;
   StageState.loaded=true;
-  renderBigwinTicker();renderBigwinList();renderStageMe();renderStageFeed();
+  renderAnnouncement();renderBigwinTicker();renderBigwinList();renderStageMe();renderStageFeed();
  }catch(e){
   if(!$("tab-stage").hidden)toast("大舞台加载失败",e.message||"请稍后再试",2800);
  }finally{StageState.loading=false;}
@@ -5615,7 +5749,8 @@ async function loadBigwinTicker(){
   StageState.bigWins=data.bigWins||[];
   StageState.displayActivity=data.displayActivity||[];
   if(data.me)StageState.me=data.me;
-  renderBigwinTicker();renderBigwinList();renderStageMe();
+  if(data.announcement!==undefined)StageState.announcement=data.announcement;
+  renderAnnouncement();renderBigwinTicker();renderBigwinList();renderStageMe();
  }catch(e){}
 }
 function stageInit(){
@@ -5866,12 +6001,12 @@ function partnerSupportInit(){
 }
 
 /* ================= CG飞行员（Crash） ================= */
-var PL={open:false,data:null,skew:0,latencyMs:null,pollTimer:null,polling:false,raf:0,amount:{A:10,B:10},auto:{A:"",B:""},busy:{},pending:{},outbox:[],flushTimer:null,sending:false,cashPreview:{},soundRound:-1,crashRound:-1};
+var PL={open:false,data:null,latencyMs:null,pollTimer:null,polling:false,raf:0,amount:{A:10,B:10},auto:{A:"",B:""},busy:{},pending:{},outbox:[],flushTimer:null,sending:false,cashPreview:{},soundRound:-1,crashRound:-1,boundaryPollKey:""};
 /* 时钟校准（纯函数）：offset = serverNow - (sentAt+recvAt)/2，即假设往返对称；
    只用于本地倍数插值显示，提现结算仍以服务器收到请求时刻为准，不回溯客户端时间。 */
 function plClockOffset(serverNow,sentAt,recvAt){return Number(serverNow)-(Number(sentAt)+Number(recvAt))/2;}
 function plNextPollDelay(phase){return phase==="flying"?250:phase==="betting"?400:600;}
-function plNow(){return Date.now()+PL.skew;}
+function plNow(){return srvNow();}
 function plMult(){
  var d=PL.data;if(!d)return 1;
  if(d.phase==="betting")return 1;
@@ -5997,9 +6132,18 @@ function plFrame(){
   $("plMult").textContent=m.toFixed(2)+"x";
   $("plMult").classList.toggle("crashed",d.phase==="crashed");
   var phaseText="";
-  if(d.phase==="betting")phaseText="投注中 · "+Math.max(0,Math.ceil((Number(d.bettingEndsAt)-now)/1000))+" 秒后起飞";
+  if(d.phase==="betting")phaseText=now>=Number(d.bettingEndsAt)?"起飞中…":"投注中 · "+fmtCountdown(Number(d.bettingEndsAt)-now)+" 秒后起飞";
   else if(d.phase==="flying")phaseText="飞行中 · 随时跳伞提现";
-  else phaseText="💥 已坠毁于 "+Number(d.crashX||1).toFixed(2)+"x · "+Math.max(0,Math.ceil((Number(d.cycleEndsAt)-now)/1000))+" 秒后下一局";
+  else phaseText="💥 已坠毁于 "+Number(d.crashX||1).toFixed(2)+"x · "+fmtCountdown(Number(d.cycleEndsAt)-now)+" 秒后下一局";
+  /* 阶段边界（起飞/下一局）按校准时钟立即拉状态，不等轮询间隔 */
+  var bKey="";
+  if(d.phase==="betting"&&now>=Number(d.bettingEndsAt))bKey=d.roundNo+":takeoff";
+  else if(d.phase==="crashed"&&now>=Number(d.cycleEndsAt))bKey=d.roundNo+":next";
+  if(bKey&&PL.boundaryPollKey!==bKey&&!PL.polling){
+   PL.boundaryPollKey=bKey;
+   clearTimeout(PL.pollTimer);
+   PL.pollTimer=setTimeout(plPoll,30);
+  }
   if(PL._phaseText!==phaseText){PL._phaseText=phaseText;$("plPhase").textContent=phaseText;}
   var elapsed=d.phase==="betting"?0:Math.max(0,now-Number(d.flightStartedAt));
   var px=18+(1-Math.exp(-elapsed/6500))*300;
@@ -6023,14 +6167,9 @@ async function plApi(payload){
  var data=await apiRequest("/api/pilot",{method:"POST",headers:{"Content-Type":"application/json"},
   keepalive:payload.action==="cashout"||payload.action==="betBatch"||payload.action==="cancelBatch",
   body:JSON.stringify(payload)});
- var recvAt=Date.now();
- if(data.serverNow){
-  var rtt=Math.max(0,recvAt-sentAt);
-  PL.latencyMs=PL.latencyMs===null?rtt:PL.latencyMs*0.6+rtt*0.4;
-  var offset=plClockOffset(data.serverNow,sentAt,recvAt);
-  /* 平滑校准防倍数跳动；只影响本地显示 */
-  PL.skew=PL.data?PL.skew*0.6+offset*0.4:offset;
- }
+ /* 时钟校准统一在 apiRequest（往返中点 + EMA）；这里只同步延迟显示。
+    倍数本地插值只影响显示，提现仍以服务器收到时刻为准。 */
+ PL.latencyMs=SrvClock.latencyMs;
  if(data.light&&PL.data){
   /* cashout 精简响应：合并进现有状态，不整表重绘 */
   if(data.serverNow)PL.data.serverNow=data.serverNow;
@@ -6160,7 +6299,7 @@ async function plMainAction(slot){
  }
 }
 function openPilot(){
- PL.open=true;PL.data=null;PL.pending={};PL.outbox=[];PL.cashPreview={};PL.soundRound=-1;PL.crashRound=-1;
+ PL.open=true;PL.data=null;PL.pending={};PL.outbox=[];PL.cashPreview={};PL.soundRound=-1;PL.crashRound=-1;PL.boundaryPollKey="";
  $("fsPilot").hidden=false;
  $("fsPilotSfx").textContent=SFX.isOn()?"🔊":"🔇";
  plRenderShell();
@@ -6175,7 +6314,7 @@ function exitPilot(){
 }
 
 /* ================= shannxi28（陕西28） ================= */
-var SX={open:false,data:null,skew:0,pollTimer:null,polling:false,chip:10,pending:{},outbox:[],flushTimer:null,sending:false,retries:0,sumOpen:false,scratchRound:-1,scratchDone:false};
+var SX={open:false,data:null,pollTimer:null,polling:false,chip:10,pending:{},outbox:[],flushTimer:null,sending:false,retries:0,sumOpen:false,scratchRound:-1,scratchDone:false,tickTimer:null,boundaryPollKey:"",sealedPeriod:-1};
 var SX_ZONES=[
  ["big","大"],["small","小"],["odd","单"],["even","双"],
  ["bigOdd","大单"],["smallEven","小双"],["bigEven","大双"],["smallOdd","小单"],
@@ -6183,7 +6322,42 @@ var SX_ZONES=[
  ["leopard","豹子"],["pair","对子"],["straight","顺子"],["tie","和"],
  ["dragon","龙"],["tiger","虎"],["red","红波"],["green","绿波"],["blue","蓝波"]
 ];
-function sxNow(){return Date.now()+SX.skew;}
+function sxNow(){return srvNow();}
+function sxPhaseText(d,now){
+ if(d.limits&&d.limits.housePaused)return "庄家今日止损 · 暂停投注";
+ if(d.phase==="betting"){
+  var remain=Number(d.bettingEndsAt)-now;
+  if(remain<=0)return "已封盘 · 开奖中…";
+  return (remain<=5000?"⚠️ 即将封盘 ":"投注中 ")+fmtCountdown(remain)+" 秒";
+ }
+ if(d.phase==="drawing")return "开奖中 · 刮开看结果 "+fmtCountdown(Number(d.drawEndsAt)-now)+" 秒";
+ return "结算展示 · "+fmtCountdown(Number(d.cycleEndsAt)-now)+" 秒后下一期";
+}
+/* 100ms 本地倒计时刷新：只更新阶段文案与封盘禁用，不重绘整页；
+   阶段边界按校准时钟立即拉状态，封盘提示准时出现。 */
+function sxTick(){
+ if(!SX.open)return;
+ var d=SX.data,el=$("sxPhase");
+ if(d&&el){
+  var now=sxNow(),text=sxPhaseText(d,now);
+  if(el.textContent!==text)el.textContent=text;
+  if(d.phase==="betting"&&now>=Number(d.bettingEndsAt)&&SX.sealedPeriod!==d.periodNo){
+   SX.sealedPeriod=d.periodNo;
+   document.querySelectorAll("[data-sx-zone]").forEach(function(btn){btn.disabled=true;});
+   if(window.SFX)SFX.error();
+  }
+  var bKey="";
+  if(d.phase==="betting"&&now>=Number(d.bettingEndsAt))bKey=d.periodNo+":seal";
+  else if(d.phase==="drawing"&&now>=Number(d.drawEndsAt))bKey=d.periodNo+":drawn";
+  else if(d.phase==="settling"&&now>=Number(d.cycleEndsAt))bKey=d.periodNo+":next";
+  if(bKey&&SX.boundaryPollKey!==bKey&&!SX.polling){
+   SX.boundaryPollKey=bKey;
+   clearTimeout(SX.pollTimer);
+   SX.pollTimer=setTimeout(sxPoll,30);
+  }
+ }
+ SX.tickTimer=setTimeout(sxTick,100);
+}
 function sxZoneBtn(zone,name){
  return '<button class="sx-zone '+(zone==="red"||zone==="green"||zone==="blue"?zone:"")+'" data-sx-zone="'+zone+'">'+
  '<span class="mine" id="sxMine-'+zone+'" hidden></span>'+name+
@@ -6240,12 +6414,7 @@ function sxPaint(){
  var d=SX.data;if(!d||!$("sxIssue"))return;
  var now=sxNow();
  $("sxIssue").textContent="🎲 shannxi28 · "+d.issue+" 期";
- var phaseText="";
- if(d.phase==="betting")phaseText=(d.closingSoon?"⚠️ 即将封盘 ":"投注中 ")+Math.max(0,Math.ceil((Number(d.bettingEndsAt)-now)/1000))+" 秒";
- else if(d.phase==="drawing")phaseText="开奖中 · 刮开看结果 "+Math.max(0,Math.ceil((Number(d.drawEndsAt)-now)/1000))+" 秒";
- else phaseText="结算展示 · "+Math.max(0,Math.ceil((Number(d.cycleEndsAt)-now)/1000))+" 秒后下一期";
- if(d.limits&&d.limits.housePaused)phaseText="庄家今日止损 · 暂停投注";
- $("sxPhase").textContent=phaseText;
+ $("sxPhase").textContent=sxPhaseText(d,now);
  var sxPend=0;Object.values(SX.pending).forEach(function(pn){sxPend+=pn.amountCents;});
  var sxBalEl=$("sxBalance");
  if(sxBalEl)sxBalEl.textContent=d.user?"余额 ¥"+(Math.max(0,Number(d.user.balanceCents||0)-sxPend)/100).toFixed(2):"";
@@ -6377,7 +6546,7 @@ function sxScratchSync(){
 async function sxApi(payload){
  var data=await apiRequest("/api/shannxi28",{method:"POST",headers:{"Content-Type":"application/json"},keepalive:payload.action==="betBatch",body:JSON.stringify(payload)});
  if(SX.data&&data.serverNow&&SX.data.serverNow&&Number(data.serverNow)<Number(SX.data.serverNow)&&!data.results)return data; /* 旧快照守卫 */
- SX.data=data;if(data.serverNow)SX.skew=Number(data.serverNow)-Date.now();
+ SX.data=data; /* 时钟校准统一在 apiRequest，不用轮询到达时刻覆盖 */
  (data.myBets||[]).forEach(function(b){if(SX.pending[b.id]&&b.status==="active")delete SX.pending[b.id];});
  if(data.user){ServerState.authenticated=true;ServerState.user=data.user;rtLastFullApplyAt=Date.now();syncOuter();}
  sxPaint();
@@ -6483,15 +6652,16 @@ async function sxClear(){
  }catch(e){toast("清空失败",e.message||"请稍后再试",2600);}
 }
 function openShannxi28(){
- SX.open=true;SX.data=null;SX.pending={};SX.scratchRound=-1;
+ SX.open=true;SX.data=null;SX.pending={};SX.scratchRound=-1;SX.boundaryPollKey="";SX.sealedPeriod=-1;
  $("fsSX").hidden=false;
  $("fsSXSfx").textContent=SFX.isOn()?"🔊":"🔇";
  sxRenderShell();
  sxPoll();
+ clearTimeout(SX.tickTimer);sxTick();
 }
 function exitShannxi28(){
  SX.open=false;
- clearTimeout(SX.pollTimer);
+ clearTimeout(SX.pollTimer);clearTimeout(SX.tickTimer);
  $("fsSX").hidden=true;
  refreshServerState(false);
 }
@@ -6559,6 +6729,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-record-contrast";</script>
+<script>window.SSS_BUILD="20270101-announce-dtvoice";</script>
 </body>
 </html>
