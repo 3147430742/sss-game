@@ -882,9 +882,9 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .pl-main.wait{background:linear-gradient(180deg,#e5484d,#b4232c)}
 .pl-main.cash{background:linear-gradient(180deg,#ffb020,#f07d12);color:#2b1a06}
 .pl-main:disabled{opacity:.55;cursor:default}
-.pl-list{background:#141a2e;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:9px 11px;font-size:12.5px}
-.pl-list h4{margin:0 0 7px;font-size:13px}
-.pl-row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid rgba(255,255,255,.06);font-variant-numeric:tabular-nums}
+.pl-list{background:#141a2e;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:9px 11px;font-size:12.5px;color:#eef1f8}
+.pl-list h4{margin:0 0 7px;font-size:13px;color:#ffd873}
+.pl-row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid rgba(255,255,255,.1);font-variant-numeric:tabular-nums;color:#eef1f8}.pl-row>span:first-child{color:#fff;font-weight:700}.pl-row>span:nth-child(2){color:#ffd873;font-weight:800}.pl-row .pend{color:#aeb9d4;font-weight:700}
 .pl-row:first-of-type{border-top:0}
 .pl-row .win{color:#4ade80;font-weight:900}.pl-row .lose{color:#ff6b7a;font-weight:900}
 .pl-rules,.sx-rules{font-size:11.5px;line-height:1.65;color:#9aa7cc;background:rgba(255,255,255,.05);border-radius:12px;padding:9px 11px}
@@ -4557,7 +4557,7 @@ function dtPaint(){
   " 和¥"+Math.floor((zr.tie||0)/100).toLocaleString("zh-CN"));
  var dtDisp=(d.displayBets||[]).slice(0,8).map(function(b){
   return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
-   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span>':"<span>待开牌</span>")+"</div>";
+   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开牌</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?d.displayRecent.slice(0,4).map(function(b){
   return '<div class="pl-row"><span>上局 '+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
  }).join(""):"");
@@ -6302,12 +6302,12 @@ function sxPaint(){
  });
  var myHtml=(d.myBets||[]).filter(function(b){return b.status!=="cancelled";}).map(function(b){
   return '<div class="pl-row"><span>'+esc(b.zoneName)+' ¥'+(b.amountCents/100)+'</span>'+
-   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span>':"<span>待开奖</span>")+"</div>";
+   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开奖</span>')+"</div>";
  }).join("");
  if(SX._myKey!==myHtml){SX._myKey=myHtml;$("sxMyBets").innerHTML=myHtml||'<div class="pl-row"><span>暂无投注</span></div>';}
  var dispHtml=(d.displayBets||[]).slice(0,12).map(function(b){
   return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
-   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span>':"<span>待开奖</span>")+"</div>";
+   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开奖</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?'<div class="pl-row"><span>上期获奖</span><span></span><span></span></div>'+
   d.displayRecent.slice(0,5).map(function(b){
    return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
@@ -6559,6 +6559,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-bot-names";</script>
+<script>window.SSS_BUILD="20270101-record-contrast";</script>
 </body>
 </html>
