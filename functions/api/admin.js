@@ -428,6 +428,7 @@ function cardText(card) {
 function roundDetailSummary(row) {
   const result = parseJsonSafe(row.result_json);
   const parts = [];
+  if (result.live) parts.push(`直播桌第${result.roundNo || "-"}局`);
   if (result.room) parts.push(result.tier ? `多人房·${result.tier}` : "多人房");
   if (result.mode === "free") parts.push("免费旋转");
   if (result.mode === "buyFree") parts.push(`购买免费旋转 ${Number(result.freeSpins || 0)} 次`);

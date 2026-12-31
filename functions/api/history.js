@@ -87,6 +87,8 @@ function gameDetail(row) {
   detail.fan = Number(result.fan || 0);
   detail.potCents = Number(result.potCents || 0);
   if (["dragonTiger", "baccarat", "niuniu", "sicbo", "zhajinhua", "holdem"].includes(row.game) || row.game.startsWith("mahjong-")) {
+    detail.live = Boolean(result.live);
+    detail.roundNo = result.roundNo ?? null;
     detail.outcome = result.outcome || "";
     detail.outcomeName = result.outcomeName || "";
     detail.winKeys = Array.isArray(result.winKeys) ? result.winKeys : [];

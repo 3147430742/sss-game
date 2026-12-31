@@ -1,0 +1,784 @@
+// SSS娱乐龙虎斗直播桌：24 小时服务器时钟循环（30 秒一局），全桌同局。
+// 周期：下注 15s(0-15) → 发牌开牌 10s(15-25) → 结算展示 5s(25-30)。
+// 牌面在当前局首次被 state/bet 触及时懒创建并落库，offset<23.4s 绝不下发；
+// 结算懒触发（任何 state/bet 请求先结算到期局），玩家离线也自动派彩。
+// 核心函数 handleDragonTiger(db, user, payload, now, randomInt) 可注入时钟/随机供测试；
+// 生产入口 onRequestPost 只用 Date.now() 与 Web Crypto 随机，不留改时钟/牌面后门。
+import {
+  apiError,
+  changes,
+  checkRateLimit,
+  ensureSchema,
+  getUserById,
+  json,
+  parseJsonBody,
+  publicUser,
+  randomId,
+  requireCgBound,
+  requireSameOrigin,
+  requireUser,
+  shanghaiDateBounds,
+  shanghaiDateKey,
+  validRequestId,
+} from "../_lib/shared.js";
+import { makeCard, shuffledDeck } from "../_lib/cardgames-engine.js";
+import { secureRandomInt } from "../_lib/slot-engine.js";
+
+// epoch = 2027-01-01 00:00 Asia/Shanghai = UTC 2026-12-31T16:00:00Z
+export const DT_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0);
+export const DT_CYCLE_MS = 30000;
+export const DT_BETTING_MS = 15000;
+export const DT_REVEAL_OFFSET_MS = 23400; // 眯牌结束、亮牌时刻
+export const DT_SETTLE_OFFSET_MS = 25000;
+export const DT_MAX_USER_ROUND_CENTS = 1000000; // 单人单局上限 ¥10,000
+export const DT_MAX_TABLE_ROUND_CENTS = 5000000; // 全桌单局上限 ¥50,000
+export const DT_HOUSE_DAILY_LOSS_LIMIT_CENTS = 20000000; // 庄家单日净亏 ¥200,000 暂停下注
+export const DT_MIN_BET_CENTS = 100; // 整元下注
+const DT_SETTLE_BATCH_LIMIT = 20;
+const DT_CLAIM_TIMEOUT_MS = 60000;
+const ZONES = ["dragon", "tie", "tiger"];
+const ZONE_NAMES = { dragon: "龙", tie: "和", tiger: "虎" };
+const OUTCOME_NAMES = { dragon: "龙胜", tie: "和局", tiger: "虎胜" };
+
+/** 纯函数：由服务器时间推导局号与阶段。roundNo = floor((now-epoch)/30000)+1。 */
+export function dtPhase(now) {
+  const t = Number(now);
+  const elapsed = t - DT_EPOCH_MS;
+  const cycleIndex = Math.floor(elapsed / DT_CYCLE_MS);
+  const offsetMs = elapsed - cycleIndex * DT_CYCLE_MS;
+  const cycleStartedAt = DT_EPOCH_MS + cycleIndex * DT_CYCLE_MS;
+  const phase = offsetMs < DT_BETTING_MS ? "betting" : offsetMs < DT_SETTLE_OFFSET_MS ? "opening" : "settling";
+  const phaseEndsAt =
+    cycleStartedAt + (phase === "betting" ? DT_BETTING_MS : phase === "opening" ? DT_SETTLE_OFFSET_MS : DT_CYCLE_MS);
+  return {
+    roundNo: cycleIndex + 1,
+    offsetMs,
+    phase,
+    cycleStartedAt,
+    phaseEndsAt,
+    bettingEndsAt: cycleStartedAt + DT_BETTING_MS,
+    revealAt: cycleStartedAt + DT_REVEAL_OFFSET_MS,
+    settleAt: cycleStartedAt + DT_SETTLE_OFFSET_MS,
+    cycleEndsAt: cycleStartedAt + DT_CYCLE_MS,
+    revealed: offsetMs >= DT_REVEAL_OFFSET_MS,
+  };
+}
+
+export function dtRoundStartMs(roundNo) {
+  return DT_EPOCH_MS + (Number(roundNo) - 1) * DT_CYCLE_MS;
+}
+
+export function dtOutcome(dragonRank, tigerRank) {
+  if (Number(dragonRank) > Number(tigerRank)) return "dragon";
+  if (Number(tigerRank) > Number(dragonRank)) return "tiger";
+  return "tie";
+}
+
+/** 单注派彩（含本金）：龙/虎胜赔 1.95；和局 tie 赔 8、龙/虎退一半。 */
+export function dtPayoutCents(zone, amountCents, outcome) {
+  const amount = Number(amountCents || 0);
+  if (outcome === "tie") {
+    if (zone === "tie") return amount * 8;
+    return Math.round(amount / 2);
+  }
+  if (zone === outcome) return Math.round((amount * 195) / 100);
+  return 0;
+}
+
+function err(status, code, message) {
+  return { status, body: { ok: false, code, message } };
+}
+function ok(body) {
+  return { status: 200, body: { ok: true, ...body } };
+}
+
+function publicBet(row) {
+  return {
+    id: row.id,
+    roundNo: Number(row.round_no),
+    zone: row.zone,
+    amountCents: Number(row.amount_cents),
+    status: row.status,
+    payoutCents: row.payout_cents === null || row.payout_cents === undefined ? null : Number(row.payout_cents),
+    createdAt: Number(row.created_at),
+  };
+}
+
+/** 懒创建当前局：Web Crypto 洗牌取两张不重复牌落库；并发插入只有一个生效。 */
+export async function ensureDtRound(db, roundNo, now, randomInt = secureRandomInt) {
+  const existing = await db.prepare("SELECT * FROM dt_rounds WHERE round_no = ?").bind(roundNo).first();
+  if (existing) return existing;
+  const deck = shuffledDeck(randomInt);
+  const dragon = deck[0];
+  const tiger = deck[1];
+  const start = dtRoundStartMs(roundNo);
+  await db
+    .prepare(
+      `INSERT INTO dt_rounds
+        (round_no, dragon_rank, dragon_suit, tiger_rank, tiger_suit, outcome, status,
+         cycle_started_at, betting_ends_at, reveal_at, settle_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)
+       ON CONFLICT(round_no) DO NOTHING`,
+    )
+    .bind(
+      roundNo,
+      dragon.rank,
+      dragon.suit,
+      tiger.rank,
+      tiger.suit,
+      dtOutcome(dragon.rank, tiger.rank),
+      start,
+      start + DT_BETTING_MS,
+      start + DT_REVEAL_OFFSET_MS,
+      start + DT_SETTLE_OFFSET_MS,
+      now,
+    )
+    .run();
+  return db.prepare("SELECT * FROM dt_rounds WHERE round_no = ?").bind(roundNo).first();
+}
+
+/** 庄家当日（上海日期）净额，排除后台“标记已结算”的 settlement 明细。 */
+export async function dtHouseDailyNetCents(db, now) {
+  const { start, end } = shanghaiDateBounds(shanghaiDateKey(now));
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(delta_cents), 0) AS net FROM house_banker_ledger
+       WHERE created_at >= ? AND created_at < ?
+         AND (detail_json IS NULL OR detail_json NOT LIKE '%"settlement":true%')`,
+    )
+    .bind(start, end)
+    .first();
+  return Number(row?.net || 0);
+}
+
+async function settleOneRound(db, round, now) {
+  const roundNo = Number(round.round_no);
+  const claimId = randomId("dtclaim_");
+  const claimed = await db
+    .prepare(
+      `UPDATE dt_rounds SET status = 'settling', claim_id = ?, claim_at = ?
+       WHERE round_no = ? AND (status = 'open' OR (status = 'settling' AND claim_at < ?))`,
+    )
+    .bind(claimId, now, roundNo, now - DT_CLAIM_TIMEOUT_MS)
+    .run();
+  if (changes(claimed) !== 1) return false; // 已被其他请求认领/结算
+
+  const betsResult = await db
+    .prepare("SELECT * FROM dt_bets WHERE round_no = ? AND status IN ('active','paid') ORDER BY created_at, id")
+    .bind(roundNo)
+    .all();
+  const bets = betsResult?.results || [];
+  const outcome = round.outcome;
+  const dragonCard = makeCard(round.dragon_rank, round.dragon_suit);
+  const tigerCard = makeCard(round.tiger_rank, round.tiger_suit);
+
+  const byUser = new Map();
+  let totalBetCents = 0;
+  let totalPayoutCents = 0;
+  for (const bet of bets) {
+    const amount = Number(bet.amount_cents);
+    const payout = dtPayoutCents(bet.zone, amount, outcome);
+    totalBetCents += amount;
+    totalPayoutCents += payout;
+    if (!byUser.has(bet.user_id)) byUser.set(bet.user_id, { bets: [], betCents: 0, payoutCents: 0, betsCents: {} });
+    const entry = byUser.get(bet.user_id);
+    entry.bets.push({ ...bet, payout });
+    entry.betCents += amount;
+    entry.payoutCents += payout;
+    entry.betsCents[bet.zone] = (entry.betsCents[bet.zone] || 0) + amount;
+  }
+
+  // 每用户一个原子 batch：game_rounds 占位 → 派彩 → 标记 applied → ledger → dt_bets paid。
+  // request_id / ledger id 固定，claim 超时接管重跑也不会重复派彩。
+  for (const [userId, entry] of byUser) {
+    const requestId = `dtlive-${roundNo}-${userId}`;
+    const ledgerId = `dtlive-payout-${roundNo}-${userId}`;
+    const result = {
+      game: "dragonTiger",
+      live: true,
+      roundNo,
+      dragonCard,
+      tigerCard,
+      outcome,
+      outcomeName: OUTCOME_NAMES[outcome],
+      winKeys: outcome === "tie" ? ["tie"] : [outcome],
+      betsCents: entry.betsCents,
+      totalBetCents: entry.betCents,
+      payoutCents: entry.payoutCents,
+      winCents: entry.payoutCents,
+    };
+    const statements = [
+      db
+        .prepare(
+          `INSERT INTO game_rounds
+            (request_id, user_id, game, bet_cents, win_cents, delta_cents,
+             balance_after_cents, status, applied, result_json, created_at, updated_at)
+           VALUES (?, ?, 'dragonTiger', ?, ?, ?, NULL, 'pending', 0, ?, ?, ?)
+           ON CONFLICT(request_id) DO NOTHING`,
+        )
+        .bind(requestId, userId, entry.betCents, entry.payoutCents, entry.payoutCents - entry.betCents,
+          JSON.stringify(result), now, now),
+      db
+        .prepare(
+          `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+           WHERE id = ? AND EXISTS (
+             SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = users.id
+               AND applied = 0 AND status = 'pending')`,
+        )
+        .bind(entry.payoutCents, requestId, now, userId, requestId),
+      db
+        .prepare(
+          `UPDATE game_rounds SET applied = 1, status = 'applied',
+             balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+           WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
+        )
+        .bind(userId, now, requestId, userId, userId, requestId),
+    ];
+    if (entry.payoutCents > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+             SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
+             WHERE id = ? AND last_round_id = ?
+               AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ? AND applied = 1)
+             ON CONFLICT(id) DO NOTHING`,
+          )
+          .bind(ledgerId, userId, entry.payoutCents, requestId,
+            JSON.stringify({
+              live: true, roundNo, outcome, outcomeName: OUTCOME_NAMES[outcome],
+              totalBetCents: entry.betCents, payoutCents: entry.payoutCents,
+              note: `龙虎斗直播桌第${roundNo}局派彩`,
+            }),
+            now, userId, requestId, requestId, userId),
+      );
+    }
+    for (const bet of entry.bets) {
+      statements.push(
+        db
+          .prepare(
+            `UPDATE dt_bets SET status = 'paid', payout_cents = ?, updated_at = ?
+             WHERE id = ? AND status = 'active'
+               AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND applied = 1)`,
+          )
+          .bind(bet.payout, now, bet.id, requestId),
+      );
+    }
+    await db.batch(statements);
+  }
+
+  // 庄家记账 + 标记 settled 同一 batch；空局不写庄家账。
+  const deltaCents = totalBetCents - totalPayoutCents;
+  const houseLedgerId = `house:dtlive:${roundNo}`;
+  const finalStatements = [];
+  if (totalBetCents > 0) {
+    finalStatements.push(
+      db
+        .prepare(
+          `UPDATE house_banker
+           SET balance_cents = balance_cents + ?,
+               total_income_cents = total_income_cents + ?,
+               total_payout_cents = total_payout_cents + ?,
+               updated_at = ?
+           WHERE id = 1
+             AND NOT EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?)
+             AND EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'settling' AND claim_id = ?)`,
+        )
+        .bind(deltaCents, Math.max(0, deltaCents), Math.max(0, -deltaCents), now, houseLedgerId, roundNo, claimId),
+      db
+        .prepare(
+          `INSERT INTO house_banker_ledger (id, room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at)
+           SELECT ?, 'dtlive', ?, ?, balance_cents, ?, ? FROM house_banker
+           WHERE id = 1 AND EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'settling' AND claim_id = ?)
+           ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(houseLedgerId, roundNo, deltaCents,
+          JSON.stringify({
+            live: true, roundNo, outcome,
+            totalBetCents, totalPayoutCents,
+            humanDeltaCents: deltaCents, botDeltaCents: 0,
+          }),
+          now, roundNo, claimId),
+    );
+  }
+  finalStatements.push(
+    db
+      .prepare(
+        `UPDATE dt_rounds SET status = 'settled', settled_at = ?, total_bet_cents = ?,
+           total_payout_cents = ?, claim_id = NULL, claim_at = NULL
+         WHERE round_no = ? AND status = 'settling' AND claim_id = ?
+           AND (? = 0 OR EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?))`,
+      )
+      .bind(now, totalBetCents, totalPayoutCents, roundNo, claimId, totalBetCents, houseLedgerId),
+  );
+  await db.batch(finalStatements);
+  return true;
+}
+
+/** 懒结算所有到期未结算局（当前局 offset>=25s 及更早），单次上限 20 局。 */
+export async function settleDueDtRounds(db, now, limit = DT_SETTLE_BATCH_LIMIT) {
+  const due = await db
+    .prepare(
+      `SELECT * FROM dt_rounds
+       WHERE status IN ('open','settling') AND settle_at <= ?
+       ORDER BY round_no ASC LIMIT ?`,
+    )
+    .bind(now, limit)
+    .all();
+  let settled = 0;
+  for (const round of due?.results || []) {
+    if (await settleOneRound(db, round, now)) settled += 1;
+  }
+  return settled;
+}
+
+async function buildState(db, user, now, roundRow) {
+  const info = dtPhase(now);
+  const roundNo = info.roundNo;
+  const [totalsResult, myBetsResult, roadResult, lastResult, freshUser, houseDailyNet] = await Promise.all([
+    db
+      .prepare(
+        `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
+         FROM dt_bets WHERE round_no = ? AND status IN ('active','paid') GROUP BY zone`,
+      )
+      .bind(roundNo)
+      .all(),
+    db
+      .prepare("SELECT * FROM dt_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
+      .bind(roundNo, user.id)
+      .all(),
+    db
+      .prepare(
+        "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30",
+      )
+      .all(),
+    db
+      .prepare(
+        "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 1",
+      )
+      .first(),
+    getUserById(db, user.id),
+    dtHouseDailyNetCents(db, now),
+  ]);
+
+  const totals = { dragon: 0, tie: 0, tiger: 0 };
+  const counts = { dragon: 0, tie: 0, tiger: 0 };
+  for (const row of totalsResult?.results || []) {
+    totals[row.zone] = Number(row.amount || 0);
+    counts[row.zone] = Number(row.people || 0);
+  }
+  const myBets = (myBetsResult?.results || []).map(publicBet);
+  const myTotals = { dragon: 0, tie: 0, tiger: 0 };
+  for (const bet of myBets) {
+    if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] += bet.amountCents;
+  }
+
+  // 路单只含已落库已结算局（无人观看的局不落库，可能跳号），按局号升序。
+  const road = (roadResult?.results || [])
+    .map((row) => ({ roundNo: Number(row.round_no), outcome: row.outcome }))
+    .reverse();
+
+  let lastSettled = null;
+  if (lastResult) {
+    const mine = await db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
+         FROM dt_bets WHERE round_no = ? AND user_id = ? AND status = 'paid'`,
+      )
+      .bind(Number(lastResult.round_no), user.id)
+      .first();
+    lastSettled = {
+      roundNo: Number(lastResult.round_no),
+      outcome: lastResult.outcome,
+      outcomeName: OUTCOME_NAMES[lastResult.outcome],
+      myBetCents: Number(mine?.bet || 0),
+      myPayoutCents: Number(mine?.payout || 0),
+    };
+  }
+
+  const revealed = info.revealed && roundRow;
+  const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
+  return {
+    serverNow: now,
+    roundNo,
+    phase: info.phase,
+    phaseEndsAt: info.phaseEndsAt,
+    cycleStartedAt: info.cycleStartedAt,
+    bettingEndsAt: info.bettingEndsAt,
+    revealAt: info.revealAt,
+    settleAt: info.settleAt,
+    cycleEndsAt: info.cycleEndsAt,
+    offsetMs: info.offsetMs,
+    bettingOpen: info.phase === "betting" && !housePaused,
+    totals,
+    counts,
+    myBets,
+    myTotals,
+    // 开牌前绝不下发牌面与结果（发牌/眯牌阶段同样为 null）。
+    cards: revealed
+      ? {
+          dragon: makeCard(roundRow.dragon_rank, roundRow.dragon_suit),
+          tiger: makeCard(roundRow.tiger_rank, roundRow.tiger_suit),
+        }
+      : null,
+    outcome: revealed ? roundRow.outcome : null,
+    outcomeName: revealed ? OUTCOME_NAMES[roundRow.outcome] : null,
+    road,
+    lastSettled,
+    user: publicUser(freshUser || user),
+    limits: {
+      minBetCents: DT_MIN_BET_CENTS,
+      maxUserRoundCents: DT_MAX_USER_ROUND_CENTS,
+      maxTableRoundCents: DT_MAX_TABLE_ROUND_CENTS,
+      houseDailyLossLimitCents: DT_HOUSE_DAILY_LOSS_LIMIT_CENTS,
+      housePaused,
+      odds: { dragon: 1.95, tie: 8, tiger: 1.95 },
+      cycleMs: DT_CYCLE_MS,
+      bettingMs: DT_BETTING_MS,
+      revealOffsetMs: DT_REVEAL_OFFSET_MS,
+      settleOffsetMs: DT_SETTLE_OFFSET_MS,
+    },
+  };
+}
+
+async function handleBet(db, user, payload, now, roundRow) {
+  const zone = String(payload?.zone || "");
+  const amountCents = Number(payload?.amountCents);
+  const requestId = String(payload?.requestId || "");
+  if (!ZONES.includes(zone)) return err(400, "BAD_ZONE", "投注区域不正确");
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents % 100 !== 0) {
+    return err(400, "BAD_AMOUNT", "投注金额必须是整元");
+  }
+  if (!validRequestId(requestId)) return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
+  const info = dtPhase(now);
+
+  const existing = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (
+      existing.user_id !== user.id ||
+      existing.zone !== zone ||
+      Number(existing.amount_cents) !== amountCents ||
+      Number(existing.round_no) !== info.roundNo
+    ) {
+      return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
+    }
+    if (existing.status === "rejected") return err(409, "STATE_CONFLICT", "上一笔下注未成功，请重新下注");
+    const state = await buildState(db, user, now, roundRow);
+    return ok({ ...state, bet: publicBet(existing), duplicate: true });
+  }
+
+  const cgError = requireCgBound(user);
+  if (cgError) {
+    const body = await cgError.clone().json().catch(() => ({}));
+    return { status: cgError.status, body };
+  }
+  if (info.phase !== "betting") return err(409, "BETTING_CLOSED", "本局已停止下注");
+  if (amountCents > DT_MAX_USER_ROUND_CENTS) return err(400, "BET_LIMIT_USER", "单人单局投注不能超过 ¥10,000");
+
+  const { start: dayStart, end: dayEnd } = shanghaiDateBounds(shanghaiDateKey(now));
+  const ledgerId = `dtlive-bet-${requestId}`;
+  // 原子 batch：守卫（余额/单人上限/全桌上限/庄家止损/下注窗口）在写时校验，
+  // 并发下注不会超限或扣成负余额；ledger 存在性守卫保证重复提交不重复扣款。
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO dt_bets (id, round_no, user_id, zone, amount_cents, status, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, 'active', ?, ?
+         WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents >= ?)
+           AND EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'open' AND betting_ends_at > ?)
+           AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+                WHERE round_no = ? AND user_id = ? AND status = 'active') + ? <= ?
+           AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+                WHERE round_no = ? AND status = 'active') + ? <= ?
+           AND (SELECT COALESCE(SUM(delta_cents),0) FROM house_banker_ledger
+                WHERE created_at >= ? AND created_at < ?
+                  AND (detail_json IS NULL OR detail_json NOT LIKE '%"settlement":true%')) > ?
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, info.roundNo, user.id, zone, amountCents, now, now,
+        user.id, amountCents,
+        info.roundNo, now,
+        info.roundNo, user.id, amountCents, DT_MAX_USER_ROUND_CENTS,
+        info.roundNo, amountCents, DT_MAX_TABLE_ROUND_CENTS,
+        dayStart, dayEnd, -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
+         WHERE id = ? AND balance_cents >= ?
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND user_id = users.id AND status = 'active')
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amountCents, ledgerId, now, user.id, amountCents, requestId, ledgerId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND last_round_id = ?
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND user_id = ? AND status = 'active')
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, user.id, -amountCents, requestId,
+        JSON.stringify({
+          live: true, roundNo: info.roundNo, zone, zoneName: ZONE_NAMES[zone],
+          note: `龙虎斗直播桌第${info.roundNo}局下注（${ZONE_NAMES[zone]}）`,
+        }),
+        now, user.id, ledgerId, requestId, user.id),
+  ]);
+
+  const bet = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(requestId).first();
+  if (!bet) {
+    // 守卫拦截：查明原因返回明确错误码。
+    const fresh = await getUserById(db, user.id);
+    if (Number(fresh?.balance_cents || 0) < amountCents) {
+      return err(402, "INSUFFICIENT_BALANCE", "余额不足，请先充值");
+    }
+    if ((await dtHouseDailyNetCents(db, now)) <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS) {
+      return err(409, "HOUSE_PAUSED", "庄家今日已达止损额度，暂停下注");
+    }
+    const sums = await db
+      .prepare(
+        `SELECT COALESCE(SUM(CASE WHEN user_id = ? THEN amount_cents ELSE 0 END),0) AS mine,
+                COALESCE(SUM(amount_cents),0) AS total
+         FROM dt_bets WHERE round_no = ? AND status = 'active'`,
+      )
+      .bind(user.id, info.roundNo)
+      .first();
+    if (Number(sums?.mine || 0) + amountCents > DT_MAX_USER_ROUND_CENTS) {
+      return err(400, "BET_LIMIT_USER", "单人单局投注不能超过 ¥10,000");
+    }
+    if (Number(sums?.total || 0) + amountCents > DT_MAX_TABLE_ROUND_CENTS) {
+      return err(400, "BET_LIMIT_TABLE", "本局全桌投注已达上限 ¥50,000");
+    }
+    return err(409, "BETTING_CLOSED", "本局已停止下注");
+  }
+  if (bet.user_id !== user.id || bet.zone !== zone || Number(bet.amount_cents) !== amountCents) {
+    return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
+  }
+  const state = await buildState(db, user, now, roundRow);
+  return ok({ ...state, bet: publicBet(bet), duplicate: false });
+}
+
+async function handleCancel(db, user, payload, now, roundRow) {
+  const betId = String(payload?.betId || "");
+  const requestId = String(payload?.requestId || "");
+  if (!validRequestId(betId) || !validRequestId(requestId)) {
+    return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
+  }
+  const info = dtPhase(now);
+  const priorAction = await db.prepare("SELECT * FROM dt_action_requests WHERE id = ?").bind(requestId).first();
+  if (priorAction) {
+    if (priorAction.user_id !== user.id || priorAction.action !== "cancel" || priorAction.target_id !== betId) {
+      return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
+    }
+    const bet = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(betId).first();
+    const state = await buildState(db, user, now, roundRow);
+    return ok({ ...state, bet: bet ? publicBet(bet) : null, refundCents: Number(priorAction.amount_cents || 0), duplicate: true });
+  }
+  const bet = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(betId).first();
+  if (!bet || bet.user_id !== user.id) return err(404, "BET_NOT_FOUND", "下注记录不存在");
+  if (bet.status === "cancelled") {
+    const state = await buildState(db, user, now, roundRow);
+    return ok({ ...state, bet: publicBet(bet), refundCents: Number(bet.amount_cents), duplicate: true });
+  }
+  if (Number(bet.round_no) !== info.roundNo || info.phase !== "betting" || bet.status !== "active") {
+    return err(409, "BETTING_CLOSED", "本局已停止下注，不能取消");
+  }
+  const claimId = randomId("dtcancel_");
+  const ledgerId = `dtlive-cancel-${betId}`;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO dt_action_requests (id, user_id, action, target_id, round_no, amount_cents, claim_id, created_at)
+         SELECT ?, ?, 'cancel', ?, ?, amount_cents, ?, ? FROM dt_bets
+         WHERE id = ? AND user_id = ? AND status = 'active' AND round_no = ?
+           AND EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'open' AND betting_ends_at > ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, user.id, betId, info.roundNo, claimId, now, betId, user.id, info.roundNo, info.roundNo, now),
+    db
+      .prepare(
+        `UPDATE dt_bets SET status = 'cancelled', cancel_request_id = ?, updated_at = ?
+         WHERE id = ? AND user_id = ? AND status = 'active'
+           AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)`,
+      )
+      .bind(requestId, now, betId, user.id, requestId, claimId),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+         WHERE id = ?
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(Number(bet.amount_cents), ledgerId, now, user.id, betId, requestId, ledgerId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND last_round_id = ?
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, user.id, Number(bet.amount_cents), betId,
+        JSON.stringify({
+          live: true, roundNo: info.roundNo, zone: bet.zone, zoneName: ZONE_NAMES[bet.zone], cancelled: true,
+          note: `龙虎斗直播桌第${info.roundNo}局取消下注退款（${ZONE_NAMES[bet.zone]}）`,
+        }),
+        now, user.id, ledgerId, betId, requestId),
+  ]);
+  const after = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(betId).first();
+  if (!after || after.status !== "cancelled") return err(409, "BETTING_CLOSED", "本局已停止下注，不能取消");
+  const state = await buildState(db, user, now, roundRow);
+  return ok({
+    ...state,
+    bet: publicBet(after),
+    refundCents: Number(bet.amount_cents),
+    duplicate: after.cancel_request_id !== requestId,
+  });
+}
+
+async function handleCancelAll(db, user, payload, now, roundRow) {
+  const requestId = String(payload?.requestId || "");
+  if (!validRequestId(requestId)) return err(400, "BAD_REQUEST", "请求编号不正确，请刷新后重试");
+  const info = dtPhase(now);
+  const priorAction = await db.prepare("SELECT * FROM dt_action_requests WHERE id = ?").bind(requestId).first();
+  if (priorAction) {
+    if (
+      priorAction.user_id !== user.id ||
+      priorAction.action !== "cancelAll" ||
+      Number(priorAction.round_no) !== info.roundNo
+    ) {
+      return err(409, "REQUEST_CONFLICT", "请求编号冲突，请重试");
+    }
+    const state = await buildState(db, user, now, roundRow);
+    return ok({ ...state, cancelledBetIds: [], refundCents: Number(priorAction.amount_cents || 0), duplicate: true });
+  }
+  if (info.phase !== "betting") return err(409, "BETTING_CLOSED", "本局已停止下注，不能取消");
+  const active = await db
+    .prepare("SELECT id FROM dt_bets WHERE round_no = ? AND user_id = ? AND status = 'active' ORDER BY created_at, id")
+    .bind(info.roundNo, user.id)
+    .all();
+  const activeIds = (active?.results || []).map((row) => row.id);
+  const claimId = randomId("dtcancelall_");
+  const ledgerId = `dtlive-cancelall-${requestId}`;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO dt_action_requests (id, user_id, action, target_id, round_no, amount_cents, claim_id, created_at)
+         SELECT ?, ?, 'cancelAll', NULL, ?,
+           (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+            WHERE round_no = ? AND user_id = ? AND status = 'active'),
+           ?, ?
+         WHERE EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'open' AND betting_ends_at > ?)
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(requestId, user.id, info.roundNo, info.roundNo, user.id, claimId, now, info.roundNo, now),
+    db
+      .prepare(
+        `UPDATE dt_bets SET status = 'cancelled', cancel_request_id = ?, updated_at = ?
+         WHERE round_no = ? AND user_id = ? AND status = 'active'
+           AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)`,
+      )
+      .bind(requestId, now, info.roundNo, user.id, requestId, claimId),
+    db
+      .prepare(
+        `UPDATE users SET balance_cents = balance_cents + (
+             SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+             WHERE cancel_request_id = ? AND status = 'cancelled'),
+           last_round_id = ?, updated_at = ?
+         WHERE id = ?
+           AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(requestId, ledgerId, now, user.id, requestId, claimId, ledgerId),
+    db
+      .prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'dragonTiger',
+           (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE cancel_request_id = ? AND status = 'cancelled'),
+           balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND last_round_id = ?
+           AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)
+           AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+                WHERE cancel_request_id = ? AND status = 'cancelled') > 0
+         ON CONFLICT(id) DO NOTHING`,
+      )
+      .bind(ledgerId, user.id, requestId, requestId,
+        JSON.stringify({
+          live: true, roundNo: info.roundNo, cancelled: true, cancelAll: true,
+          note: `龙虎斗直播桌第${info.roundNo}局取消全部下注退款`,
+        }),
+        now, user.id, ledgerId, requestId, claimId, requestId),
+  ]);
+  const action = await db.prepare("SELECT * FROM dt_action_requests WHERE id = ?").bind(requestId).first();
+  if (!action || action.claim_id !== claimId) {
+    const state = await buildState(db, user, now, roundRow);
+    return ok({ ...state, cancelledBetIds: [], refundCents: Number(action?.amount_cents || 0), duplicate: true });
+  }
+  const cancelled = await db
+    .prepare("SELECT id FROM dt_bets WHERE cancel_request_id = ? AND status = 'cancelled' ORDER BY created_at, id")
+    .bind(requestId)
+    .all();
+  const state = await buildState(db, user, now, roundRow);
+  return ok({
+    ...state,
+    cancelledBetIds: (cancelled?.results || []).map((row) => row.id),
+    refundCents: Number(action.amount_cents || 0),
+    duplicate: false,
+  });
+}
+
+/**
+ * 核心处理函数（可注入时钟/随机供测试）。
+ * user 为 users 表行；返回 { status, body }。
+ */
+export async function handleDragonTiger(db, user, payload, now = Date.now(), randomInt = secureRandomInt) {
+  await ensureSchema(db);
+  const freshUser = user?.id ? await getUserById(db, user.id) : null;
+  if (!freshUser) return err(401, "UNAUTHORIZED", "请先登录账号");
+  const action = String(payload?.action || "");
+  if (!["state", "bet", "cancel", "cancelAll"].includes(action)) {
+    return err(400, "BAD_ACTION", "操作类型不正确");
+  }
+  const info = dtPhase(now);
+  // 先懒创建当前局，再懒结算到期局（含当前局 offset>=25s 与更早未结算局）。
+  const roundRow = await ensureDtRound(db, info.roundNo, now, randomInt);
+  await settleDueDtRounds(db, now);
+  const currentRow =
+    (await db.prepare("SELECT * FROM dt_rounds WHERE round_no = ?").bind(info.roundNo).first()) || roundRow;
+
+  if (action === "state") return ok(await buildState(db, freshUser, now, currentRow));
+  if (action === "bet") return handleBet(db, freshUser, payload, now, currentRow);
+  if (action === "cancel") return handleCancel(db, freshUser, payload, now, currentRow);
+  return handleCancelAll(db, freshUser, payload, now, currentRow);
+}
+
+export async function onRequestPost({ request, env }) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const { user, error } = await requireUser(env, request);
+  if (error) return error;
+  try {
+    const payload = await parseJsonBody(request);
+    const action = String(payload?.action || "");
+    // state 每秒轮询不限流；下注/取消限流防刷。
+    if (action === "bet") {
+      if (!(await checkRateLimit(env.DB, request, "dragontiger-bet", 120, 60 * 1000, user.id))) {
+        return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
+      }
+    } else if (action === "cancel" || action === "cancelAll") {
+      if (!(await checkRateLimit(env.DB, request, "dragontiger-cancel", 60, 60 * 1000, user.id))) {
+        return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
+      }
+    }
+    const { status, body } = await handleDragonTiger(env.DB, user, payload, Date.now());
+    return json(body, status);
+  } catch (caught) {
+    if (caught?.code && caught?.status) return apiError(caught.code, caught.message, caught.status);
+    return apiError("SERVER_ERROR", "龙虎斗直播桌暂时不可用，请稍后再试", 500);
+  }
+}
+
+export async function onRequestGet() {
+  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+}
