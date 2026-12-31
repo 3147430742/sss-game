@@ -6,7 +6,9 @@ import {
   giftSupport58,
   json,
   parseJsonBody,
+  partnerState,
   referralState,
+  supportPageState,
   requireSameOrigin,
   requireUser,
   stateForUser,
@@ -21,6 +23,25 @@ export async function onRequestGet({ request, env }) {
     await ensureSchema(env.DB);
     const { user, error } = await requireUser(env, request);
     if (error) return error;
+    const url = new URL(request.url);
+    const view = url.searchParams.get("view") || "";
+    if (view === "support" || view === "partner") {
+      if (!(await checkRateLimit(env.DB, request, "partner", 240, 10 * 60 * 1000, user.id))) {
+        return apiError("RATE_LIMIT", "查询过于频繁，请稍后再试", 429);
+      }
+      const opts = {
+        query: url.searchParams.get("q") || "",
+        scope: url.searchParams.get("scope") || "all",
+        sort: url.searchParams.get("sort") || "created",
+        offset: Number(url.searchParams.get("offset") || 0),
+        limit: Number(url.searchParams.get("limit") || 20),
+        recordsOffset: Number(url.searchParams.get("recordsOffset") || 0),
+      };
+      if (view === "support") {
+        return json({ ok: true, support: await supportPageState(env.DB, user, opts) });
+      }
+      return json({ ok: true, partner: await partnerState(env.DB, user, opts) });
+    }
     return json({ ok: true, referral: await referralState(env.DB, user) });
   } catch {
     return apiError("SERVER_ERROR", "下级信息读取失败，请稍后再试", 500);
