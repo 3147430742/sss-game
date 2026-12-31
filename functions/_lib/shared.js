@@ -3653,6 +3653,68 @@ export function maskStageName(username) {
   return chars[0] + "***" + chars[chars.length - 1];
 }
 
+/* ---------- 人机展示记录（只展示，不入账） ----------
+   服务器按局号/期号确定性生成，所有玩家看到一致；仅用于营造人气。
+   绝不写入 users/ledger/game_rounds，不进流水/返水/庄家输赢/爆奖统计/敞口风控，
+   不影响真人派彩与限额。后台庄家数据保持真人口径。 */
+const DISPLAY_BOT_SURNAMES = ["王","李","张","刘","陈","杨","黄","周","吴","徐","孙","胡","朱","高","林","何","郭","罗","梁","宋","郑","谢","韩","唐","冯","于","董","萧","程","曹","袁","邓","许","傅","沈","曾","彭","吕","苏","卢"];
+const DISPLAY_BOT_GIVEN = ["强","伟","磊","洋","艳","勇","杰","涛","明","超","雪","晨","子涵","浩然","雨泽","欣怡","梓萱","一诺","宇轩","子墨","可馨","思远","嘉豪","梦琪","天宇","若曦","子豪","雨桐","浩宇","欣妍","子睿","语嫣","晨阳","佳怡","子轩","若琳","天翔","诗涵","子谦","雅婷"];
+export function displayBotRng(seedKey) {
+  let h = 2166136261 >>> 0;
+  const str = String(seedKey);
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let state = h >>> 0;
+  return function next() {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function displayBotName(rng) {
+  const surname = DISPLAY_BOT_SURNAMES[Math.floor(rng() * DISPLAY_BOT_SURNAMES.length)];
+  const given = DISPLAY_BOT_GIVEN[Math.floor(rng() * DISPLAY_BOT_GIVEN.length)];
+  return maskStageName(surname + given);
+}
+/** 金额分布贴近真人：多小额、少大额（整元，单位分）。 */
+export function displayBotAmountCents(rng) {
+  const table = [100,100,200,500,500,1000,1000,1000,2000,2000,5000,5000,10000,10000,20000,50000];
+  const base = table[Math.floor(rng() * table.length)];
+  if (rng() < 0.04) return 100000; // 偶尔 ¥1,000
+  return base;
+}
+export function displayBotCount(rng, min, max) {
+  return min + Math.floor(rng() * (max - min + 1));
+}
+/** 主页/大舞台近期获奖动态（展示数据）：按小时桶确定性生成，时间分布在近 2 小时。 */
+export function displayActivity(nowMs, limit = 12) {
+  const bucket = Math.floor(Number(nowMs) / 3600000);
+  const rng = displayBotRng(`display-activity:${bucket}`);
+  const games = [
+    ["pilot", "CG飞行员"], ["shannxi28", "shannxi28"], ["dragonTiger", "龙虎斗"],
+    ["nr", "NEON REELS"], ["mj", "麻将夺宝"], ["mf", "黑帮风云"],
+    ["g28", "大小单双 28"], ["baccarat", "百家乐"], ["sicbo", "骰宝"],
+  ];
+  const items = [];
+  for (let i = 0; i < limit; i += 1) {
+    const [game, gameName] = games[Math.floor(rng() * games.length)];
+    const betCents = displayBotAmountCents(rng);
+    const mult = [1.95, 2.5, 3.6, 4.2, 8, 11, 19, 25, 50][Math.floor(rng() * 9)];
+    const payoutCents = Math.max(100000, Math.round(betCents * mult / 100) * 100);
+    items.push({
+      player: displayBotName(rng),
+      game, gameName, betCents, payoutCents,
+      createdAt: new Date(Number(nowMs) - Math.floor(rng() * 7200000)).toISOString(),
+      display: true,
+    });
+  }
+  return items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
 export function validateStageImage(image) {
   if (image === undefined || image === null || image === "") return { ok: true, image: null };
   if (typeof image !== "string") return { ok: false, message: "截图格式不正确" };
