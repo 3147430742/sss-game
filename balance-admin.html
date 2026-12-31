@@ -214,6 +214,18 @@ details>div{padding-bottom:12px}
 </details>
 </section>
 
+
+<section class="card" id="stageAdminCard">
+<details data-collapsible data-group-key="stage-admin">
+<summary>🎭 大舞台管理 <span class="sum-meta">· 最近帖子 / 删帖删评论</span></summary>
+<div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
+<button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
+<div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
+</div>
+</details>
+</section>
+
 <section class="card" id="houseBankerCard"><h2>🐉 龙虎斗庄家结算（系统额度）</h2>
 <div class="muted" style="line-height:1.7;font-size:13px">平台永远坐庄：玩家赢系统先赔付，输注归庄家。待结算净额正数=庄家赢（应收），负数=庄家亏（需补）。机器人输赢为模拟净额，不计入真实待结算。</div>
 <div id="houseBanker" style="margin-top:10px"></div>
@@ -898,6 +910,7 @@ function showAdmin(data){
   render(data);
   loadUsers(1);
   loadTuning();
+  loadStageAdmin(null);
 }
 async function check(){
   try{
@@ -906,6 +919,58 @@ async function check(){
     else{$("loginMsg").textContent=data.message||"请输入管理员密码";if(!data.configured)$("loginMsg").classList.add("warn")}
   }catch(e){$("loginMsg").textContent=e.message;$("loginMsg").classList.add("warn")}
 }
+
+
+/* ---------- 大舞台管理 ---------- */
+function renderStageAdmin(data){
+  var posts=(data&&data.posts)||[];
+  if(!posts.length){$("stageAdminList").innerHTML='<div class="empty">暂无大舞台帖子</div>';return;}
+  $("stageAdminList").innerHTML=posts.map(function(post){
+    var comments=(post.comments||[]).map(function(c){
+      return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>：'+esc(c.text)
+        +'<br><span class="muted">'+esc(fmtTime(c.createdAt))+'</span> '
+        +'<button class="subbtn" data-stage-del-comment="'+esc(c.id)+'">删评论</button></div>';
+    }).join("");
+    return '<div class="record"><b>'+esc(post.username)+'</b>（UID '+esc(post.uid||"—")+'）'
+      +(post.status==="deleted"?' <span class="badge">已删除</span>':"")
+      +(post.hasImage?' · 🖼️ 有截图':"")
+      +'<br>'+esc(post.text||"（无文字）")
+      +'<br><span class="muted">'+esc(fmtTime(post.createdAt))+' · ❤️ '+esc(num(post.likeCount))
+      +' · 💬 '+esc(num(post.commentCount))+' · 🧧 打赏 '+esc(money(post.tipTotalCents))+'</span> '
+      +(post.status!=="deleted"?'<button class="danger" data-stage-del-post="'+esc(post.id)+'">删帖</button>':"")
+      +comments+'</div>';
+  }).join("");
+  $("stageAdminList").querySelectorAll("[data-stage-del-post]").forEach(function(btn){
+    btn.onclick=async function(){
+      if(!confirm("删除这篇大舞台帖子？"))return;
+      setLoading(btn,true,"删除中…");
+      try{
+        var data=await api({action:"stageDeletePost",targetId:btn.dataset.stageDelPost,requestId:requestId()});
+        renderStageAdmin(data);showMsg(data.message||"帖子已删除");
+      }catch(e){showMsg(e.message,true);setLoading(btn,false);}
+    };
+  });
+  $("stageAdminList").querySelectorAll("[data-stage-del-comment]").forEach(function(btn){
+    btn.onclick=async function(){
+      if(!confirm("删除这条评论？"))return;
+      setLoading(btn,true,"删除中…");
+      try{
+        var data=await api({action:"stageDeleteComment",targetId:btn.dataset.stageDelComment,requestId:requestId()});
+        renderStageAdmin(data);showMsg(data.message||"评论已删除");
+      }catch(e){showMsg(e.message,true);setLoading(btn,false);}
+    };
+  });
+}
+async function loadStageAdmin(btn){
+  setLoading(btn,true,"加载中…");
+  try{
+    var data=await api({action:"stageList",limit:30});
+    renderStageAdmin(data);
+  }catch(e){
+    $("stageAdminList").innerHTML='<div class="empty warn">大舞台帖子加载失败：'+esc(e.message)+'</div>';
+  }finally{setLoading(btn,false);}
+}
+$("stageAdminRefreshBtn").onclick=function(){loadStageAdmin(this);};
 
 /* ---------- 事件绑定 ---------- */
 $("loginBtn").onclick=async function(){

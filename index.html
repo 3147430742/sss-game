@@ -33,7 +33,7 @@ button,input{font-family:inherit}
 .mini-btn{border:0;background:linear-gradient(135deg,#8b4dff,#6a2be2);color:#fff;font-weight:700;font-size:11px;padding:7px 10px;border-radius:10px;cursor:pointer}
 .mini-btn.ghost{background:#fff;color:var(--purple);border:1px solid var(--line)}
 main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:touch}
-.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:6px 0 8px;z-index:50;backdrop-filter:blur(8px)}
+.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);display:grid;grid-template-columns:repeat(5,1fr);background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:6px 0 8px;z-index:50;backdrop-filter:blur(8px)}
 .tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);border:0;background:none;font-weight:700;cursor:pointer}
 .tab i{font-style:normal;font-size:19px}
 .tab.on{color:var(--purple)}
@@ -54,6 +54,34 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .balance-card{margin:10px 0;border-radius:16px;background:linear-gradient(135deg,#7b37ea,#b06bff);color:#fff;padding:14px}
 .bc-row{display:flex;align-items:center;justify-content:space-between}
 .bc-row strong{font-size:26px}
+
+.bigwin-ticker{display:flex;align-items:center;gap:8px;margin:10px 0;padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,#3a165e,#7b2ff7 60%,#c026d3);color:#fff;cursor:pointer;box-shadow:0 4px 14px rgba(80,40,160,.18)}
+.bigwin-ticker .bw-tag{flex:none;font-weight:900;font-size:12px;background:rgba(255,209,92,.95);color:#5a3200;border-radius:999px;padding:3px 9px}
+.bigwin-ticker .bw-text{flex:1;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-post{background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(80,40,160,.08);padding:14px;margin-bottom:12px}
+.stage-head{display:flex;align-items:center;gap:10px}
+.stage-avatar{flex:none;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#8b4dff,#ff8ad4);color:#fff;display:grid;place-items:center;font-weight:900;font-size:16px}
+.stage-name{font-weight:900;font-size:14px;color:#2d2145}
+.stage-meta{font-size:11px;color:#9a8fb5;margin-top:1px}
+.stage-text{margin:10px 0 0;font-size:14px;line-height:1.65;color:#3b3355;white-space:pre-wrap;word-break:break-word}
+.stage-img{width:100%;border-radius:12px;margin-top:10px;display:block}
+.stage-actions{display:flex;gap:8px;margin-top:12px}
+.stage-actions button{flex:1;border:1px solid #e6def8;background:#faf8ff;border-radius:999px;padding:8px 4px;font-weight:800;font-size:12.5px;color:#5a4a7a;cursor:pointer}
+.stage-actions button.on{background:#ffe9f4;border-color:#ffb3d9;color:#d63384}
+.stage-tips{margin-top:10px;font-size:12px;color:#9a6a00;background:#fff8e6;border-radius:10px;padding:8px 10px;line-height:1.7}
+.stage-comments{margin-top:10px;border-top:1px solid #f1ecfb;padding-top:8px}
+.stage-comment{font-size:12.5px;line-height:1.65;color:#5a4a7a;padding:3px 0;word-break:break-word}
+.stage-comment b{color:#2d2145}
+.stage-comment .del{border:0;background:none;color:#c4b8dd;font-size:11px;cursor:pointer;padding:0 2px}
+.stage-comment-form{display:flex;gap:8px;margin-top:8px}
+.stage-comment-form input{flex:1}
+.stage-comment-form button{flex:none}
+.bigwin-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1ecfb;font-size:13px;color:#5a4a7a}
+.bigwin-row:last-child{border-bottom:0}
+.bigwin-amt{font-weight:900;color:#d97706;white-space:nowrap}
+.tip-presets{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tip-presets button{flex:1;min-width:56px;border:1px solid #e6def8;background:#faf8ff;border-radius:12px;padding:11px 4px;font-weight:900;color:#5a4a7a;cursor:pointer}
+.tip-presets button.on{background:linear-gradient(135deg,#ffb347,#ff8a00);color:#fff;border-color:#ff8a00}
 .toast{position:fixed;left:50%;top:16%;transform:translate(-50%,-50%);z-index:2000;padding:11px 20px;border-radius:14px;background:rgba(25,12,45,.94);color:#fff;font-weight:800;font-size:13.5px;max-width:88%;text-align:center}
 .toast .sub{display:block;font-size:11px;opacity:.85;margin-top:3px}
 .mask{position:fixed;inset:0;z-index:1900;background:rgba(20,10,40,.55);display:grid;place-items:center;padding:16px}
@@ -827,8 +855,10 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <span style="background:rgba(255,255,255,.22);padding:4px 8px;border-radius:99px;font-size:10.5px">试玩</span>
 </div>
 </div>
-<div class="grid-menu">
+<div class="bigwin-ticker" id="bigwinTicker"><span class="bw-tag">🏆 爆奖公告</span><span class="bw-text" id="bigwinTickerText">近期爆奖加载中…</span><span>›</span></div>
+<div class="grid-menu" style="grid-template-columns:repeat(5,1fr)">
 <button class="gm" id="gmPlay"><i>🎮</i>游戏入口</button>
+<button class="gm" id="gmStage"><i>🎭</i>大舞台</button>
 <button class="gm" id="gmRecharge"><i>💳</i>卡密充值</button>
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
@@ -916,6 +946,26 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 </section>
 
+
+<section id="tab-stage" hidden>
+<div class="panel" id="bigwinPanel">
+<h3>🏆 爆奖公告</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 6px">近期单局派彩 ¥1,000 以上的获奖（玩家名已打码），自动更新。</p>
+<div id="bigwinList" style="font-size:13px;color:#6b5d87">加载中…</div>
+</div>
+<div class="panel">
+<h3>🎭 大舞台</h3>
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px;line-height:1.7">玩家晒截图、发文字的地方。累计流水满 <b>¥3,000</b> 可发布；点赞、评论、打赏不限流水，打赏全额到作者、不抽成。</p>
+<div id="stageMe" style="font-size:12.5px;color:#5a4a7a;line-height:1.7;margin-bottom:10px">加载中…</div>
+<div class="row" style="gap:8px">
+<button class="btn ok" id="stageComposeBtn" style="flex:1">✏️ 发布晒图</button>
+<button class="btn sec" id="stageRefreshBtn" style="flex:0 0 auto">刷新</button>
+</div>
+</div>
+<div id="stageFeed"></div>
+<button class="btn sec" id="stageMoreBtn" style="width:100%" hidden>加载更多</button>
+</section>
+
 <section id="tab-recharge" hidden>
 <div class="panel">
 <h3>卡密充值</h3>
@@ -991,6 +1041,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <nav class="tabbar">
 <button class="tab on" data-tab="home"><i>🏠</i>大厅</button>
 <button class="tab" data-tab="game"><i>🎮</i>游戏</button>
+<button class="tab" data-tab="stage"><i>🎭</i>大舞台</button>
 <button class="tab" data-tab="recharge"><i>💳</i>充值</button>
 <button class="tab" data-tab="mine"><i>👤</i>我的</button>
 </nav>
@@ -2192,11 +2243,12 @@ function renderOrders(){
  }).join("");
 }
 function showTab(name){
- ["home","game","recharge","mine"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ ["home","game","stage","recharge","mine"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
- var map={home:"大厅",game:"游戏入口",recharge:"充值",mine:"我的"};
+ var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
  if(name==="game"){renderSlotRoom();refreshServerState(false);}
+ if(name==="stage"){loadStage(true);}
  if(name==="mine"){renderExchange();renderReferral();loadHistory(true);refreshServerState(false);}
 }
 function savedInviteCode(){
@@ -5021,6 +5073,276 @@ function exitRoom(){
  syncOuter();
 }
 
+
+/* ================= 大舞台 + 爆奖公告 =================
+   朋友圈式信息流：晒截图+文字，发布需累计流水满 ¥3,000（服务器校验）；
+   点赞/评论/打赏需登录不限流水；打赏全额到作者、不抽成、不计流水。
+   爆奖公告：单局派彩 >= ¥1,000，玩家名服务器打码。所有文本经 esc 转义。 */
+var StageState={posts:[],bigWins:[],me:null,offset:0,hasMore:false,loading:false,loaded:false,tickerIdx:0,tickerTimer:null};
+function stageTime(v){try{return new Date(v).toLocaleString("zh-CN",{hour12:false,month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}catch(e){return "";}}
+function stageMoney(cents){return fmtY(Number(cents||0)/100);}
+function renderBigwinTicker(){
+ var el=$("bigwinTickerText");if(!el)return;
+ var wins=StageState.bigWins||[];
+ if(!wins.length){el.textContent="暂无 ¥1,000 以上爆奖，下一个可能就是你";return;}
+ var w=wins[StageState.tickerIdx%wins.length];
+ el.textContent="🎉 "+w.player+" 在"+w.gameName+" 爆奖 "+stageMoney(w.payoutCents)+" · "+stageTime(w.createdAt);
+}
+function renderBigwinList(){
+ var el=$("bigwinList");if(!el)return;
+ var wins=StageState.bigWins||[];
+ if(!wins.length){el.innerHTML='<div style="padding:6px 0">暂无 ¥1,000 以上爆奖记录，敬请期待下一位爆奖玩家。</div>';return;}
+ el.innerHTML=wins.map(function(w){
+  return '<div class="bigwin-row"><span>🎉 <b>'+esc(w.player)+'</b> · '+esc(w.gameName)+'<br><span style="font-size:11px;color:#9a8fb5">'+esc(stageTime(w.createdAt))+(w.betCents?' · 投注 '+esc(stageMoney(w.betCents)):'')+'</span></span><span class="bigwin-amt">'+esc(stageMoney(w.payoutCents))+'</span></div>';
+ }).join("");
+}
+function renderStageMe(){
+ var el=$("stageMe");if(!el)return;
+ var me=StageState.me;
+ if(!me||!me.authenticated){el.innerHTML="未登录可围观；登录后可点赞、评论、打赏，累计流水满 ¥3,000 可发布。";return;}
+ if(me.canPost){el.innerHTML="我的累计流水 <b>"+esc(stageMoney(me.turnoverCents))+"</b>，已可发布晒图 🎉";}
+ else{el.innerHTML="我的累计流水 <b>"+esc(stageMoney(me.turnoverCents))+"</b>，还差 <b>"+esc(stageMoney(me.remainingTurnoverCents))+"</b> 流水可发布（可先点赞、评论、打赏）。";}
+}
+function stagePostHtml(p){
+ var avatar=esc(String(p.username||"?").slice(0,1));
+ var img=(p.image&&/^data:image\/(jpeg|png|webp);base64,/.test(p.image))?'<img class="stage-img" src="'+p.image+'" alt="玩家晒图">':"";
+ var tips="";
+ if(p.tipCount>0){
+  tips='<div class="stage-tips">🧧 已收到 '+p.tipCount+' 次打赏共 <b>'+esc(stageMoney(p.tipTotalCents))+'</b>'+
+   (p.recentTips&&p.recentTips.length?'<br>'+p.recentTips.map(function(t){return esc(t.username)+" 打赏 "+esc(stageMoney(t.amountCents));}).join(" · "):"")+'</div>';
+ }
+ var comments=(p.comments||[]).map(function(c){
+  var canDel=c.mine||p.mine;
+  return '<div class="stage-comment"><b>'+esc(c.username)+'</b>'+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
+   (canDel?' <button class="del" data-stage-del-comment="'+esc(c.id)+'">删除</button>':"")+'</div>';
+ }).join("");
+ return '<div class="stage-post" data-stage-post="'+esc(p.id)+'">'+
+  '<div class="stage-head"><div class="stage-avatar">'+avatar+'</div><div style="flex:1;min-width:0"><div class="stage-name">'+esc(p.username)+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
+  '<div class="stage-meta">'+esc(stageTime(p.createdAt))+'</div></div>'+
+  (p.mine?'<button class="mini-btn ghost" data-stage-del-post="'+esc(p.id)+'">删帖</button>':"")+'</div>'+
+  (p.text?'<div class="stage-text">'+esc(p.text)+'</div>':"")+img+tips+
+  '<div class="stage-actions">'+
+  '<button data-stage-like="'+esc(p.id)+'" class="'+(p.liked?"on":"")+'">'+(p.liked?"❤️":"🤍")+" "+p.likeCount+'</button>'+
+  '<button data-stage-comment-focus="'+esc(p.id)+'">💬 '+p.commentCount+'</button>'+
+  '<button data-stage-tip="'+esc(p.id)+'">🧧 打赏</button></div>'+
+  '<div class="stage-comments">'+comments+
+  '<div class="stage-comment-form"><input class="input" maxlength="200" placeholder="写评论…" data-stage-comment-input="'+esc(p.id)+'">'+
+  '<button class="btn sec" data-stage-comment-send="'+esc(p.id)+'">发送</button></div></div></div>';
+}
+function renderStageFeed(){
+ var el=$("stageFeed");if(!el)return;
+ if(!StageState.posts.length){
+  el.innerHTML='<div class="panel" style="text-align:center;color:#8a839e;font-size:13px;line-height:1.8">大舞台还空着<br>流水满 ¥3,000 的玩家来晒第一张爆奖截图吧 🎭</div>';
+ }else{
+  el.innerHTML=StageState.posts.map(stagePostHtml).join("");
+ }
+ $("stageMoreBtn").hidden=!StageState.hasMore;
+ bindStageFeed();
+}
+function stageRequireLogin(){
+ if(isLoggedIn())return true;
+ toast("请先登录","登录后可点赞、评论、打赏",2400);openRegister();return false;
+}
+async function stagePostAction(body){
+ return apiRequest("/api/stage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+function bindStageFeed(){
+ var feed=$("stageFeed");if(!feed)return;
+ feed.querySelectorAll("[data-stage-like]").forEach(function(btn){
+  btn.onclick=async function(){
+   if(!stageRequireLogin())return;
+   btn.disabled=true;
+   try{
+    var data=await stagePostAction({action:"like",postId:btn.dataset.stageLike});
+    var post=StageState.posts.find(function(x){return x.id===btn.dataset.stageLike;});
+    if(post){post.liked=data.liked;post.likeCount=data.likeCount;renderStageFeed();}
+   }catch(e){toast("点赞失败",e.message||"请稍后再试",2600);btn.disabled=false;}
+  };
+ });
+ feed.querySelectorAll("[data-stage-comment-focus]").forEach(function(btn){
+  btn.onclick=function(){
+   var input=feed.querySelector('[data-stage-comment-input="'+btn.dataset.stageCommentFocus+'"]');
+   if(input)input.focus();
+  };
+ });
+ feed.querySelectorAll("[data-stage-comment-send]").forEach(function(btn){
+  btn.onclick=async function(){
+   if(!stageRequireLogin())return;
+   var input=feed.querySelector('[data-stage-comment-input="'+btn.dataset.stageCommentSend+'"]');
+   var text=input?input.value.trim():"";
+   if(!text){toast("评论不能为空");return;}
+   btn.disabled=true;
+   try{
+    await stagePostAction({action:"comment",postId:btn.dataset.stageCommentSend,text:text});
+    toast("评论已发布");loadStage(true);
+   }catch(e){toast("评论失败",e.message||"请稍后再试",2800);btn.disabled=false;}
+  };
+ });
+ feed.querySelectorAll("[data-stage-del-comment]").forEach(function(btn){
+  btn.onclick=async function(){
+   if(!confirm("删除这条评论？"))return;
+   try{await stagePostAction({action:"deleteComment",commentId:btn.dataset.stageDelComment});toast("评论已删除");loadStage(true);}
+   catch(e){toast("删除失败",e.message||"请稍后再试",2600);}
+  };
+ });
+ feed.querySelectorAll("[data-stage-del-post]").forEach(function(btn){
+  btn.onclick=async function(){
+   if(!confirm("删除这篇帖子？"))return;
+   try{await stagePostAction({action:"deletePost",postId:btn.dataset.stageDelPost});toast("帖子已删除");loadStage(true);}
+   catch(e){toast("删除失败",e.message||"请稍后再试",2600);}
+  };
+ });
+ feed.querySelectorAll("[data-stage-tip]").forEach(function(btn){
+  btn.onclick=function(){openStageTip(btn.dataset.stageTip);};
+ });
+}
+var pendingStageTip=null;
+function openStageTip(postId){
+ if(!stageRequireLogin())return;
+ var post=StageState.posts.find(function(x){return x.id===postId;});
+ if(post&&post.mine){toast("不能打赏自己的帖子");return;}
+ var presets=[1,5,10,50,100];
+ openSheet("🧧 打赏作者",
+  '<div style="font-size:12.5px;color:#7b7098;line-height:1.7">打赏从你的余额扣除，<b>全额到作者余额、不抽成</b>，不计流水。当前余额 <b>'+esc(fmtY(getBalanceValue()))+'</b></div>'+
+  '<div class="tip-presets">'+presets.map(function(v){return '<button data-tip-amt="'+v+'">¥'+v+'</button>';}).join("")+'</div>'+
+  '<input class="input" id="stageTipCustom" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="自定义整元金额（1~10000）">'+
+  '<button class="btn ok" id="stageTipDo" style="width:100%;margin-top:12px">确认打赏</button>');
+ var selected=0;
+ document.querySelectorAll("[data-tip-amt]").forEach(function(btn){
+  btn.onclick=function(){
+   selected=Number(btn.dataset.tipAmt);
+   document.querySelectorAll("[data-tip-amt]").forEach(function(b){b.classList.toggle("on",b===btn);});
+   $("stageTipCustom").value="";
+  };
+ });
+ $("stageTipCustom").addEventListener("input",function(){
+  selected=0;
+  document.querySelectorAll("[data-tip-amt]").forEach(function(b){b.classList.remove("on");});
+ });
+ $("stageTipDo").onclick=async function(){
+  var custom=Number($("stageTipCustom").value||0);
+  var yuan=custom>0?custom:selected;
+  if(!Number.isInteger(yuan)||yuan<1||yuan>10000){toast("请选择或输入整元金额","¥1~¥10,000",2600);return;}
+  if(yuan>getBalanceValue()){toast("余额不足","当前余额 "+fmtY(getBalanceValue()),2600);return;}
+  var key=postId+":"+yuan;
+  if(!pendingStageTip||pendingStageTip.key!==key)pendingStageTip={key:key,requestId:newRequestId()};
+  var btn=$("stageTipDo");btn.disabled=true;btn.textContent="打赏中…";
+  try{
+   var data=await stagePostAction({action:"tip",postId:postId,amountCents:yuan*100,requestId:pendingStageTip.requestId});
+   pendingStageTip=null;
+   if(data.user){ServerState.user=data.user;syncOuter();}
+   $("mask").hidden=true;
+   toast("打赏成功",data.message||"",2800);
+   loadStage(true);
+  }catch(e){
+   toast("打赏失败",e.message||"请稍后再试",3000);
+   btn.disabled=false;btn.textContent="确认打赏";
+  }
+ };
+}
+function stageCompressImage(file){
+ return new Promise(function(resolve,reject){
+  var url=URL.createObjectURL(file);
+  var img=new Image();
+  img.onload=function(){
+   try{
+    var maxSide=1080,quality=0.75,out=null;
+    for(var attempt=0;attempt<5;attempt++){
+     var scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+     var canvas=document.createElement("canvas");
+     canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+     canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+     canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+     out=canvas.toDataURL("image/jpeg",quality);
+     if(out.length<=340*1024)break;
+     quality-=0.15;maxSide=Math.round(maxSide*0.8);
+    }
+    URL.revokeObjectURL(url);
+    if(!out||out.length>350*1024){reject(new Error("截图太大了，请裁剪后再发"));return;}
+    resolve(out);
+   }catch(e){URL.revokeObjectURL(url);reject(e);}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("截图读取失败，请换一张"));};
+  img.src=url;
+ });
+}
+function openStageCompose(){
+ if(!stageRequireLogin())return;
+ var me=StageState.me;
+ if(me&&!me.canPost){
+  toast("流水未满 ¥3,000","还差 "+stageMoney(me.remainingTurnoverCents)+" 流水可发布",3200);return;
+ }
+ var imageData=null;
+ openSheet("✏️ 发布到大舞台",
+  '<div style="display:flex;flex-direction:column;gap:10px">'+
+  '<textarea class="input" id="stageComposeText" maxlength="500" rows="4" placeholder="晒晒你的爆奖时刻…（最多 500 字）" style="resize:vertical"></textarea>'+
+  '<label class="btn sec" style="text-align:center;cursor:pointer">🖼️ 选择截图（自动压缩）<input type="file" id="stageComposeFile" accept="image/*" hidden></label>'+
+  '<img id="stageComposePreview" class="stage-img" alt="截图预览" hidden>'+
+  '<div style="font-size:11.5px;color:#8a839e;line-height:1.6">每天最多 20 帖、间隔 30 秒；请勿发布违规内容，管理员可删帖。</div>'+
+  '<button class="btn ok" id="stageComposeDo">发布</button></div>');
+ $("stageComposeFile").addEventListener("change",async function(){
+  var file=this.files&&this.files[0];if(!file)return;
+  try{
+   imageData=await stageCompressImage(file);
+   var prev=$("stageComposePreview");prev.src=imageData;prev.hidden=false;
+  }catch(e){toast("截图处理失败",e.message||"请换一张",3000);}
+ });
+ $("stageComposeDo").onclick=async function(){
+  var text=$("stageComposeText").value.trim();
+  if(!text&&!imageData){toast("写点文字或加一张截图");return;}
+  var btn=$("stageComposeDo");btn.disabled=true;btn.textContent="发布中…";
+  try{
+   await stagePostAction({action:"createPost",text:text,image:imageData||undefined});
+   $("mask").hidden=true;toast("已发布到大舞台 🎭");loadStage(true);
+  }catch(e){
+   toast("发布失败",e.message||"请稍后再试",3200);
+   btn.disabled=false;btn.textContent="发布";
+  }
+ };
+}
+async function loadStage(reset){
+ if(StageState.loading)return;
+ StageState.loading=true;
+ try{
+  var offset=reset?0:StageState.offset;
+  var data=await apiRequest("/api/stage?limit=10&offset="+offset,{method:"GET"});
+  StageState.bigWins=data.bigWins||[];
+  StageState.me=data.me||null;
+  StageState.posts=reset?(data.posts||[]):StageState.posts.concat(data.posts||[]);
+  StageState.offset=data.nextOffset||StageState.posts.length;
+  StageState.hasMore=!!data.hasMore;
+  StageState.loaded=true;
+  renderBigwinTicker();renderBigwinList();renderStageMe();renderStageFeed();
+ }catch(e){
+  if(!$("tab-stage").hidden)toast("大舞台加载失败",e.message||"请稍后再试",2800);
+ }finally{StageState.loading=false;}
+}
+async function loadBigwinTicker(){
+ try{
+  var data=await apiRequest("/api/stage?limit=1&offset=0",{method:"GET"});
+  StageState.bigWins=data.bigWins||[];
+  if(data.me)StageState.me=data.me;
+  renderBigwinTicker();renderBigwinList();renderStageMe();
+ }catch(e){}
+}
+function stageInit(){
+ $("gmStage").onclick=function(){showTab("stage");};
+ $("bigwinTicker").onclick=function(){
+  showTab("stage");
+  setTimeout(function(){$("bigwinPanel").scrollIntoView({behavior:"smooth",block:"start"});},60);
+ };
+ $("stageComposeBtn").onclick=openStageCompose;
+ $("stageRefreshBtn").onclick=function(){loadStage(true);};
+ $("stageMoreBtn").onclick=function(){loadStage(false);};
+ loadBigwinTicker();
+ if(StageState.tickerTimer)clearInterval(StageState.tickerTimer);
+ StageState.tickerTimer=setInterval(function(){
+  StageState.tickerIdx++;
+  renderBigwinTicker();
+ },4000);
+ setInterval(function(){if(!document.hidden)loadBigwinTicker();},60000);
+}
+
 var deferredPrompt=null;
 window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferredPrompt=e;});
 function installApp(){
@@ -5035,7 +5357,7 @@ function installApp(){
  $("gmRegister").onclick=openRegister;
  $("gmExchange").onclick=function(){showTab("mine");setTimeout(function(){$("exchangePanel").scrollIntoView({behavior:"smooth",block:"start"});},50);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。</p>");};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。<br>16. 新增「大舞台」：玩家可晒截图发文字（累计流水满 ¥3,000 可发布），可点赞、评论、打赏（全额到作者、不抽成、不计流水）；「爆奖公告」展示近期单局派彩 ¥1,000 以上的获奖，玩家名打码。</p>");};
  $("launchMj").onclick=function(){openGame("mj");};
  $("launchNr").onclick=function(){openGame("nr");};
 $("launchMf").onclick=function(){openGame("mf");};
@@ -5072,10 +5394,11 @@ $("launchMf").onclick=function(){openGame("mf");};
  $("historyMore").onclick=function(){loadHistory(false);};
  $("mask").addEventListener("click",function(e){if(e.target.id==="mask")$("mask").hidden=true;});
  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+ stageInit();
  syncOuter();showTab("home");refreshServerState(false);
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-realtime-update";</script>
+<script>window.SSS_BUILD="20270101-stage-bigwin";</script>
 </body>
 </html>
