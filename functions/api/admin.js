@@ -5,9 +5,11 @@ import {
   base64Url,
   checkRateLimit,
   ensureSchema,
+  getAnnouncement,
   getSlotTuning,
   grantSupportQuota,
   houseOpsAdminData,
+  setAnnouncement,
   setHouseAutoOpsEnabled,
   json,
   parseCookies,
@@ -24,6 +26,7 @@ import {
   validateSlotTuningPatch,
   validateUsername,
   validRequestId,
+  validateAnnouncement,
 } from "../_lib/shared.js";
 
 const ADMIN_COOKIE = "sss_admin_session";
@@ -1437,6 +1440,30 @@ async function slotTuningSet(env, payload) {
   });
 }
 
+/* ---------- 官方公告（仅管理员编辑，玩家端经 /api/stage 只读） ---------- */
+async function announcementGet(env) {
+  return json({ ok: true, announcement: await getAnnouncement(env.DB) });
+}
+async function announcementSet(env, payload) {
+  if (!validRequestId(payload?.requestId)) {
+    return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  }
+  const validated = validateAnnouncement(payload?.title, payload?.body);
+  if (!validated) {
+    return apiError("BAD_ANNOUNCEMENT", "公告不正确：标题（≤60字）与正文（≤1000字）须同时填写，或同时清空", 400);
+  }
+  const result = await setAnnouncement(env.DB, validated, payload.requestId);
+  const cleared = !result.announcement.title && !result.announcement.body;
+  return json({
+    ok: true,
+    announcement: result.announcement,
+    duplicate: result.duplicate,
+    message: result.duplicate
+      ? "该次公告保存已生效（重复请求未重复应用）"
+      : cleared ? "官方公告已清空，大舞台顶部不再显示" : "官方公告已保存，大舞台顶部立即展示",
+  });
+}
+
 /* ---------- 庄家输赢 + 自动运营（仅管理员） ---------- */
 async function houseOpsGet(env, payload) {
   const range = ["today", "last7", "last30", "all"].includes(payload?.range) ? payload.range : "today";
@@ -1486,7 +1513,7 @@ export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   try {
-    const payload = await parseJsonBody(request, 8192);
+    const payload = await parseJsonBody(request, 16384);
     if (payload?.action === "login") return login(request, env, payload);
     if (payload?.action === "logout") return logout(request, env);
 
@@ -1505,6 +1532,8 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
     if (payload?.action === "slotTuningGet") return slotTuningGet(env);
     if (payload?.action === "slotTuningSet") return slotTuningSet(env, payload);
+    if (payload?.action === "announcementGet") return announcementGet(env);
+    if (payload?.action === "announcementSet") return announcementSet(env, payload);
     if (payload?.action === "houseOpsGet") return houseOpsGet(env, payload);
     if (payload?.action === "houseOpsSet") return houseOpsSet(env, payload);
     if (payload?.action === "stageList") {

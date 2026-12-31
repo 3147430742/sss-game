@@ -11,6 +11,7 @@ import {
   deleteStageComment,
   deleteStagePost,
   ensureSchema,
+  getAnnouncement,
   getSessionUser,
   getUserById,
   json,
@@ -43,12 +44,13 @@ export async function onRequestGet({ request, env }) {
     const user = await getSessionUser(env.DB, request);
     const url = new URL(request.url);
     const { limit, offset } = pageParams(url);
-    const [feed, wins, me] = await Promise.all([
+    const [feed, wins, me, announcement] = await Promise.all([
       stageFeed(env.DB, user, limit, offset),
       bigWins(env.DB, 30),
       stageMe(env.DB, user),
+      getAnnouncement(env.DB),
     ]);
-    return json({ ok: true, ...feed, bigWins: wins, displayActivity: displayActivity(Date.now(), 12), me });
+    return json({ ok: true, ...feed, bigWins: wins, displayActivity: displayActivity(Date.now(), 12), me, announcement });
   } catch {
     return apiError("SERVER_ERROR", "大舞台读取失败，请稍后再试", 500);
   }

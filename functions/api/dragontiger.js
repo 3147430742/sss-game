@@ -389,7 +389,7 @@ export function dtDisplayBets(roundNo, outcome = null) {
 async function buildState(db, user, now, roundRow) {
   const info = dtPhase(now);
   const roundNo = info.roundNo;
-  const [totalsResult, myBetsResult, roadResult, lastResult, freshUser, houseDailyNet] = await Promise.all([
+  const [totalsResult, myBetsResult, roadResult, lastResult, freshUser, houseDailyNet, participantsResult] = await Promise.all([
     db
       .prepare(
         `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
@@ -413,6 +413,13 @@ async function buildState(db, user, now, roundRow) {
       .first(),
     getUserById(db, user.id),
     dtHouseDailyNetCents(db, now),
+    // 本局参与人数（真人去重）；龙虎斗不设参与人数上限，只保留全桌金额/敞口限额。
+    db
+      .prepare(
+        "SELECT COUNT(DISTINCT user_id) AS people FROM dt_bets WHERE round_no = ? AND status IN ('active','paid')",
+      )
+      .bind(roundNo)
+      .first(),
   ]);
 
   const totals = { dragon: 0, tie: 0, tiger: 0 };
@@ -490,6 +497,13 @@ async function buildState(db, user, now, roundRow) {
     displayBets,
     displayTotals,
     displayCounts,
+    // 参与人数含人机展示人数；unlimited=true 表示人数无上限（金额/敞口限额仍生效）。
+    participants: {
+      real: Number(participantsResult?.people || 0),
+      display: displayBets.length,
+      total: Number(participantsResult?.people || 0) + displayBets.length,
+      unlimited: true,
+    },
     displayRecent,
     myBets,
     myTotals,
