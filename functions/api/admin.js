@@ -614,8 +614,15 @@ async function dashboardData(db) {
   const promo = await promoAdminData(db).catch(() => null);
   const housePendingCents = Number(houseResult?.results?.[0]?.balance_cents || 0);
   const today = periods[0];
-  const slotRoom = await slotRoomAdminData(db);
-  const todos = await operationsTodos(db, now, housePendingCents, pendingExchangeCount, slotRoom);
+  // 单模块失败降级空数据，不拖垮登录/overview（错误标注在 sectionErrors）。
+  const sectionErrors = {};
+  const slotRoom = await slotRoomAdminData(db).catch((e) => {
+    sectionErrors.slotRoom = String(e?.message || e).slice(0, 160);
+    return { current: { cycleNo: 0, playerNetLossCents: 0, thresholdCents: 25000000 },
+             compensation: { pendingCount: 0 } };
+  });
+  const todos = await operationsTodos(db, now, housePendingCents, pendingExchangeCount, slotRoom)
+    .catch((e) => { sectionErrors.todos = String(e?.message || e).slice(0, 160); return []; });
   const houseRecent = (houseLedgerResult?.results || []).map((row) => {
     const detail = parseJsonSafe(row.detail_json);
     return {
@@ -688,6 +695,7 @@ async function dashboardData(db) {
       dateKey: dateKeyShanghai(row.created_at),
     })),
     pendingExchangeCount,
+    sectionErrors,
     avatarPendingCount,
     supportUnreadCount,
     promo,
@@ -1730,6 +1738,7 @@ async function houseOpsSet(env, payload) {
 export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
+  try {
   if (!env?.DB) {
     return json({ ok: false, configured: false, authenticated: false, message: "服务器尚未配置数据库" }, 503);
   }
@@ -1747,6 +1756,9 @@ export async function onRequestGet({ request, env }) {
         : "请输入管理员密码"
       : "请先在 Cloudflare Pages Production 加密 Secret 中设置 ADMIN_PASSWORD（至少 8 位），然后重新部署",
   });
+  } catch (error) {
+    return apiError("SERVER_ERROR", `管理员后台暂时不可用：${String(error?.message || error).slice(0, 160)}`, 500);
+  }
 }
 
 export async function onRequestPost({ request, env }) {
@@ -2001,6 +2013,6 @@ export async function onRequestPost({ request, env }) {
     return apiError("BAD_ACTION", "请求类型不正确", 400);
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);
-    return apiError("SERVER_ERROR", "管理员后台暂时不可用，请稍后再试", 500);
+    return apiError("SERVER_ERROR", `管理员后台暂时不可用：${String(error?.message || error).slice(0, 160)}`, 500);
   }
 }
