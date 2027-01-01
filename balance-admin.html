@@ -552,6 +552,9 @@ function banBadgeHtml(u){
     +(u.banReason?'<br><span class="muted">封禁原因：</span><span class="long">'+esc(u.banReason)+'</span>':"")
     +(u.bannedAt?'<br><span class="muted">封禁时间：</span>'+esc(fmtTime(u.bannedAt)):""):"";
 }
+function clearBtnHtml(u,idx){
+  return '<button class="danger smallbtn" data-clear-idx="'+idx+'">🧹 清空余额</button>';
+}
 function banBtnHtml(u,idx){
   return u.banned
     ?'<button class="subbtn smallbtn" data-unban-idx="'+idx+'">解封</button>'
@@ -564,7 +567,7 @@ function userCardHtml(u,idx,withActions){
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
     +userStatsHtml(u)
     +(withActions?'<div class="card-actions"><button class="subbtn smallbtn" data-detail-idx="'+idx+'">查看详情</button>'
-      +'<button class="subbtn smallbtn" data-fill-idx="'+idx+'">填入下发表单</button>'+banBtnHtml(u,idx)+'</div>':"")
+      +'<button class="subbtn smallbtn" data-fill-idx="'+idx+'">填入下发表单</button>'+clearBtnHtml(u,idx)+banBtnHtml(u,idx)+'</div>':"")
     +'</div>';
 }
 function fillAdjustForm(username){
@@ -582,9 +585,32 @@ function bindUserCards(root,items){
   root.querySelectorAll("[data-ban-idx]").forEach(function(btn){
     btn.onclick=function(){var u=items[Number(btn.dataset.banIdx)];if(u)setUserBan(u,true,btn)};
   });
+  root.querySelectorAll("[data-clear-idx]").forEach(function(btn){
+    btn.onclick=function(){var u=items[Number(btn.dataset.clearIdx)];if(u)clearUserBalance(u,btn)};
+  });
   root.querySelectorAll("[data-unban-idx]").forEach(function(btn){
     btn.onclick=function(){var u=items[Number(btn.dataset.unbanIdx)];if(u)setUserBan(u,false,btn)};
   });
+}
+var pendingClear=null;
+async function clearUserBalance(u,btn){
+  if(!num(u.balanceCents)){showMsg(u.username+" 余额已为 ¥0.00，无需清空");return}
+  var reason=prompt("清空余额："+u.username+"（UID "+(u.uid||"-")+"）\n当前余额 "+money(u.balanceCents)+" 将全部清零。\n只清余额：不清免费旋转、不封禁，待处理兑换不动。\n\n清空原因（可选）：","")||"";
+  if(!confirm("再次确认：清空 "+u.username+"（UID "+(u.uid||"-")+"）余额 "+money(u.balanceCents)+"？"))return;
+  if(!pendingClear||pendingClear.username!==u.username){
+    pendingClear={username:u.username,requestId:requestId()};
+  }
+  setLoading(btn,true,"清空中…");
+  try{
+    var data=await api({action:"userClearBalance",username:u.username,reason:reason,requestId:pendingClear.requestId});
+    pendingClear=null;
+    showMsg(data.message||"已清空余额");
+    await loadUsers(usersState.page);
+    if(detailState.username===u.username&&!$("userDetailCard").classList.contains("hidden")){
+      var d=await fetchDetail(0,0);applyDetailPage(d,false,false);renderDetail();
+    }
+  }catch(e){showMsg(e.message,true)}
+  finally{setLoading(btn,false)}
 }
 var pendingBan=null;
 async function setUserBan(u,ban,btn){
@@ -701,7 +727,7 @@ function renderDetail(){
     +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
     +' · <span class="muted">最后游戏：</span>'+esc(fmtTime(u.lastGameAt))
     +banBadgeHtml(u)
-    +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button>'
+    +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button><button class="danger smallbtn" id="detailClearBtn">🧹 清空余额</button>'
     +(u.banned?'<button class="subbtn smallbtn" id="detailUnbanBtn">解封</button>':'<button class="danger smallbtn" id="detailBanBtn">🚫 封禁清零</button>')
     +'</div></div>'
     +referralDetailHtml(d.referral)
@@ -755,6 +781,7 @@ function renderDetail(){
       });
   var fill=$("detailFillBtn");
   if(fill)fill.onclick=function(){fillAdjustForm(u.username||detailState.username)};
+  var dcBtn=$("detailClearBtn");if(dcBtn)dcBtn.onclick=function(){clearUserBalance(u,dcBtn)};
   var dbBtn=$("detailBanBtn");if(dbBtn)dbBtn.onclick=function(){setUserBan(u,true,dbBtn)};
   var duBtn=$("detailUnbanBtn");if(duBtn)duBtn.onclick=function(){setUserBan(u,false,duBtn)};
   var mr=$("moreRoundsBtn");
