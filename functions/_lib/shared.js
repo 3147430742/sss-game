@@ -1,5 +1,10 @@
 // SSS娱乐服务器共享模块：账号、会话、D1 账本与幂等结算。
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
+import {
+  BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
+  botById, botEngagementPlan, botRng, botStageSpec, isBotId, pickRoundBots,
+} from "./bots.js";
+export { BOT_PROFILES, botById, isBotId };
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -601,6 +606,7 @@ export async function ensureSchema(db) {
           image_data TEXT,
           status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
           deleted_by TEXT,
+          is_bot INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
         )`),
@@ -619,6 +625,7 @@ export async function ensureSchema(db) {
           text TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
           deleted_by TEXT,
+          is_bot INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_comments_post_time ON stage_comments(post_id, status, created_at)"),
@@ -810,6 +817,9 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "balance_clear_audit", "detail_json", "TEXT");
       await addColumnIfMissing(db, "users", "banned_at", "INTEGER");
       await addColumnIfMissing(db, "users", "ban_reason", "TEXT");
+      // 伪真人人机大舞台标记（后台识别；人机 user_id 为 bot:xx，不入 users 表）。
+      await addColumnIfMissing(db, "stage_posts", "is_bot", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "stage_comments", "is_bot", "INTEGER NOT NULL DEFAULT 0");
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -4433,14 +4443,91 @@ export function displayActivity(nowMs, limit = 12) {
     const betCents = displayBotAmountCents(rng);
     const mult = [1.95, 2.5, 3.6, 4.2, 8, 11, 19, 25, 50][Math.floor(rng() * 9)];
     const payoutCents = Math.max(100000, Math.round(betCents * mult / 100) * 100);
+    const profile = BOT_PROFILES[Math.floor(rng() * BOT_PROFILES.length)];
     items.push({
-      player: (() => { const n = displayBotName(rng); return n.slice(0, 2) + "***" + n.slice(-2); })(),
+      player: profile.name.slice(0, 2) + "***" + profile.name.slice(-2),
+      avatar: profile.avatar, vip: profile.vip,
       game, gameName, betCents, payoutCents,
       createdAt: new Date(Number(nowMs) - Math.floor(rng() * 7200000)).toISOString(),
       display: true,
     });
   }
   return items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+
+/* ---------- 大舞台伪真人人机（懒生成、限频、后台可关） ----------
+   约每 3 小时一帖（槽内随机时刻、每日上限 8），对真人/人机帖不规则点赞评论。
+   人机帖 user_id=bot:xx、is_bot=1，不入 users/ledger；不可被打赏。 */
+export async function getBotStageEnabled(db) {
+  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_stage_v1'").first();
+  if (!row?.value) return true;
+  try { return JSON.parse(row.value).enabled !== false; } catch { return true; }
+}
+export async function setBotStageEnabled(db, enabled, requestId, now = Date.now()) {
+  const before = await getBotStageEnabled(db);
+  await db.batch([
+    db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bot_stage_v1', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .bind(JSON.stringify({ enabled: Boolean(enabled), updatedAt: now })),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_stage_toggle', 'bot_stage', ?, ?)`)
+      .bind(`stage-admin:${requestId}`, JSON.stringify({ before, after: Boolean(enabled) }), now),
+  ]);
+  return { enabled: Boolean(enabled) };
+}
+
+export async function ensureBotStageActivity(db, now = Date.now()) {
+  if (!(await getBotStageEnabled(db))) return { skipped: "disabled" };
+  const statements = [];
+  let postsAdded = 0;
+  // 发帖：当前槽到点未发则发（确定性 id 幂等）；每日上限。
+  const slot = Math.floor(now / BOT_STAGE_SLOT_MS);
+  const spec = botStageSpec(slot);
+  const day = shanghaiDateBounds(shanghaiDateKey(now));
+  const todayBot = await db.prepare(
+    "SELECT COUNT(*) AS n FROM stage_posts WHERE is_bot = 1 AND created_at >= ? AND created_at < ?",
+  ).bind(day.start, day.end).first();
+  const anyBot = await db.prepare("SELECT COUNT(*) AS n FROM stage_posts WHERE is_bot = 1").first();
+  const firstSeed = Number(anyBot?.n || 0) === 0;
+  if ((now >= spec.scheduledAt || firstSeed) && Number(todayBot?.n || 0) < BOT_STAGE_DAILY_CAP) {
+    const createdAt = firstSeed && now < spec.scheduledAt ? now - 37 * 60000 : spec.scheduledAt;
+    statements.push(db.prepare(
+      `INSERT OR IGNORE INTO stage_posts (id, user_id, text, image_data, status, is_bot, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'active', 1, ?, ?)`,
+    ).bind(spec.postId, spec.author.id, spec.text, spec.image, createdAt, createdAt));
+    postsAdded = 1;
+  }
+  // 点赞/评论：近 48 小时帖子按确定性计划补齐已到点的互动（幂等）。
+  const recent = await db.prepare(
+    `SELECT id, user_id, created_at FROM stage_posts
+     WHERE status = 'active' AND created_at >= ? ORDER BY created_at DESC LIMIT 20`,
+  ).bind(now - 48 * 3600000).all();
+  let likesAdded = 0; let commentsAdded = 0;
+  for (const post of recent?.results || []) {
+    const plan = botEngagementPlan(post.id, post.user_id);
+    for (const like of plan.likes) {
+      const at = Number(post.created_at) + like.delayMs;
+      if (at <= now) {
+        statements.push(db.prepare(
+          "INSERT OR IGNORE INTO stage_likes (post_id, user_id, created_at) VALUES (?, ?, ?)",
+        ).bind(post.id, like.bot.id, at));
+        likesAdded += 1;
+      }
+    }
+    plan.comments.forEach((comment, idx) => {
+      const at = Number(post.created_at) + comment.delayMs;
+      if (at <= now) {
+        statements.push(db.prepare(
+          `INSERT OR IGNORE INTO stage_comments (id, post_id, user_id, text, status, is_bot, created_at)
+           VALUES (?, ?, ?, ?, 'active', 1, ?)`,
+        ).bind(`botcomment:${post.id}:${idx}`, post.id, comment.bot.id, comment.text, at));
+        commentsAdded += 1;
+      }
+    });
+  }
+  if (statements.length) await db.batch(statements);
+  return { postsAdded, likesAdded, commentsAdded };
 }
 
 export function validateStageImage(image) {
@@ -4499,9 +4586,13 @@ export async function bigWins(db, limit = 30) {
 }
 
 function publicStagePost(row, userId, comments, recentTips) {
+  const bot = isBotId(row.user_id) ? botById(row.user_id) : null;
   return {
     id: row.id,
-    username: row.username,
+    username: bot ? bot.name : row.username,
+    avatar: bot ? bot.avatar : null,
+    avatarColor: bot ? bot.color : null,
+    vip: bot ? bot.vip : null,
     uidTail: row.uid ? String(row.uid).slice(-3) : null,
     mine: Boolean(userId) && row.user_id === userId,
     text: row.text || "",
@@ -4530,7 +4621,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
            (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
            (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents,
            (SELECT COUNT(*) FROM stage_tips t WHERE t.post_id = p.id) AS tip_count
-         FROM stage_posts p JOIN users u ON u.id = p.user_id
+         FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
          WHERE p.status = 'active'
          ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
       )
@@ -4548,7 +4639,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
       db
         .prepare(
           `SELECT c.id, c.post_id, c.user_id, c.text, c.created_at, u.username, u.uid
-           FROM stage_comments c JOIN users u ON u.id = c.user_id
+           FROM stage_comments c LEFT JOIN users u ON u.id = c.user_id
            WHERE c.status = 'active' AND c.post_id IN (${marks})
            ORDER BY c.created_at ASC, c.id ASC`,
         )
@@ -4557,7 +4648,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
       db
         .prepare(
           `SELECT t.post_id, t.amount_cents, t.created_at, u.username
-           FROM stage_tips t JOIN users u ON u.id = t.from_user_id
+           FROM stage_tips t LEFT JOIN users u ON u.id = t.from_user_id
            WHERE t.post_id IN (${marks})
            ORDER BY t.created_at DESC LIMIT 60`,
         )
@@ -4566,8 +4657,10 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
     ]);
     for (const c of commentRows?.results || []) {
       const list = commentsByPost.get(c.post_id) || [];
+      const cBot = isBotId(c.user_id) ? botById(c.user_id) : null;
       list.push({
-        id: c.id, username: c.username,
+        id: c.id, username: cBot ? cBot.name : c.username,
+        avatar: cBot ? cBot.avatar : null, vip: cBot ? cBot.vip : null,
         uidTail: c.uid ? String(c.uid).slice(-3) : null,
         mine: Boolean(userId) && c.user_id === userId,
         text: c.text, createdAt: new Date(Number(c.created_at)).toISOString(),
@@ -4731,6 +4824,9 @@ export async function tipStagePost(db, fromUser, postId, amountCents, requestId)
   const post = await stagePostRow(db, postId);
   if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
   if (post.user_id === fromUser.id) return { error: apiError("SELF_TIP", "不能打赏自己的帖子", 400) };
+  if (isBotId(post.user_id) || Number(post.is_bot || 0) === 1) {
+    return { error: apiError("TIP_UNAVAILABLE", "该玩家暂未开通打赏", 400) };
+  }
   const existing = await db.prepare("SELECT * FROM stage_tips WHERE id = ?").bind(requestId).first();
   if (existing) {
     if (
@@ -4807,12 +4903,12 @@ export async function stageAdminList(db, limit = 30) {
   const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
   const rows = await db
     .prepare(
-      `SELECT p.id, p.text, p.status, p.created_at, (p.image_data IS NOT NULL) AS has_image,
+      `SELECT p.id, p.text, p.status, p.created_at, p.user_id, p.is_bot, (p.image_data IS NOT NULL) AS has_image,
          u.username, u.uid,
          (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
          (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
          (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents
-       FROM stage_posts p JOIN users u ON u.id = p.user_id
+       FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
        ORDER BY p.created_at DESC LIMIT ?`,
     )
     .bind(capped)
@@ -4821,22 +4917,27 @@ export async function stageAdminList(db, limit = 30) {
   for (const row of rows?.results || []) {
     const comments = await db
       .prepare(
-        `SELECT c.id, c.text, c.created_at, u.username
-         FROM stage_comments c JOIN users u ON u.id = c.user_id
+        `SELECT c.id, c.text, c.created_at, c.user_id, c.is_bot, u.username
+         FROM stage_comments c LEFT JOIN users u ON u.id = c.user_id
          WHERE c.post_id = ? AND c.status = 'active'
          ORDER BY c.created_at DESC LIMIT 20`,
       )
       .bind(row.id)
       .all();
+    const rowBot = isBotId(row.user_id) ? botById(row.user_id) : null;
     posts.push({
-      id: row.id, username: row.username, uid: row.uid || null,
+      id: row.id, username: rowBot ? rowBot.name : row.username, uid: row.uid || null,
+      isBot: Boolean(rowBot) || Number(row.is_bot || 0) === 1,
       text: String(row.text || "").slice(0, 200), hasImage: Boolean(Number(row.has_image || 0)),
       status: row.status, likeCount: Number(row.like_count || 0),
       commentCount: Number(row.comment_count || 0),
       tipTotalCents: Number(row.tip_total_cents || 0),
       createdAt: new Date(Number(row.created_at)).toISOString(),
       comments: (comments?.results || []).map((c) => ({
-        id: c.id, username: c.username, text: String(c.text || "").slice(0, 200),
+        id: c.id,
+        username: isBotId(c.user_id) ? (botById(c.user_id)?.name || c.user_id) : c.username,
+        isBot: isBotId(c.user_id) || Number(c.is_bot || 0) === 1,
+        text: String(c.text || "").slice(0, 200),
         createdAt: new Date(Number(c.created_at)).toISOString(),
       })),
     });
