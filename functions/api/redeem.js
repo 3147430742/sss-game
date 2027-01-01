@@ -20,13 +20,15 @@ export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   let database = false;
+  let detail = null;
   if (env?.DB) {
     try {
       await ensureSchema(env.DB);
       const row = await env.DB.prepare("SELECT 1 AS ok").first();
       database = Number(row?.ok) === 1;
-    } catch {
+    } catch (error) {
       database = false;
+      detail = String(error?.message || error).slice(0, 160);
     }
   }
   return json(
@@ -35,6 +37,7 @@ export async function onRequestGet({ request, env }) {
       service: "sss-own-cards",
       configured: database,
       database,
+      ...(detail ? { detail } : {}),
       message: database ? "卡密充值服务已就绪" : "卡密充值服务尚未就绪",
     },
     database ? 200 : 503,

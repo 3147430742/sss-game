@@ -17,8 +17,8 @@ export async function onRequestGet({ request, env }) {
     const user = await getSessionUser(env.DB, request);
     const lite = new URL(request.url).searchParams.get("lite") === "1";
     return json(lite ? await liteStateForUser(env.DB, user) : await stateForUser(env.DB, user));
-  } catch {
-    return apiError("SERVER_ERROR", "服务器状态读取失败，请稍后再试", 500);
+  } catch (error) {
+    return apiError("SERVER_ERROR", `服务器状态读取失败：${String(error?.message || error).slice(0, 160)}`, 500);
   }
 }
 
