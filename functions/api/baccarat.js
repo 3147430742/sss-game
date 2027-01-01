@@ -35,6 +35,7 @@ import {
   venueInsufficientMessage,
 } from "../_lib/shared.js";
 import { settleBaccarat, shuffledDeck } from "../_lib/cardgames-engine.js";
+import { botPickZone, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 import { secureRandomInt } from "../_lib/slot-engine.js";
 
 // epoch 与龙虎直播桌一致：2027-01-01 00:00 Asia/Shanghai
@@ -435,24 +436,44 @@ export async function settleDueBaccaratRounds(db, now, limit = BC_SETTLE_BATCH_L
   return settled;
 }
 
-/** 人机展示注（只展示不入账、不进敞口/限额）：按局号确定性生成。 */
-export function baccaratDisplayBets(roundNo, result = null) {
-  const rng = displayBotRng(`baccarat-display:${roundNo}`);
-  const count = displayBotCount(rng, 12, 24);
-  const zonePool = ["banker", "banker", "banker", "player", "player", "player", "tie", "bankerPair", "playerPair"];
+/** 伪真人人机展示注（只展示不入账、不进敞口/限额）：固定档案、不规则时机金额、按真实牌面结算展示。 */
+export function baccaratDisplayBets(roundNo, result = null, offsetMs = Infinity) {
+  const startMs = BC_EPOCH_MS + (Number(roundNo) - 1) * BC_CYCLE_MS;
+  const picked = pickRoundBots("baccarat", roundNo, startMs, 12, 24);
   const bets = [];
-  for (let i = 0; i < count; i += 1) {
-    const zone = zonePool[Math.floor(rng() * zonePool.length)];
-    const amountCents = displayBotAmountCents(rng);
+  picked.forEach(({ profile, stakeMult }, i) => {
+    const rng = botRng(`bc-bot:${roundNo}:${profile.id}`);
+    const placedOffsetMs = botPlacedOffsetMs(rng, BC_BETTING_MS);
+    const zone = botPickZone(rng, profile, [
+      { key: "banker", weight: 44, biasSign: 1 },
+      { key: "player", weight: 42, biasSign: -1 },
+      { key: "tie", weight: 6, biasSign: 0 },
+      { key: "bankerPair", weight: 4, biasSign: 0 },
+      { key: "playerPair", weight: 4, biasSign: 0 },
+    ]);
+    const amountCents = botStakeCents(rng, profile, stakeMult);
     bets.push({
       id: `display-bc-${roundNo}-${i}`, roundNo, zone,
-      zoneName: ZONE_NAMES[zone], amountCents,
+      zoneName: ZONE_NAMES[zone], amountCents, placedOffsetMs,
       status: result ? "paid" : "active",
       payoutCents: result ? baccaratPayoutCents(zone, amountCents, result) : null,
-      player: displayBotName(rng), display: true,
+      ...botPublic(profile), display: true,
     });
-  }
-  return bets;
+    if (rng() < 0.08) {
+      const side = rng() < 0.6 ? (zone === "banker" ? "bankerPair" : "playerPair") : "tie";
+      const hedge = Math.max(1000, Math.round(amountCents * 0.15 / 100) * 100);
+      bets.push({
+        id: `display-bc-${roundNo}-${i}h`, roundNo, zone: side,
+        zoneName: ZONE_NAMES[side], amountCents: hedge,
+        placedOffsetMs: Math.min(BC_BETTING_MS - 300, placedOffsetMs + 700 + Math.floor(rng() * 2400)),
+        status: result ? "paid" : "active",
+        payoutCents: result ? baccaratPayoutCents(side, hedge, result) : null,
+        ...botPublic(profile), display: true,
+      });
+    }
+  });
+  return bets.filter((b) => b.placedOffsetMs <= offsetMs)
+    .sort((a, b) => b.placedOffsetMs - a.placedOffsetMs);
 }
 
 async function buildState(db, user, now, roundRow) {
@@ -542,13 +563,15 @@ async function buildState(db, user, now, roundRow) {
     bankerDraw: info.offsetMs >= BC_DRAW_REVEAL_OFFSETS.banker ? fullResult.bankerCards.length > 2 : null,
   } : null;
   const housePaused = houseDailyNet <= -BC_HOUSE_DAILY_LOSS_LIMIT_CENTS;
-  const displayBets = baccaratDisplayBets(roundNo, result);
+  const displayBets = baccaratDisplayBets(roundNo, result, info.offsetMs);
   const displayTotals = { banker: 0, player: 0, tie: 0, bankerPair: 0, playerPair: 0 };
   const displayCounts = { banker: 0, player: 0, tie: 0, bankerPair: 0, playerPair: 0 };
+  const displayPeople = {};
   for (const b of displayBets) {
     displayTotals[b.zone] += b.amountCents;
-    displayCounts[b.zone] += 1;
+    (displayPeople[b.zone] ||= new Set()).add(b.botId);
   }
+  for (const z of Object.keys(displayCounts)) displayCounts[z] = displayPeople[z]?.size || 0;
   const wallets = await getWallets(db, freshUser || user);
   const risk = dtRiskTier(houseDailyNet);
   return {
@@ -570,8 +593,8 @@ async function buildState(db, user, now, roundRow) {
     displayCounts,
     participants: {
       real: Number(participantsResult?.people || 0),
-      display: displayBets.length,
-      total: Number(participantsResult?.people || 0) + displayBets.length,
+      display: new Set(displayBets.map((b) => b.botId)).size,
+      total: Number(participantsResult?.people || 0) + new Set(displayBets.map((b) => b.botId)).size,
       unlimited: true,
     },
     myBets,

@@ -34,6 +34,7 @@ import {
   venueBalance,
   venueInsufficientMessage,
 } from "../_lib/shared.js";
+import { botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 
 export const PILOT_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0); // 2027-01-01 00:00 上海
 export const PILOT_BETTING_MS = 8000;
@@ -367,22 +368,27 @@ function publicBet(row, username) {
   };
 }
 
-/** 人机展示注（只展示不入账）：按局号确定性生成，状态随阶段/爆点推导。 */
+/** 伪真人人机展示注（只展示不入账）：固定档案、提现目标按性格分布，偶尔爆仓。 */
 export function pilotDisplayBets(row, now) {
   const roundNo = Number(row.round_no);
   const phase = phaseOf(row, now);
-  const rng = displayBotRng(`pilot-display:${roundNo}`);
-  const count = displayBotCount(rng, 8, 16);
+  const picked = pickRoundBots("pilot", roundNo, Number(row.cycle_started_at), 8, 16);
   const currentX = phase === "flying"
     ? pilotMultiplierAt(now - Number(row.flight_started_at)) : null;
   const crashX = Number(row.crash_x10000) / 10000;
   const bets = [];
-  for (let i = 0; i < count; i += 1) {
-    const amountCents = Math.min(PILOT_MAX_BET_CENTS, displayBotAmountCents(rng));
+  picked.forEach(({ profile, stakeMult }, i) => {
+    const rng = botRng(`pilot-bot:${roundNo}:${profile.id}`);
+    const placedOffsetMs = botPlacedOffsetMs(rng, PILOT_BETTING_MS);
+    if (phase === "betting" && Number(row.cycle_started_at) + placedOffsetMs > now) return;
+    const amountCents = Math.min(PILOT_MAX_BET_CENTS, botStakeCents(rng, profile, stakeMult));
     const slot = rng() < 0.55 ? "A" : "B";
-    const autoX = rng() < 0.45 ? Math.round((1.2 + rng() * 4.8) * 100) / 100 : null;
-    // 人机跳伞目标独立生成，不泄爆点：飞行中仅当目标已达成才显示已提现。
-    const targetX = autoX || Math.round((1.1 + Math.pow(rng(), 2) * 9) * 100) / 100;
+    // 提现目标按性格：保守低倍落袋、激进贪高倍（更易爆仓）、追路中段。
+    const greed = profile.persona === "aggressive" ? 14 : profile.persona === "cautious" ? 2.2
+      : profile.persona === "chaser" ? 6 : 4;
+    const autoX = rng() < 0.45
+      ? Math.round((1.15 + Math.pow(rng(), 1.7) * greed) * 100) / 100 : null;
+    const targetX = autoX || Math.round((1.08 + Math.pow(rng(), 2.1) * greed * 1.6) * 100) / 100;
     let status = "active";
     let cashoutX = null;
     let payoutCents = null;
@@ -399,11 +405,11 @@ export function pilotDisplayBets(row, now) {
     }
     bets.push({
       id: `display-pilot-${roundNo}-${i}`, roundNo, slot, amountCents, autoX,
-      status, cashoutX, payoutCents, player: displayBotName(rng),
-      createdAt: Number(row.cycle_started_at) + Math.floor(rng() * PILOT_BETTING_MS),
+      status, cashoutX, payoutCents, ...botPublic(profile),
+      createdAt: Number(row.cycle_started_at) + placedOffsetMs,
       display: true,
     });
-  }
+  });
   return bets;
 }
 

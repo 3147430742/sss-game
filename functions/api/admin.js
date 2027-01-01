@@ -27,6 +27,8 @@ import {
   setSlotTuning,
   sha256Hex,
   slotRoomAdminData,
+  getBotStageEnabled,
+  setBotStageEnabled,
   stageAdminDelete,
   stageAdminList,
   timingSafeEqual,
@@ -1740,7 +1742,20 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "houseOpsGet") return houseOpsGet(env, payload);
     if (payload?.action === "houseOpsSet") return houseOpsSet(env, payload);
     if (payload?.action === "stageList") {
-      return json({ ok: true, ...(await stageAdminList(env.DB, payload?.limit)) });
+      return json({
+        ok: true, ...(await stageAdminList(env.DB, payload?.limit)),
+        botStageEnabled: await getBotStageEnabled(env.DB),
+      });
+    }
+    if (payload?.action === "botStageSet") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await setBotStageEnabled(env.DB, payload?.enabled === true, payload.requestId);
+      return json({
+        ok: true, botStageEnabled: result.enabled,
+        message: result.enabled ? "大舞台人机已开启" : "大舞台人机已关闭（不再发帖点赞评论）",
+      });
     }
     if (payload?.action === "stageDeletePost" || payload?.action === "stageDeleteComment") {
       if (!validRequestId(payload?.requestId)) {

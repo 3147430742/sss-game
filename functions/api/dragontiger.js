@@ -32,6 +32,7 @@ import {
   venueInsufficientMessage,
 } from "../_lib/shared.js";
 import { makeCard, shuffledDeck } from "../_lib/cardgames-engine.js";
+import { botPickZone, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 import { secureRandomInt } from "../_lib/slot-engine.js";
 
 // epoch = 2027-01-01 00:00 Asia/Shanghai = UTC 2026-12-31T16:00:00Z
@@ -385,24 +386,42 @@ export async function settleDueDtRounds(db, now, limit = DT_SETTLE_BATCH_LIMIT) 
   return settled;
 }
 
-/** 人机展示注（只展示不入账、不进敞口/限额）：按局号确定性生成。 */
-export function dtDisplayBets(roundNo, outcome = null) {
-  const rng = displayBotRng(`dt-display:${roundNo}`);
-  const count = displayBotCount(rng, 12, 24);
-  const zonePool = ["dragon","dragon","dragon","dragon","tiger","tiger","tiger","tiger","tie"];
+/** 伪真人人机展示注（只展示不入账、不进敞口/限额）：固定档案、不规则时机金额、按真实结果结算展示。 */
+export function dtDisplayBets(roundNo, outcome = null, offsetMs = Infinity) {
+  const startMs = dtRoundStartMs(roundNo);
+  const picked = pickRoundBots("dragonTiger", roundNo, startMs, 12, 24);
   const bets = [];
-  for (let i = 0; i < count; i += 1) {
-    const zone = zonePool[Math.floor(rng() * zonePool.length)];
-    const amountCents = displayBotAmountCents(rng);
+  picked.forEach(({ profile, stakeMult }, i) => {
+    const rng = botRng(`dt-bot:${roundNo}:${profile.id}`);
+    const placedOffsetMs = botPlacedOffsetMs(rng, DT_BETTING_MS);
+    const zone = botPickZone(rng, profile, [
+      { key: "dragon", weight: 46, biasSign: 1 },
+      { key: "tiger", weight: 46, biasSign: -1 },
+      { key: "tie", weight: 8, biasSign: 0 },
+    ]);
+    const amountCents = botStakeCents(rng, profile, stakeMult);
     bets.push({
       id: `display-dt-${roundNo}-${i}`, roundNo, zone,
-      zoneName: ZONE_NAMES[zone], amountCents,
+      zoneName: ZONE_NAMES[zone], amountCents, placedOffsetMs,
       status: outcome ? "paid" : "active",
       payoutCents: outcome ? dtPayoutCents(zone, amountCents, outcome) : null,
-      player: displayBotName(rng), display: true,
+      ...botPublic(profile), display: true,
     });
-  }
-  return bets;
+    if (rng() < 0.07) {
+      const other = zone === "dragon" ? "tiger" : "dragon";
+      const hedge = Math.max(1000, Math.round(amountCents * 0.3 / 100) * 100);
+      bets.push({
+        id: `display-dt-${roundNo}-${i}h`, roundNo, zone: other,
+        zoneName: ZONE_NAMES[other], amountCents: hedge,
+        placedOffsetMs: Math.min(DT_BETTING_MS - 300, placedOffsetMs + 900 + Math.floor(rng() * 2600)),
+        status: outcome ? "paid" : "active",
+        payoutCents: outcome ? dtPayoutCents(other, hedge, outcome) : null,
+        ...botPublic(profile), display: true,
+      });
+    }
+  });
+  return bets.filter((b) => b.placedOffsetMs <= offsetMs)
+    .sort((a, b) => b.placedOffsetMs - a.placedOffsetMs);
 }
 
 async function buildState(db, user, now, roundRow) {
@@ -493,13 +512,15 @@ async function buildState(db, user, now, roundRow) {
     tiger: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.tiger ? makeCard(roundRow.tiger_rank, roundRow.tiger_suit) : null,
   } : null;
   const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
-  const displayBets = dtDisplayBets(roundNo, outcomeRevealed ? roundRow.outcome : null);
+  const displayBets = dtDisplayBets(roundNo, outcomeRevealed ? roundRow.outcome : null, info.offsetMs);
   const displayTotals = { dragon: 0, tie: 0, tiger: 0 };
   const displayCounts = { dragon: 0, tie: 0, tiger: 0 };
+  const displayPeople = {};
   for (const b of displayBets) {
     displayTotals[b.zone] += b.amountCents;
-    displayCounts[b.zone] += 1;
+    (displayPeople[b.zone] ||= new Set()).add(b.botId);
   }
+  for (const z of Object.keys(displayCounts)) displayCounts[z] = displayPeople[z]?.size || 0;
   const displayRecent = lastResult
     ? dtDisplayBets(Number(lastResult.round_no), lastResult.outcome)
       .sort((a, b) => b.payoutCents - a.payoutCents).slice(0, 8)
@@ -524,8 +545,8 @@ async function buildState(db, user, now, roundRow) {
     // 参与人数含人机展示人数；unlimited=true 表示人数无上限（金额/敞口限额仍生效）。
     participants: {
       real: Number(participantsResult?.people || 0),
-      display: displayBets.length,
-      total: Number(participantsResult?.people || 0) + displayBets.length,
+      display: new Set(displayBets.map((b) => b.botId)).size,
+      total: Number(participantsResult?.people || 0) + new Set(displayBets.map((b) => b.botId)).size,
       unlimited: true,
     },
     displayRecent,
