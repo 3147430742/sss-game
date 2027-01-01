@@ -782,16 +782,20 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-slot .dt-slot-word{font-size:11cqw;font-weight:900;color:rgba(255,233,184,.34);text-shadow:0 .4cqw 1cqw rgba(0,0,0,.4)}
 .dt-slot .dt-slot-tag{position:absolute;top:-4.6cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw;font-weight:900;color:#ffe9b8;white-space:nowrap;text-shadow:0 .3cqw 1cqw #000}
 .dt-vs{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);z-index:2;color:#e9c87a;font-weight:900;font-size:6cqw;font-style:italic;text-shadow:0 .5cqw 1.4cqw #000}
-.dt-card3d{position:absolute;top:30%;width:27cqw;height:38cqw;z-index:4;perspective:220cqw;will-change:transform,opacity}
+.dt-card3d{position:absolute;top:30%;width:27cqw;height:38cqw;z-index:4;perspective:220cqw;will-change:transform;opacity:1}
 .dt-card3d.dragon{left:7%}.dt-card3d.tiger{right:7%}
 .dt-card-inner{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
-.dt-card-face{position:absolute;inset:0;border-radius:2.6cqw;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.dt-card-face .dt-card-img{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+.dt-card-face{position:absolute;inset:0;border-radius:2.6cqw;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;opacity:1;background:#f7f1df;transform:translateZ(0)}
+.dt-card-back{background:#7d1222}
+.dt-card-front{background:linear-gradient(165deg,#fffdf4,#f7f1df 55%,#efe4c8);transform:rotateY(180deg) translateZ(1px)}
+.dt-card3d.win .dt-card-face,.bac-card.win .dt-card-face{box-shadow:0 0 0 .45cqw #ffd75e,0 0 3cqw rgba(255,205,70,.9)}
+.dt-card3d.lose .dt-card-face:after,.bac-card.lose .dt-card-face:after{background:rgba(0,0,0,.28)}
+.dt-card-face .dt-card-img{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:1;user-select:none;-webkit-user-drag:none}
 .dt-card-face:after{content:"";position:absolute;inset:0;border-radius:2.6cqw;pointer-events:none;
  box-shadow:inset 0 0 0 .28cqw rgba(60,45,25,.16),inset 0 -1.1cqw 1.6cqw rgba(90,70,40,.14),inset 0 1cqw 1.4cqw rgba(255,255,255,.35)}
-.dt-card-front{transform:rotateY(180deg);color:#191b23}
+.dt-card-front{color:#191b23}
 .dt-card-front.red{color:#b30d24}
-.dt-print{position:absolute;inset:0;mix-blend-mode:multiply;opacity:.96;font-family:Georgia,"Times New Roman","Songti SC",serif}
+.dt-print{position:absolute;inset:0;opacity:1;font-family:Georgia,"Times New Roman","Songti SC",serif}
 .dt-print .dt-rank{position:absolute;left:1.35cqw;top:1.05cqw;font-size:6.9cqw;font-weight:700;line-height:.92;text-align:center;letter-spacing:-.55cqw;
  text-shadow:0 0 .22cqw currentColor}
 .dt-print .dt-rank small{display:block;font-size:4.9cqw;line-height:1.05;letter-spacing:0}
@@ -812,9 +816,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-card-front.red .dt-court .letter{background:linear-gradient(175deg,#e0566e,#8e0a1e 55%,#e0566e);-webkit-background-clip:text;background-clip:text}
 .dt-court .csuit{font-size:7.2cqw;line-height:1.05}
 .dt-court .mirror{transform:rotate(180deg);font-size:5.6cqw;font-weight:700;opacity:.85;line-height:1}
-.dt-gloss{position:absolute;top:-20%;bottom:-20%;left:0;width:55%;z-index:3;pointer-events:none;opacity:0;
- background:linear-gradient(100deg,transparent,rgba(255,255,255,.16) 30%,rgba(255,255,255,.55) 50%,rgba(255,255,255,.16) 70%,transparent);
- transform:translateX(-160%) skewX(-14deg);will-change:transform,opacity}
+.dt-gloss{display:none}
 .dt-edge{position:absolute;right:-.55cqw;top:1.2cqw;bottom:1.2cqw;width:.55cqw;z-index:1;border-radius:0 .4cqw .4cqw 0;opacity:0;pointer-events:none;
  background:repeating-linear-gradient(180deg,#fdfbf4 0 .32cqw,#cfc8b4 .32cqw .5cqw)}
 .dt-peek{position:absolute;right:0;bottom:0;width:0;height:0;z-index:5;pointer-events:none;overflow:hidden;
@@ -823,7 +825,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-peek img{position:absolute;right:0;bottom:0;width:27cqw;height:38cqw;display:block}
 .dt-peek .dt-peek-shade{position:absolute;inset:0;background:linear-gradient(315deg,transparent 30%,rgba(70,55,30,.28) 78%,rgba(255,255,255,.65) 96%,rgba(120,100,60,.35))}
 .dt-peek .dt-peek-rank{position:absolute;right:1.5cqw;bottom:1cqw;transform:rotate(180deg);text-align:center;
- font-family:Georgia,"Times New Roman",serif;font-size:6.8cqw;font-weight:700;line-height:.95;color:#191b23;mix-blend-mode:multiply}
+ font-family:Georgia,"Times New Roman",serif;font-size:6.8cqw;font-weight:700;line-height:.95;color:#191b23}
 .dt-peek .dt-peek-rank.red{color:#b30d24}
 .dt-peek .dt-peek-rank small{display:block;font-size:5cqw}
 .dt-hand{position:absolute;top:0;width:36cqw;height:58cqw;z-index:7;pointer-events:none;will-change:transform,filter}
@@ -1044,7 +1046,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .bac-slot-tag{position:absolute;top:-5.2cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw;font-weight:900;color:#ffe9b8;white-space:nowrap;text-shadow:0 .3cqw 1cqw #000}
 .bac-points{position:absolute;top:65%;transform:translateX(-50%);z-index:8;background:rgba(0,0,0,.55);border:1.5px solid #ffd75e;color:#ffd75e;font-weight:900;font-size:4.6cqw;border-radius:99px;padding:.6cqw 3.4cqw;white-space:nowrap}
 .bac-points.player{left:25%}.bac-points.banker{left:75%}
-.bac-card{position:absolute;top:30%;width:19cqw;height:27cqw;z-index:4;perspective:160cqw;will-change:transform,opacity}
+.bac-card{position:absolute;top:30%;width:19cqw;height:27cqw;z-index:4;perspective:160cqw;will-change:transform;opacity:1}
 .bac-card .dt-print .dt-rank{font-size:4.8cqw;left:1cqw;top:.8cqw}
 .bac-card .dt-print .dt-rank small{font-size:3.4cqw}
 .bac-card .dt-print .dt-rank.br{left:auto;top:auto;right:1cqw;bottom:.8cqw}
@@ -1055,8 +1057,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .bac-card .dt-court .csuit{font-size:5cqw}
 .bac-card .dt-court .mirror{font-size:4cqw}
 .bac-card .dt-court .crown{font-size:3.2cqw}
-.bac-card.win{filter:drop-shadow(0 0 2.6cqw rgba(255,205,70,.95))}
-.bac-card.lose{filter:brightness(.74) saturate(.72)}
+/* 胜负高亮用牌面box-shadow/遮罩，禁止父级filter（iOS压扁3D致牌体透明） */
 .bac-bets{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px}
 .bac-bet{grid-column:span 2;border:2px solid rgba(255,255,255,.22);border-radius:16px;padding:11px 2px 9px;color:#fff;cursor:pointer;position:relative;font-family:inherit}
 .bac-bet.pair{grid-column:span 3;padding:9px 2px 8px}
@@ -4886,8 +4887,8 @@ var DT_PIPS={
  10:[[32,16,0],[68,16,0],[50,27,0],[32,38,0],[68,38,0],[32,62,1],[68,62,1],[50,73,1],[32,84,1],[68,84,1]]
 };
 function dtCardFaceHtml(card){
- var back='<div class="dt-card-face dt-card-back"><img class="dt-card-img" src="dt-card-back.webp" alt="" draggable="false"><div class="dt-gloss"></div></div>';
- if(!card)return back+'<div class="dt-card-face dt-card-front dt-card-waiting"><img class="dt-card-img" src="dt-card-back.webp" alt="" draggable="false"><div class="dt-gloss"></div></div>'; /* 无牌面数据时正反都是牌背，绝不白牌 */
+ var back='<div class="dt-card-face dt-card-back"><img class="dt-card-img" src="dt-card-back.webp" alt="" draggable="false"></div>';
+ if(!card)return back+'<div class="dt-card-face dt-card-front dt-card-waiting"><img class="dt-card-img" src="dt-card-back.webp" alt="" draggable="false"></div>'; /* 无牌面数据时正反都是牌背，绝不白牌 */
  var red=card.color==="red"?" red":"";
  var rank=Number(card.rank),suit=esc(card.suitLabel),label=esc(card.label);
  var center="";
@@ -4899,7 +4900,7 @@ function dtCardFaceHtml(card){
  return back+
   '<div class="dt-card-face dt-card-front'+red+'"><img class="dt-card-img" src="dt-card-face.webp" alt="" draggable="false">'+
   '<div class="dt-print"><div class="dt-rank">'+label+'<small>'+suit+'</small></div>'+center+
-  '<div class="dt-rank br">'+label+'<small>'+suit+'</small></div></div><div class="dt-gloss"></div></div>';
+  '<div class="dt-rank br">'+label+'<small>'+suit+'</small></div></div></div>';
 }
 function dtPeekHtml(card){
  if(!card)return "";
@@ -5138,7 +5139,7 @@ function dtRenderShell(){
   handDragon:$("dtHandDragon"),handTiger:$("dtHandTiger"),
   betBtns:Array.prototype.slice.call(root.querySelectorAll("[data-dt-bet]")),
   undo:$("dtUndo"),clear:$("dtClear"),repeat:$("dtRepeat"),double:$("dtDouble")};
- DT.btnSig="";DT.roadKey="";DT.textCache={};
+ DT.btnSig="";DT.roadKey="";DT.textCache={};DT.cardKeys={};
  pressAll(root,"[data-dt-bet]",function(btn){dtBet(btn.dataset.dtBet);});
  pressAll(root,"[data-dt-chip]",function(btn){
   dtSetChip(Number(btn.dataset.dtChip),"std");
@@ -5259,14 +5260,17 @@ function dtPaint(){
  }).join(""):"");
  if(DT._dispKey!==dtDisp){DT._dispKey=dtDisp;var dtDispEl=$("dtDisplayRecent");if(dtDispEl)dtDispEl.innerHTML=dtDisp||'<div class="pl-row"><span>暂无记录</span></div>';}
  var cards=d.cards||null;
- var cardKey=d.roundNo+"|"+(cards&&cards.dragon?cards.dragon.label+cards.dragon.suitLabel:"-")+"|"+(cards&&cards.tiger?cards.tiger.label+cards.tiger.suitLabel:"-");
- if(DT.cardKey!==cardKey){
-  DT.cardKey=cardKey;
-  $("dtInnerDragon").innerHTML=dtCardFaceHtml(cards&&cards.dragon);
-  $("dtInnerTiger").innerHTML=dtCardFaceHtml(cards&&cards.tiger);
-  $("dtPeekDragon").innerHTML=dtPeekHtml(cards&&cards.dragon);
-  $("dtPeekTiger").innerHTML=dtPeekHtml(cards&&cards.tiger);
- }
+ /* 节点复用：每侧牌只在自身牌面变化时重建，轮询不重建已翻牌（防图片重解码闪白/动画重播） */
+ DT.cardKeys=DT.cardKeys||{};
+ [["Dragon","dragon"],["Tiger","tiger"]].forEach(function(pr){
+  var c=cards&&cards[pr[1]];
+  var k=d.roundNo+"|"+(c?c.label+c.suitLabel:"-");
+  if(DT.cardKeys[pr[1]]!==k){
+   DT.cardKeys[pr[1]]=k;
+   $("dtInner"+pr[0]).innerHTML=dtCardFaceHtml(c);
+   $("dtPeek"+pr[0]).innerHTML=dtPeekHtml(c);
+  }
+ });
 }
 async function dtApi(payload){
  var data=await apiRequest("/api/dragontiger",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
@@ -5492,7 +5496,7 @@ function dtAnimate(){
    var hasCard=!!(d&&d.cards&&(idx===0?d.cards.dragon:d.cards.tiger));
   var flip=liveFlipK(off,flipStart,hasCard,700); /* 数据未到保持牌背眯牌，晚到立即补翻 */
   var show=off>=(idx===0?15000:16600);
-  card.style.opacity=show?"1":"0";
+  card.style.visibility=show?"visible":"hidden";
   var bend=squeeze*(1-flip);
   var lift=bend*2.2+Math.sin(flip*Math.PI)*1.6;
   card.style.transform="translate("+(dir*cp[0])+"cqw,"+(cp[1]-lift)+"cqw) rotate("+(dir*cp[2]+dir*bend*3)+"deg)";
@@ -5506,22 +5510,7 @@ function dtAnimate(){
   var lose=off>=24800&&outcome&&!win;
   card.classList.toggle("win",!!win);
   card.classList.toggle("lose",!!lose);
-  /* 厚度投影随高度变化；胜方金光、败方压暗 */
-  var shY=1.1+lift*1.15,shB=1.6+lift*1.5;
-  var filt="drop-shadow(0 "+shY.toFixed(2)+"cqw "+shB.toFixed(2)+"cqw rgba(0,0,0,.55))";
-  if(win)filt+=" drop-shadow(0 0 2.6cqw rgba(255,205,70,.95))";
-  if(lose)filt+=" brightness(.74) saturate(.72)";
-  if(card._filt!==filt){card._filt=filt;card.style.filter=filt;}
-  var edge=card.querySelector(".dt-edge");
-  if(edge)edge.style.opacity=String(Math.min(1,bend+Math.sin(flip*Math.PI)*0.9));
-  /* 翻牌光泽扫过牌面 */
-  var glossO=Math.sin(flip*Math.PI);
-  if(!card._gloss||!card._gloss.length||!card._gloss[0].isConnected)
-   card._gloss=Array.prototype.slice.call(card.querySelectorAll(".dt-gloss"));
-  card._gloss.forEach(function(gl){
-   gl.style.opacity=String(glossO*0.9);
-   gl.style.transform="translateX("+(-160+flip*330)+"%) skewX(-14deg)";
-  });
+  /* 牌体恒不透明：禁止filter/opacity/光泽动画（iOS 3D压扁闪白）；胜负用CSS牌面阴影/遮罩 */
  });
  /* 横幅与按钮状态 */
  var banner=els.banner||$("dtBanner");
@@ -5588,7 +5577,7 @@ function openDragonTigerLive(){
  if(!requireLogin())return;
  livePreloadCards();
  dtVoicePreload(true); /* 进桌点击手势内预加载+解锁 Lily 语音 */
- DT.open=true;DT.data=null;DT.lastPhase="";DT.soundRound=-1;DT.cardKey=null;DT.viewCache=null;DT.btnSig="";
+ DT.open=true;DT.data=null;DT.lastPhase="";DT.soundRound=-1;DT.cardKey=null;DT.cardKeys={};DT.viewCache=null;DT.btnSig="";
  DT.voice={round:-1,dragon:false,tiger:false,result:false};
  DT.dealSound={round:-1,dragon:false,tiger:false};DT.boundaryPollKey="";
  $("fsDT").hidden=false;
@@ -5816,7 +5805,7 @@ function bacRenderShell(){
   handL:$("bacHandL"),handR:$("bacHandR"),
   betBtns:Array.prototype.slice.call(root.querySelectorAll("[data-bac-bet]")),
   undo:$("bacUndo"),clear:$("bacClear"),repeat:$("bacRepeat"),double:$("bacDouble")};
- BAC.cardKey="";BAC.roadKey="";BAC.btnSig="";
+ BAC.cardKey="";BAC.cardKeys={};BAC.roadKey="";BAC.btnSig="";
  pressAll(root,"[data-bac-bet]",function(btn){bacPlaceBet(btn.dataset.bacBet,BAC.chip);});
  pressAll(root,"[data-bac-chip]",function(btn){
   bacSetChip(Number(btn.dataset.bacChip),"std");
@@ -5970,17 +5959,20 @@ function bacPaint(){
  else if(Array.isArray(d.myBets))lastPay=d.myBets.reduce(function(sum,b){return sum+Number((b&&b.payoutCents)||0);},0);
  $("bacLastPay").textContent="¥"+(lastPay/100).toLocaleString("zh-CN");
  var cd2=bacCardsData();
- var cardKey=[d.roundNo].concat(cd2.player.map(function(c){return c.label+c.suitLabel;}),
-  cd2.banker.map(function(c){return c.label+c.suitLabel;})).join("|");
- if(BAC.cardKey!==cardKey){
-  BAC.cardKey=cardKey;
-  ["player","banker"].forEach(function(side){
-   for(var i=0;i<3;i++){
-    var inner=$("bacInner-"+side+"-"+i);
-    if(inner)inner.innerHTML=dtCardFaceHtml(cd2[side][i]||null);
+ /* 节点复用：每张牌只在自身变化时重建，轮询不整组重建已翻牌节点 */
+ BAC.cardKeys=BAC.cardKeys||{};
+ ["player","banker"].forEach(function(side){
+  for(var i=0;i<3;i++){
+   var c=cd2[side][i]||null;
+   var k=d.roundNo+"|"+(c?c.label+c.suitLabel:"-");
+   var id=side+"-"+i;
+   if(BAC.cardKeys[id]!==k){
+    BAC.cardKeys[id]=k;
+    var inner=$("bacInner-"+id);
+    if(inner)inner.innerHTML=dtCardFaceHtml(c);
    }
-  });
- }
+  }
+ });
 }
 async function bacPlaceBet(zone,amountYuan){
  if(!BAC.data){toast("正在连接牌桌…");return false;}
@@ -6145,7 +6137,7 @@ function bacAnimate(){
    var dir=side==="player"?1:-1;
    var dx=dir*(1-dealK)*16,dy=(1-dealK)*-17+(i===2?4:0);
    card.style.left=lefts[side][i]+"%";
-   card.style.opacity=show?"1":"0";
+   card.style.visibility=show?"visible":"hidden";
    card.style.zIndex=String(4+i);
    card.style.transform="translate("+dx+"cqw,"+dy+"cqw) rotate("+(dir*(1-dealK)*-12+(i===2?dir*7:0))+"deg)";
    inner.style.transformOrigin="50% 18%";
@@ -8186,6 +8178,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-venue-fix";</script>
+<script>window.SSS_BUILD="20270102-card-flash-fix";</script>
 </body>
 </html>
