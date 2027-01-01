@@ -13,6 +13,7 @@ import {
   requireSameOrigin,
   requireUser,
   transferMainToVenue,
+  transferVenueToMain,
   validRequestId,
   venueExitBlocker,
 } from "../_lib/shared.js";
@@ -43,7 +44,7 @@ export async function onRequestPost({ request, env }) {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
     const venue = String(payload?.venue || "");
-    if (!["enter", "transferIn", "exit", "refresh"].includes(action)) {
+    if (!["enter", "transferIn", "transferOut", "exit", "refresh"].includes(action)) {
       return apiError("BAD_ACTION", "请求类型不正确", 400);
     }
     if (action !== "refresh" && !isVenue(venue)) {
@@ -67,6 +68,12 @@ export async function onRequestPost({ request, env }) {
         ? null
         : Number(payload.amountCents);
       result = await transferMainToVenue(env.DB, user.id, venue, amount, payload.requestId);
+    } else if (action === "transferOut") {
+      // 部分转出（钱包页）；amountCents 缺省=全额，未结算拦截同退出场馆。
+      const amount = payload?.amountCents === undefined || payload?.amountCents === null
+        ? null
+        : Number(payload.amountCents);
+      result = await transferVenueToMain(env.DB, user.id, venue, amount, payload.requestId);
     } else {
       result = await exitVenueToMain(env.DB, user.id, venue, payload.requestId);
     }

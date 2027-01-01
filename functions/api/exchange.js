@@ -7,6 +7,7 @@ import {
   getUserById,
   json,
   parseJsonBody,
+  promoExchangeGate,
   publicExchangeRequest,
   requireCgBound,
   requireNotBanned,
@@ -99,6 +100,14 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
+    const promoGate = await promoExchangeGate(env.DB, user.id);
+    if (promoGate.blocked) {
+      return apiError(
+        "PROMO_TURNOVER_REQUIRED",
+        `首充赠送 ¥${(promoGate.bonusCents / 100).toFixed(2)} 需累计流水满 ¥${(promoGate.requiredTurnoverCents / 100).toFixed(2)} 才能兑换，还差 ¥${(promoGate.remainingTurnoverCents / 100).toFixed(2)} 流水`,
+        403,
+      );
+    }
     const gate = await supportExchangeGate(env.DB, user.id);
     if (gate.blocked) {
       return apiError(

@@ -6,6 +6,7 @@ import {
   checkRateLimit,
   ensureSchema,
   json,
+  maybeFirstRechargeBonus,
   redeemOwnCard,
   requireCgBound,
   requireNotBanned,
@@ -79,13 +80,26 @@ export async function onRequestPost({ request, env }) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     return result.error;
   }
-  const state = await stateForUser(env.DB, result.user);
+  // 新人首充赠送：注册 7 天内首充每满 100 送 18（封顶 888，每账号一次，幂等）。
+  const promo = result.duplicate
+    ? null
+    : await maybeFirstRechargeBonus(env.DB, user.id, result.amountCents, "own_card", requestId, Date.now(), {
+      excludeLedgerIds: [`owncard:${requestId}`],
+    });
+  const freshUser = promo && promo.bonusCents > 0
+    ? await stateForUser(env.DB, result.user)
+    : await stateForUser(env.DB, result.user);
   return json({
-    ...state,
+    ...freshUser,
     ok: true,
     duplicate: Boolean(result.duplicate),
     amountCents: result.amountCents,
     remainingUses: result.remainingUses,
-    message: result.duplicate ? "该次充值已到账，未重复扣次" : "充值成功",
+    promoBonusCents: promo && !promo.duplicate ? promo.bonusCents : 0,
+    message: result.duplicate
+      ? "该次充值已到账，未重复扣次"
+      : promo && promo.bonusCents > 0 && !promo.duplicate
+        ? `充值成功，首充赠送 ¥${(promo.bonusCents / 100).toFixed(2)} 已到账`
+        : "充值成功",
   });
 }

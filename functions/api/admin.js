@@ -39,6 +39,10 @@ import {
   createBotBoostPlan,
   ensureBotBoostDue,
   previewBotBoost,
+  maybeFirstRechargeBonus,
+  promoAdminData,
+  setPromoConfig,
+  supportAdminUnread,
   setStagePostPinned,
   timingSafeEqual,
   validateSlotTuningPatch,
@@ -592,6 +596,12 @@ async function dashboardData(db) {
   const periods = [];
   for (const key of RANGE_KEYS) periods.push(await periodStats(db, rangeBounds(key, now)));
   const pendingExchangeCount = Number(pendingResult?.results?.[0]?.n || 0);
+  const avatarPendingRow = await db.prepare(
+    "SELECT COUNT(*) AS n FROM avatar_reviews WHERE status = 'pending'",
+  ).first().catch(() => null);
+  const avatarPendingCount = Number(avatarPendingRow?.n || 0);
+  const supportUnreadCount = await supportAdminUnread(db).catch(() => 0);
+  const promo = await promoAdminData(db).catch(() => null);
   const housePendingCents = Number(houseResult?.results?.[0]?.balance_cents || 0);
   const today = periods[0];
   const slotRoom = await slotRoomAdminData(db);
@@ -668,6 +678,9 @@ async function dashboardData(db) {
       dateKey: dateKeyShanghai(row.created_at),
     })),
     pendingExchangeCount,
+    avatarPendingCount,
+    supportUnreadCount,
+    promo,
     slotRoom,
     houseBanker: {
       balanceCents: housePendingCents,
@@ -1463,14 +1476,27 @@ async function adjustBalance(request, env, payload) {
     return apiError("STATE_CONFLICT", "余额状态已变化，请刷新后重试", 409);
   }
 
+  // 手动上分同样触发新人首充赠送；后台勾选 promoSkip 时不赠（资格用掉）。
+  let promo = null;
+  if (mode === "topup") {
+    promo = await maybeFirstRechargeBonus(env.DB, user.id, amountCents, "manual_topup", requestId, Date.now(), {
+      excludeLedgerIds: [requestId],
+      skip: payload?.promoSkip === true,
+    });
+  }
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   return json({
     ok: true,
     duplicate: false,
     user: publicAdminUser(fresh),
-    balanceAfterCents: Number(ledger.balance_after_cents || 0),
+    balanceAfterCents: Number(fresh?.balance_cents || 0),
+    promoBonusCents: promo && !promo.duplicate ? promo.bonusCents : 0,
     ...(await dashboardData(env.DB)),
-    message: mode === "topup" ? "手动上分成功，已计入充值统计" : mode === "grant" ? "余额下发成功" : "余额扣减成功",
+    message: mode === "topup"
+      ? promo && promo.bonusCents > 0 && !promo.duplicate
+        ? `手动上分成功，首充赠送 ¥${(promo.bonusCents / 100).toFixed(2)} 已到账`
+        : "手动上分成功，已计入充值统计"
+      : mode === "grant" ? "余额下发成功" : "余额扣减成功",
   });
 }
 
@@ -1759,6 +1785,18 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "announcementSet") return announcementSet(env, payload);
     if (payload?.action === "houseOpsGet") return houseOpsGet(env, payload);
     if (payload?.action === "houseOpsSet") return houseOpsSet(env, payload);
+    if (payload?.action === "promoGet") {
+      return json({ ok: true, promo: await promoAdminData(env.DB) });
+    }
+    if (payload?.action === "promoSet") {
+      const requestId = String(payload?.requestId || "").trim();
+      if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      const config = await setPromoConfig(env.DB, {
+        firstRechargeEnabled: payload?.firstRechargeEnabled,
+        signinEnabled: payload?.signinEnabled,
+      }, requestId);
+      return json({ ok: true, config, promo: await promoAdminData(env.DB), message: "活动开关已保存" });
+    }
     if (payload?.action === "stageList") {
       try { await ensureBotBoostDue(env.DB, Date.now()); } catch { /* ignore */ }
       return json({
