@@ -940,6 +940,9 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "slot_room_cycles", "bot_last_settled_at", "INTEGER");
       await addColumnIfMissing(db, "slot_room_cycles", "bot_prize_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "slot_room_cycles", "real_prize_cents", "INTEGER NOT NULL DEFAULT 0");
+      // pool-fix：净输下限自愈偏移。真实派彩远超投注时原始净输可为巨额负数，
+      // 偏移把有效净输托底到 0 起算，避免进度长期卡死；原始投注/派彩不改，后台可见。
+      await addColumnIfMissing(db, "slot_room_cycles", "net_loss_offset_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "promo_signins", "cycle_day", "INTEGER NOT NULL DEFAULT 0");
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)").run();
       await db
@@ -2434,10 +2437,53 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
  * 净输率约5%；受人机总开关/数量倍率/奖池贡献倍率影响。只推进进度与瓜分占比，
  * 不写 users/ledger/game_rounds，不产生真钱。并发靠 bot_last_settled_at 守卫。
  */
+export function slotRoomRawNetLossCents(cycle) {
+  return (Number(cycle?.total_bet_cents || 0) - Number(cycle?.total_payout_cents || 0))
+    + (Number(cycle?.bot_bet_cents || 0) - Number(cycle?.bot_payout_cents || 0));
+}
+export function slotRoomEffectiveNetLossCents(cycle) {
+  const threshold = Number(cycle?.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS);
+  const effective = slotRoomRawNetLossCents(cycle) + Number(cycle?.net_loss_offset_cents || 0);
+  return Math.max(0, Math.min(threshold, effective));
+}
+/**
+ * 奖池自愈（pool-fix）：①人机模拟数据 sanity——投注非负、派彩钳制在 [0,投注]
+ * （异常时按 95% RTP 重算）、人数钳制；②有效净输托底 0：原始净输为负时
+ * 抬高 net_loss_offset_cents 使有效净输=0，之后真实/模拟净输增量正常推进，
+ * 不再背负历史巨额负数。只改周期聚合字段，不动任何真人余额/流水。
+ */
+export async function healSlotRoomCycle(db, cycle) {
+  if (!cycle || cycle.status !== "active") return cycle;
+  let botBet = Number(cycle.bot_bet_cents || 0);
+  let botPayout = Number(cycle.bot_payout_cents || 0);
+  let participants = Number(cycle.bot_participants || 0);
+  let dirty = false;
+  if (!Number.isFinite(botBet) || botBet < 0) { botBet = 0; botPayout = 0; dirty = true; }
+  if (!Number.isFinite(botPayout) || botPayout < 0 || botPayout > botBet) {
+    botPayout = Math.round(botBet * 0.95); dirty = true;
+  }
+  if (!Number.isFinite(participants) || participants < 0 || participants > 100000) {
+    participants = Math.max(0, Math.min(100000, Math.round(participants) || 0)); dirty = true;
+  }
+  const raw = (Number(cycle.total_bet_cents || 0) - Number(cycle.total_payout_cents || 0)) + (botBet - botPayout);
+  let offset = Number(cycle.net_loss_offset_cents || 0);
+  if (!Number.isFinite(offset) || offset < 0) { offset = 0; dirty = true; }
+  if (raw + offset < 0) { offset = -raw; dirty = true; }
+  if (!dirty) return cycle;
+  await db.prepare(
+    `UPDATE slot_room_cycles SET bot_bet_cents = ?, bot_payout_cents = ?,
+       bot_participants = ?, net_loss_offset_cents = ?, updated_at = ?
+     WHERE id = ? AND status = 'active'`,
+  ).bind(botBet, botPayout, participants, offset, Date.now(), cycle.id).run();
+  return { ...cycle, bot_bet_cents: botBet, bot_payout_cents: botPayout,
+    bot_participants: participants, net_loss_offset_cents: offset };
+}
+
 export async function accrueBotSlotPool(db, nowMs = Date.now()) {
   await ensureSchema(db);
-  const cycle = await ensureSlotRoomCycle(db);
+  let cycle = await ensureSlotRoomCycle(db);
   if (!cycle || cycle.status !== "active") return { accrued: false, cycle };
+  cycle = await healSlotRoomCycle(db, cycle);
   const last = Number(cycle.bot_last_settled_at || 0);
   if (!last) {
     // 旧周期首次启用：从现在起算，不回溯补推进。
@@ -2478,8 +2524,8 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null, n
   for (let attempt = 0; attempt < 4; attempt += 1) {
     let cycle = await ensureSlotRoomCycle(db);
     if (!cycle) return null;
-    const playerNetLossCents = (Number(cycle.total_bet_cents || 0) - Number(cycle.total_payout_cents || 0))
-      + (Number(cycle.bot_bet_cents || 0) - Number(cycle.bot_payout_cents || 0));
+    cycle = await healSlotRoomCycle(db, cycle);
+    const playerNetLossCents = slotRoomEffectiveNetLossCents(cycle);
     if (cycle.status === "active" && playerNetLossCents < Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS)) {
       return null;
     }
@@ -2492,7 +2538,8 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null, n
                trigger_request_id = COALESCE(trigger_request_id, ?), updated_at = ?
            WHERE id = ? AND status = 'active'
              AND (total_bet_cents - total_payout_cents)
-               + (bot_bet_cents - bot_payout_cents) >= threshold_cents`,
+               + (bot_bet_cents - bot_payout_cents)
+               + COALESCE(net_loss_offset_cents, 0) >= threshold_cents`,
         )
         .bind(now, triggerRequestId || null, now, cycle.id)
         .run();
@@ -2577,8 +2624,8 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null, n
         cycleNo: completed.cycle_no,
         totalBetCents: Number(completed.total_bet_cents || 0),
         totalPayoutCents: Number(completed.total_payout_cents || 0),
-        playerNetLossCents: (Number(completed.total_bet_cents || 0) - Number(completed.total_payout_cents || 0))
-          + (Number(completed.bot_bet_cents || 0) - Number(completed.bot_payout_cents || 0)),
+        playerNetLossCents: slotRoomEffectiveNetLossCents(completed),
+        rawNetLossCents: slotRoomRawNetLossCents(completed),
         prizeCents: Number(completed.prize_cents || SLOT_ROOM_PRIZE_CENTS),
         botPrizeCents: Number(completed.bot_prize_cents || 0),
         realPrizeCents: Number(completed.real_prize_cents || 0),
@@ -3082,14 +3129,17 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
   const totalPayoutCents = realPayoutCents + botPayoutCents;
   const realNetLossCents = realBetCents - realPayoutCents;
   const botNetLossCents = botBetCents - botPayoutCents;
-  const playerNetLossCents = realNetLossCents + botNetLossCents;
   const thresholdCents = Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS);
   const prizeCents = Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS);
+  // 显示/触发口径钳制 [0, 门槛]；原始净输与自愈偏移仅后台展示。
+  const rawNetLossCents = realNetLossCents + botNetLossCents;
+  const netLossOffsetCents = Math.max(0, Number(cycle.net_loss_offset_cents || 0));
+  const playerNetLossCents = Math.max(0, Math.min(thresholdCents, rawNetLossCents + netLossOffsetCents));
   const myBetCents = Number(entry?.bet_cents || 0);
-  const estimatedPrizeCents =
+  const estimatedPrizeCents = Math.max(0, Math.min(prizeCents,
     totalBetCents > 0 && myBetCents > 0
-      ? Number((BigInt(prizeCents) * BigInt(myBetCents)) / BigInt(totalBetCents))
-      : 0;
+      ? Number((BigInt(prizeCents) * BigInt(Math.min(myBetCents, totalBetCents))) / BigInt(totalBetCents))
+      : 0));
   const botPlayerCount = Number(cycle.bot_participants || 0);
   return {
     cycleId: cycle.id,
@@ -3105,6 +3155,8 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
     botPayoutCents,
     realNetLossCents,
     botNetLossCents,
+    rawNetLossCents,
+    netLossOffsetCents,
     playerNetLossCents,
     remainingCents: Math.max(0, thresholdCents - playerNetLossCents),
     progressBps: Math.max(0, Math.min(10000, Math.floor((Math.max(0, playerNetLossCents) * 10000) / thresholdCents))),
@@ -3122,6 +3174,16 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
     startedAt: cycle.started_at ? new Date(Number(cycle.started_at)).toISOString() : null,
     completedAt: cycle.completed_at ? new Date(Number(cycle.completed_at)).toISOString() : null,
   };
+}
+
+// 玩家端奖池状态：只下发合并口径，不下发模拟/真实拆分与自愈字段。
+function playerSlotRoomCycle(cycle, entry = null, playerCount = 0) {
+  const pub = publicSlotRoomCycle(cycle, entry, playerCount);
+  if (!pub) return pub;
+  const { realBetCents, realPayoutCents, botBetCents, botPayoutCents, realNetLossCents,
+    botNetLossCents, rawNetLossCents, netLossOffsetCents, realPlayerCount, botPlayerCount,
+    botPrizeCents, realPrizeCents, ...rest } = pub;
+  return rest;
 }
 
 export async function slotRoomState(db, userId = null, options = {}) {
@@ -3155,12 +3217,12 @@ export async function slotRoomState(db, userId = null, options = {}) {
         : Promise.resolve(null),
     ]);
     last = {
-      ...publicSlotRoomCycle(lastCycle, lastEntry, Number(lastCount?.n || 0)),
+      ...playerSlotRoomCycle(lastCycle, lastEntry, Number(lastCount?.n || 0)),
       myPrizeCents: Number(lastPayout?.amount_cents || 0),
     };
   }
   return {
-    ...publicSlotRoomCycle(cycle, entry, Number(countRow?.n || 0)),
+    ...playerSlotRoomCycle(cycle, entry, Number(countRow?.n || 0)),
     compensation: await slotLossCompensationState(db, userId, cycle, entry),
     lastCycle: last,
   };
@@ -3168,7 +3230,7 @@ export async function slotRoomState(db, userId = null, options = {}) {
 
 export async function slotRoomAdminData(db) {
   await ensureSchema(db);
-  const cycle = await ensureSlotRoomCycle(db);
+  const cycle = await healSlotRoomCycle(db, await ensureSlotRoomCycle(db));
   const startedAt = await slotRoomStartedAt(db);
   const [entriesResult, cyclesResult, payoutsResult, countRow, unaccountedRow, compensationSummaryRow, compensationsResult] = await db.batch([
     db
