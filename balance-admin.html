@@ -172,6 +172,65 @@ details>div{padding-bottom:12px}
 <button class="main" id="adjustBtn" style="margin-top:16px">确认下发</button>
 </section>
 
+<section class="card" id="topupCard">
+<h2>💰 手动上分（玩家转账后）</h2>
+<label for="topupTarget">用户名 / UID / CG 地址</label>
+<input id="topupTarget" autocomplete="off" placeholder="填写玩家用户名、6 位 UID 或 19 位 CG 地址">
+<div class="grid">
+<div><label for="topupAmount">上分金额（元）</label><input id="topupAmount" inputmode="decimal" placeholder="例如 100"></div>
+<div><label for="topupChannel">转账渠道（可选）</label><input id="topupChannel" maxlength="40" placeholder="例如 微信 / 支付宝 / CG"></div>
+</div>
+<div class="grid">
+<div><label for="topupRef">转账单号（可选）</label><input id="topupRef" maxlength="60" placeholder="可选，便于对账"></div>
+<div><label for="topupNote">备注（可选）</label><input id="topupNote" maxlength="120" placeholder="可选"></div>
+</div>
+<button class="main" id="topupBtn" style="margin-top:16px">确认手动上分</button>
+<div class="muted" style="font-size:12px;margin-top:8px">手动上分计入充值统计（累计充值、合营存款与卡密充值同口径），有审计记录、不会重复到账。</div>
+</section>
+
+<section class="card" id="cardsCard">
+<details data-collapsible data-group-key="own-cards" open>
+<summary>🎫 卡密管理 <span class="sum-meta">· 自有卡密，替代 T3</span></summary>
+<div>
+<div class="grid">
+<div><label for="cardAmount">面额（元/次）</label><input id="cardAmount" inputmode="numeric" placeholder="例如 100"></div>
+<div><label for="cardUses">每卡次数</label><input id="cardUses" inputmode="numeric" value="1"></div>
+</div>
+<div class="grid">
+<div><label for="cardCount">生成数量</label><input id="cardCount" inputmode="numeric" placeholder="例如 50"></div>
+<div><label for="cardNote">备注 / 批次说明（可选）</label><input id="cardNote" maxlength="80" placeholder="例如 1月代理A"></div>
+</div>
+<button class="main" id="cardGenBtn" style="margin-top:14px">批量生成卡密</button>
+<div class="muted" style="font-size:12px;margin-top:8px">卡密明文<b>只在生成时显示一次</b>，服务器只存哈希，关掉就找不回来——生成后立刻复制或下载 CSV 再卖。玩家每次充值消耗 1 次、到账面额。</div>
+<div id="cardGenResult" class="hidden" style="margin-top:12px">
+<label for="cardGenText">本次生成的卡密（请立即保存）</label>
+<textarea id="cardGenText" rows="8" readonly style="width:100%;font-family:monospace;font-size:12px"></textarea>
+<div class="row" style="margin-top:8px;display:flex;gap:8px">
+<button class="subbtn" id="cardCopyBtn" type="button">复制全部</button>
+<button class="subbtn" id="cardCsvBtn" type="button">下载 CSV</button>
+</div>
+</div>
+<div id="cardStats" style="margin-top:14px"><div class="empty">正在加载卡密统计…</div></div>
+<div class="grid" style="margin-top:10px">
+<div><label for="cardFilterStatus">状态</label><select id="cardFilterStatus"><option value="">全部</option><option value="active">未用完</option><option value="used">已用完</option><option value="void">已作废</option></select></div>
+<div><label for="cardFilterAmount">面额（元，可选）</label><input id="cardFilterAmount" inputmode="numeric" placeholder="留空不限"></div>
+</div>
+<div class="grid">
+<div><label for="cardFilterBatch">批次号（可选）</label><input id="cardFilterBatch" autocomplete="off" placeholder="留空不限"></div>
+<div><label>&nbsp;</label><button class="subbtn" id="cardListBtn" type="button">查询卡密</button></div>
+</div>
+<div id="cardList" style="margin-top:10px"></div>
+<div class="row" style="display:flex;gap:8px;align-items:center;margin-top:8px">
+<button class="subbtn" id="cardPrevBtn" type="button">上一页</button>
+<div class="page-info" id="cardPageInfo">第 1 页</div>
+<button class="subbtn" id="cardNextBtn" type="button">下一页</button>
+</div>
+<h3 style="margin:16px 0 8px">最近充值记录</h3>
+<div id="cardRecords"><div class="empty">暂无记录</div></div>
+</div>
+</details>
+</section>
+
 <section class="card" id="quotaCard">
 <h2>🎁 赠送 58 扶持名额</h2>
 <label for="quotaTarget">指定用户名 / UID</label>
@@ -955,7 +1014,7 @@ function showAdmin(data){
   $("adminMain").classList.remove("hidden");
   render(data);
   loadUsers(1);
-  loadTuning();
+  loadTuning(); loadCards(1);
   loadHouseOps(null);
   loadStageAdmin(null);
   loadAnnouncement(null);
@@ -1415,6 +1474,117 @@ $("tuningResetBtn").onclick=async function(){
   }catch(e){
     showMsg(e.message+"（如网络中断，可再次点击，系统不会重复应用）",true);
   }finally{setLoading(btn,false);btn.textContent="一键全部恢复默认（100%）"}
+};
+
+/* ---------- 手动上分 + 自有卡密管理 ---------- */
+var pendingTopup=null;
+$("topupBtn").onclick=async function(){
+  var target=$("topupTarget").value.trim(),amount=$("topupAmount").value.trim(),
+      channel=$("topupChannel").value.trim(),refNo=$("topupRef").value.trim(),note=$("topupNote").value.trim();
+  if(!target||!amount){showMsg("请填写玩家和上分金额",true);return}
+  var key=JSON.stringify([target,amount,channel,refNo,note]);
+  if(!pendingTopup||pendingTopup.key!==key)pendingTopup={key:key,requestId:requestId()};
+  if(!confirm("确认给 "+target+" 手动上分 ¥"+amount+"？\n计入充值统计，请核对转账已到账。"))return;
+  var btn=this;setLoading(btn,true,"上分中…");
+  try{
+    var data=await api({action:"adjust",mode:"topup",username:target,amountYuan:amount,
+      channel:channel,refNo:refNo,note:note,requestId:pendingTopup.requestId});
+    pendingTopup=null;render(data);
+    showMsg((data.message||"上分成功")+(data.user?"："+data.user.username+" 当前余额 "+money(data.user.balanceCents):""));
+    refreshListsAfterMutation();
+  }catch(e){showMsg(e.message+"（如网络中断，可保持表单不变再次确认，不会重复到账）",true)}
+  finally{setLoading(btn,false);btn.textContent="确认手动上分"}
+};
+
+var cardState={page:1,pages:1,genCodes:[],genBatch:""};
+var pendingCardGen=null;
+function cardStatusText(st){return st==="void"?"已作废":st==="used"?"已用完":"未用完"}
+function renderCards(data){
+  if(data.stats){
+    $("cardStats").innerHTML='<div class="kv"><span class="k">未用完</span><span class="v">'+num(data.stats.unusedCount)+' 张</span></div>'
+      +'<div class="kv"><span class="k">已用完</span><span class="v">'+num(data.stats.usedCount)+' 张</span></div>'
+      +'<div class="kv"><span class="k">已作废</span><span class="v">'+num(data.stats.voidCount)+' 张</span></div>'
+      +'<div class="kv"><span class="k">剩余总价值</span><span class="v">'+money(data.stats.remainingValueCents)+'</span></div>';
+  }
+  cardState.page=num(data.page)||1;cardState.pages=num(data.pages)||1;
+  $("cardPageInfo").textContent="第 "+cardState.page+" / "+cardState.pages+" 页 · 共 "+num(data.total)+" 张";
+  var cards=data.cards||[];
+  $("cardList").innerHTML=cards.length?cards.map(function(c){
+    return '<div class="kv" style="align-items:center"><span class="k">SSS-'+num(c.amountCents)/100+'-****-'+esc(c.tail)
+      +' · '+cardStatusText(c.status)+' · 剩 '+num(c.remainingUses)+'/'+num(c.totalUses)+' 次'
+      +'<br><span class="muted" style="font-size:11px">'+esc(c.batchId)+(c.note?" · "+esc(c.note):"")+' · '+esc(fmtTime(c.createdAt))+'</span></span>'
+      +(c.status!=="void"?'<span class="v"><button class="danger smallbtn" data-card-void="'+esc(c.id)+'">作废</button></span>':"")
+      +'</div>';
+  }).join(""):'<div class="empty">暂无卡密，先在上方批量生成</div>';
+  if((data.batches||[]).length){
+    $("cardList").innerHTML+='<h3 style="margin:14px 0 8px">批次</h3>'+data.batches.map(function(b){
+      return '<div class="kv" style="align-items:center"><span class="k">'+esc(b.batchId)+' · ¥'+num(b.amountCents)/100
+        +' × '+num(b.count)+' 张 · 每卡 '+num(b.totalUses)+' 次 · 剩余 '+num(b.remainingUses)+' 次'
+        +(b.note?'<br><span class="muted" style="font-size:11px">'+esc(b.note)+'</span>':"")
+        +'</span><span class="v"><button class="danger smallbtn" data-batch-void="'+esc(b.batchId)+'">整批作废</button></span></div>';
+    }).join("");
+  }
+  var recs=data.records||[];
+  $("cardRecords").innerHTML=recs.length?recs.map(function(r){
+    return '<div class="kv"><span class="k">'+esc(r.username)+'（UID '+esc(r.uid)+'）· ****'+esc(r.tail)
+      +'<br><span class="muted" style="font-size:11px">'+esc(fmtTime(r.createdAt))+' · 充值后剩余 '+num(r.remainingAfter)+' 次</span></span>'
+      +'<span class="v">'+money(r.amountCents)+'</span></div>';
+  }).join(""):'<div class="empty">暂无充值记录</div>';
+  document.querySelectorAll("[data-card-void]").forEach(function(btn){
+    btn.onclick=function(){voidCards({cardId:btn.dataset.cardVoid},"确认作废这张卡？作废后玩家不能再充值。")};
+  });
+  document.querySelectorAll("[data-batch-void]").forEach(function(btn){
+    btn.onclick=function(){voidCards({batchId:btn.dataset.batchVoid},"确认整批作废 "+btn.dataset.batchVoid+"？该批未用次数全部失效。")};
+  });
+}
+async function loadCards(page){
+  try{
+    var data=await api({action:"cardsList",page:page||cardState.page,
+      status:$("cardFilterStatus").value,amountYuan:$("cardFilterAmount").value.trim(),
+      batchId:$("cardFilterBatch").value.trim()});
+    renderCards(data);
+  }catch(e){$("cardStats").innerHTML='<div class="empty warn">卡密加载失败：'+esc(e.message)+'</div>'}
+}
+async function voidCards(target,text){
+  if(!confirm(text))return;
+  try{
+    var data=await api(Object.assign({action:"cardsVoid",requestId:requestId(),
+      status:$("cardFilterStatus").value,page:cardState.page},target));
+    renderCards(data);showMsg(data.message||"已作废");
+  }catch(e){showMsg(e.message,true)}
+}
+$("cardListBtn").onclick=function(){loadCards(1)};
+$("cardPrevBtn").onclick=function(){if(cardState.page>1)loadCards(cardState.page-1)};
+$("cardNextBtn").onclick=function(){if(cardState.page<cardState.pages)loadCards(cardState.page+1)};
+$("cardGenBtn").onclick=async function(){
+  var amount=$("cardAmount").value.trim(),uses=$("cardUses").value.trim(),
+      count=$("cardCount").value.trim(),note=$("cardNote").value.trim();
+  if(!amount||!count){showMsg("请填写面额和生成数量",true);return}
+  if(!confirm("确认生成 "+count+" 张 ¥"+amount+" 卡密（每卡 "+(uses||1)+" 次）？\n总价值 ¥"+(Number(amount)*Number(count)*Number(uses||1))+"，明文只显示一次。"))return;
+  var key=JSON.stringify([amount,uses,count,note,Date.now()]);
+  pendingCardGen={key:key,requestId:requestId()};
+  var btn=this;setLoading(btn,true,"生成中…");
+  try{
+    var data=await api({action:"cardsGenerate",amountYuan:Number(amount),uses:Number(uses||1),
+      count:Number(count),note:note,requestId:pendingCardGen.requestId});
+    cardState.genCodes=data.codes||[];cardState.genBatch=data.batchId||"";
+    $("cardGenText").value=cardState.genCodes.join("\n");
+    $("cardGenResult").classList.remove("hidden");
+    showMsg("已生成 "+cardState.genCodes.length+" 张（批次 "+cardState.genBatch+"），请立即复制或下载保存！");
+    loadCards(1);
+  }catch(e){showMsg(e.message,true)}
+  finally{setLoading(btn,false);btn.textContent="批量生成卡密"}
+};
+$("cardCopyBtn").onclick=async function(){
+  try{await navigator.clipboard.writeText($("cardGenText").value);showMsg("卡密已复制")}
+  catch(e){$("cardGenText").select();showMsg("自动复制失败，已全选，请手动复制",true)}
+};
+$("cardCsvBtn").onclick=function(){
+  var csv="card_code,batch_id\n"+cardState.genCodes.map(function(c){return c+","+cardState.genBatch}).join("\n");
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));
+  a.download="sss-cards-"+(cardState.genBatch||"batch")+".csv";a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
 };
 
 check();

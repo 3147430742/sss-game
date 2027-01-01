@@ -1143,7 +1143,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="pp-h collapse-head" id="partnerOverviewHead">下级概览<span class="pp-arrow" id="partnerOverviewArrow">▲</span></div>
 <div id="partnerOverviewBody">
 <div class="pp-grid" id="partnerOverview"><div class="pp-empty" style="grid-column:1/-1">加载中…</div></div>
-<div class="pp-note">口径：存款 = 下级卡密充值到账；活跃 = 有游戏流水的下级；有效会员 = 本月新增且累计充值 &gt; 0。时间按上海时间自然日/月。</div>
+<div class="pp-note">口径：存款 = 下级充值到账（卡密/手动上分）；活跃 = 有游戏流水的下级；有效会员 = 本月新增且累计充值 &gt; 0。时间按上海时间自然日/月。</div>
 </div>
 <div class="pp-h collapse-head" id="partnerListHead">下级成员列表<span class="pp-arrow" id="partnerListArrow">▼</span></div>
 <div id="partnerListBody" hidden>
@@ -1175,15 +1175,15 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <section id="tab-recharge" hidden>
 <div class="panel">
 <h3>卡密充值</h3>
-<p style="font-size:12px;color:#7b7098;margin:0 0 10px">请输入卡密；<b>必须通过服务器验证才会到账，每次充值消耗 1 次，按卡密前缀面额到账</b>。</p>
-<input class="input" id="cardInput" placeholder="请输入卡密" autocomplete="off" autocapitalize="characters" spellcheck="false">
+<p style="font-size:12px;color:#7b7098;margin:0 0 10px">请输入卡密（格式 SSS-面额-XXXX-XXXX-XXXX-XXXX）；<b>服务器验证通过后到账，每次充值消耗 1 次、到账卡面额</b>。</p>
+<input class="input" id="cardInput" placeholder="SSS-100-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
 <div class="row" style="margin-top:10px">
 <button class="btn ok" id="cardSubmit" style="flex:1">立即充值</button>
 <button class="btn sec" id="serverPing" style="flex:0 0 auto">检测连接</button>
 </div>
 <div style="font-size:11.5px;color:#8a839e;margin-top:10px;line-height:1.6">
-卡密验证在服务器端完成，验证密钥不会下发到浏览器。<br>
-若充值时网络中断，请使用同一张卡密重试；同一次请求不会重复到账，成功后可继续使用剩余次数。
+卡密在服务器端验证，服务器只存卡密哈希。<br>
+若充值时网络中断，请使用同一张卡密重试；同一次请求不会重复扣次，成功后可继续使用剩余次数。
 </div>
 </div>
 
@@ -2738,23 +2738,13 @@ function rtStartRealtime(){
  window.addEventListener("focus",function(){rtCheckVersion();rtPollBalance();});
 }
 
-/* ================= 服务器端卡密验证 =================
-   浏览器只把卡密发给同站 /api/redeem；T3 密钥只存在 Cloudflare Secret 中。
-   验证成功后金额直接进入服务器账号余额。 */
+/* ================= 自有卡密充值 =================
+   浏览器只把卡密发给同站 /api/redeem；服务器只存卡密哈希并原子扣次到账。 */
 function maskCard(code){
  code=String(code||"").trim();
  if(code.indexOf("****")>=0)return code;
  if(code.length<=8)return code.slice(0,2)+"****";
  return code.slice(0,4)+"****"+code.slice(-4);
-}
-function redeemDeviceId(){
- var id="";
- try{id=localStorage.getItem("SSS_DEVICE_ID")||"";}catch(e){}
- if(!id){
- id="web-"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);
- try{localStorage.setItem("SSS_DEVICE_ID",id);}catch(e){}
- }
- return id;
 }
 function newRequestId(){
  try{
@@ -2806,55 +2796,17 @@ async function rechargeCard(){
  var btn=$("cardSubmit"),old=btn.textContent;
  btn.disabled=true;btn.textContent="服务器验证中…";
  try{
- var prepared=await apiRequest("/api/redeem",{
+ var result=await apiRequest("/api/redeem",{
  method:"POST",
  headers:{"Content-Type":"application/json"},
- body:JSON.stringify({action:"prepare",code:code,deviceId:redeemDeviceId(),requestId:requestId})
+ body:JSON.stringify({code:code,requestId:requestId})
  });
- var result=prepared;
- if(prepared&&prepared.relay){
- var relayResponses=[],relayStatuses=[];
- async function relayTry(urls,params){
- for(var ui=0;ui<(urls||[]).length;ui++){
- try{
- var controller=window.AbortController?new AbortController():null;
- var timer=controller?setTimeout(function(){controller.abort();},5000):null;
- var relayResponse=await fetch(urls[ui],{
- method:"POST",
- headers:{"Content-Type":"application/x-www-form-urlencoded"},
- body:new URLSearchParams(params||{}),
- signal:controller?controller.signal:undefined
- });
- if(timer)clearTimeout(timer);
- var relayBody=await relayResponse.text();
- relayStatuses.push(relayResponse.status);
- if(relayResponse.status<500&&relayBody){return relayBody;}
- }catch(relayErr){relayStatuses.push("NET");}
- }
- return "";
- }
- var relayVariants=(prepared.variants&&prepared.variants.length)?prepared.variants:[{id:"std",urls:prepared.urls,params:prepared.params}];
- for(var vi=0;vi<relayVariants.length;vi++){
- var variantText=await relayTry(relayVariants[vi].urls,relayVariants[vi].params);
- if(variantText){relayResponses.push({variantId:relayVariants[vi].id,text:variantText});}
- if(variantText&&variantText.trim().length>=40){break;}
- }
- result=await apiRequest("/api/redeem",{
- method:"POST",
- headers:{"Content-Type":"application/json"},
- body:JSON.stringify({
- action:"complete",code:code,deviceId:redeemDeviceId(),requestId:requestId,
- responses:relayResponses,
- relayError:relayResponses.length?"":("T3_RELAY_"+relayStatuses.join("-"))
- })
- });
- }
  delete pending[localKey];savePendingRedeems(pending);
  applyServerState(result);
  $("cardInput").value="";
- toast("充值成功","到账 "+fmtY(Number(result.amountCents||0)/100)+" · 已进入服务器余额",2600);
+ toast("充值成功","到账 "+fmtY(Number(result.amountCents||0)/100)+" · 本卡剩余 "+Number(result.remainingUses||0)+" 次",3000);
  }catch(e){
- if(e.code==="USED"||e.code==="BAD_CARD"||e.code==="INVALID"||e.code==="NO_AMOUNT"){
+ if(["BAD_CARD","INVALID_CARD","CARD_VOID","CARD_USED"].indexOf(e.code)>=0){
  delete pending[localKey];savePendingRedeems(pending);
  }
  if(e.code==="UNAUTHORIZED"){
@@ -6776,6 +6728,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-dtvoice-fix";</script>
+<script>window.SSS_BUILD="20270101-own-cards";</script>
 </body>
 </html>
