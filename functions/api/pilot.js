@@ -419,49 +419,61 @@ export function pilotDisplayBets(row, now, opts = {}) {
   return top;
 }
 
+let pilotBetsCache = { key: "", rows: null, expiresAt: 0 };
+let pilotHistoryCache = { key: "", rows: null };
+const pilotMyHistoryCache = new Map();
 async function buildState(db, user, now, row) {
   const roundNo = Number(row.round_no);
   const phase = phaseOf(row, now);
   const crashed = phase === "crashed";
-  const [betsRes, myRes, myHistoryRes, freshUser] = await Promise.all([
-    db
-      .prepare(
-        `SELECT b.*, u.username, u.display_name, u.avatar_data, u.uid FROM pilot_bets b JOIN users u ON u.id = b.user_id
-         WHERE b.round_no = ? AND b.status != 'cancelled' ORDER BY b.amount_cents DESC, b.created_at LIMIT 50`,
-      )
-      .bind(roundNo)
-      .all(),
+  // D1 读优化：全桌注单列表800ms缓存、历史爆点按局缓存、我的历史按局缓存。
+  const betsKey = `${roundNo}:${phase}`;
+  const betsCached = pilotBetsCache.key === betsKey && pilotBetsCache.expiresAt > now;
+  const myHistKey = user ? `${roundNo}:${user.id}` : "";
+  const [betsRes, myRes, myHistoryRes] = await Promise.all([
+    betsCached ? Promise.resolve({ results: pilotBetsCache.rows })
+      : db.prepare(
+          `SELECT b.*, u.username, u.display_name, u.avatar_data, u.uid FROM pilot_bets b JOIN users u ON u.id = b.user_id
+           WHERE b.round_no = ? AND b.status != 'cancelled' ORDER BY b.amount_cents DESC, b.created_at LIMIT 50`,
+        ).bind(roundNo).all(),
     user
       ? db.prepare("SELECT * FROM pilot_bets WHERE round_no = ? AND user_id = ? ORDER BY slot").bind(roundNo, user.id).all()
       : Promise.resolve({ results: [] }),
-    user
-      ? db
-          .prepare(
+    user && pilotMyHistoryCache.has(myHistKey)
+      ? Promise.resolve({ results: pilotMyHistoryCache.get(myHistKey) })
+      : user
+        ? db.prepare(
             `SELECT b.*, r.crash_x10000 FROM pilot_bets b JOIN pilot_rounds r ON r.round_no = b.round_no
              WHERE b.user_id = ? AND b.status IN ('cashed','lost')
              ORDER BY b.round_no DESC, b.slot LIMIT 20`,
-          )
-          .bind(user.id)
-          .all()
-      : Promise.resolve({ results: [] }),
-    user ? getUserById(db, user.id) : Promise.resolve(null),
+          ).bind(user.id).all()
+        : Promise.resolve({ results: [] }),
   ]);
+  if (!betsCached) pilotBetsCache = { key: betsKey, rows: betsRes?.results || [], expiresAt: now + 800 };
+  if (user && !pilotMyHistoryCache.has(myHistKey)) {
+    if (pilotMyHistoryCache.size > 500) pilotMyHistoryCache.clear();
+    pilotMyHistoryCache.set(myHistKey, myHistoryRes?.results || []);
+  }
   // 历史倍数条：最近 20 局爆点（行存在用行内值，空局用确定性派生）。
   const historyNos = [];
   const histStart = crashed ? roundNo : roundNo - 1;
   for (let n = histStart; n >= Math.max(1, histStart - 19); n -= 1) historyNos.push(n);
-  const historyRows = historyNos.length
-    ? (await db
-        .prepare(`SELECT round_no, crash_x10000 FROM pilot_rounds WHERE round_no IN (${historyNos.map(() => "?").join(",")})`)
-        .bind(...historyNos)
-        .all())?.results || []
-    : [];
+  const historyKey = historyNos.join(",");
+  const historyRows = pilotHistoryCache.key === historyKey
+    ? pilotHistoryCache.rows
+    : historyNos.length
+      ? (await db
+          .prepare(`SELECT round_no, crash_x10000 FROM pilot_rounds WHERE round_no IN (${historyNos.map(() => "?").join(",")})`)
+          .bind(...historyNos)
+          .all())?.results || []
+      : [];
+  pilotHistoryCache = { key: historyKey, rows: historyRows };
   const rowCrash = new Map(historyRows.map((r) => [Number(r.round_no), Number(r.crash_x10000)]));
   const history = [];
   for (const n of historyNos) {
     history.push({ roundNo: n, crashX: (rowCrash.get(n) ?? (await derivedCrashX10000(db, n))) / 10000 });
   }
-  const wallets = freshUser ? await getWallets(db, freshUser) : null;
+  const wallets = user ? await getWallets(db, user) : null;
   const botControl = await getBotControl(db);
   const displayBets = pilotDisplayBets(row, now,
     { enabled: botControl.enabled && botControl.games.pilot, countScale: botControl.countScale });
@@ -496,7 +508,7 @@ async function buildState(db, user, now, row) {
     })),
     history,
     authenticated: Boolean(user),
-    user: freshUser ? { ...publicUser(freshUser), wallets } : null,
+    user: user ? { ...publicUser(user), wallets } : null,
     wallets,
     venue: "pilot",
     balanceCents: wallets ? wallets.venues.pilot.balanceCents : 0,

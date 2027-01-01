@@ -68,7 +68,8 @@ export async function onRequestGet({ request, env }) {
     }
     const { user, error } = await requireUser(env, request);
     if (error) return error;
-    return json({ ok: true, ...(await supportPlayerState(env.DB, user)) });
+    const sinceMs = Math.max(0, Number(url.searchParams.get("since") || 0) || 0);
+    return json({ ok: true, ...(await supportPlayerState(env.DB, user, sinceMs)) });
   } catch (error) {
     if (error?.code && error?.status) return apiError(error.code, error.message, error.status);
     return apiError("SERVER_ERROR", "客服读取失败，请稍后再试", 500);

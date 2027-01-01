@@ -1761,6 +1761,16 @@ export async function onRequestGet({ request, env }) {
   }
 }
 
+let dashboardCache = null;
+const DASHBOARD_MUTATING_ACTIONS = new Set([
+  "adjust", "userBan", "userUnban", "userClearBalance", "cardsGenerate", "cardsVoid",
+  "exchangeProcess", "houseSettle", "supportQuota", "slotTuningSet", "announcementSet",
+  "houseOpsSet", "promoSet", "botSpeechSettings", "botSpeechTemplateSave",
+  "botSpeechTemplateDelete", "botSpeechRestoreDefault", "botSpeechPublish",
+  "stagePinPost", "botBoostCreate", "botBoostCancel", "botStageSet", "botControlSet",
+  "avatarReview", "stageDeletePost", "stageDeleteComment",
+]);
+
 export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
@@ -1771,8 +1781,15 @@ export async function onRequestPost({ request, env }) {
 
     const { error } = await requireAdmin(env, request);
     if (error) return error;
+    // D1 读优化：dashboard 全表聚合（5个周期+待办+奖池）缓存15秒；
+    // 任何资金/运营写动作先失效缓存，后台操作后刷新看到最新值。
+    if (DASHBOARD_MUTATING_ACTIONS.has(payload?.action)) dashboardCache = null;
     if (payload?.action === "dashboard") {
-      return json({ ok: true, authenticated: true, ...(await dashboardData(env.DB)) });
+      if (dashboardCache && dashboardCache.expiresAt > Date.now())
+        return json({ ok: true, authenticated: true, ...dashboardCache.data });
+      const data = await dashboardData(env.DB);
+      dashboardCache = { data, expiresAt: Date.now() + 15000 };
+      return json({ ok: true, authenticated: true, ...data });
     }
     if (payload?.action === "search") return searchUsers(env, payload);
     if (payload?.action === "users") return listUsers(env, payload);

@@ -87,6 +87,7 @@ export async function ensureBaccaratSchema(db) {
         settled_at INTEGER
       )`),
       db.prepare("CREATE INDEX IF NOT EXISTS idx_baccarat_rounds_status_settle ON baccarat_rounds(status, settle_at)"),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_baccarat_rounds_status_round ON baccarat_rounds(status, round_no DESC)"),
       db.prepare(`CREATE TABLE IF NOT EXISTS baccarat_bets (
         id TEXT PRIMARY KEY,
         round_no INTEGER NOT NULL,
@@ -257,8 +258,11 @@ export async function ensureBaccaratRound(db, roundNo, now, randomInt = secureRa
 }
 
 /** 庄家当日（上海日期）净额，与龙虎共用 house_banker_ledger，排除标记已结算。 */
-export async function baccaratHouseDailyNetCents(db, now) {
+let bacHouseNetCache = { key: "", value: 0, expiresAt: 0 };
+export async function baccaratHouseDailyNetCents(db, now, cached = false) {
   const { start, end } = shanghaiDateBounds(shanghaiDateKey(now));
+  if (cached && bacHouseNetCache.key === String(start) && bacHouseNetCache.expiresAt > now)
+    return bacHouseNetCache.value;
   const row = await db
     .prepare(
       `SELECT COALESCE(SUM(delta_cents), 0) AS net FROM house_banker_ledger
@@ -269,7 +273,9 @@ export async function baccaratHouseDailyNetCents(db, now) {
     )
     .bind(start, end)
     .first();
-  return Number(row?.net || 0);
+  const net = Number(row?.net || 0);
+  if (cached) bacHouseNetCache = { key: String(start), value: net, expiresAt: now + 20000 };
+  return net;
 }
 
 async function settleOneRound(db, round, now) {
@@ -481,25 +487,25 @@ export function baccaratDisplayBets(roundNo, result = null, offsetMs = Infinity,
   return top;
 }
 
+let bacRoadCache = { rows: null, expiresAt: 0 };
+const bacLastMineCache = new Map();
 async function buildState(db, user, now, roundRow) {
   const info = baccaratPhase(now);
   const roundNo = info.roundNo;
-  const [totalsResult, myBetsResult, roadResult, lastResult, freshUser, houseDailyNet, participantsResult] = await Promise.all([
+  const roadCached = bacRoadCache.rows && bacRoadCache.expiresAt > now;
+  const [totalsResult, myBetsResult, roadResult, houseDailyNet, participantsResult] = await Promise.all([
     db.prepare(
       `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
        FROM baccarat_bets WHERE round_no = ? AND status IN ('active','paid') GROUP BY zone`,
     ).bind(roundNo).all(),
     db.prepare("SELECT * FROM baccarat_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
       .bind(roundNo, user.id).all(),
-    db.prepare(
-      `SELECT round_no, outcome, player_point, banker_point, player_pair, banker_pair
-       FROM baccarat_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30`,
-    ).all(),
-    db.prepare(
-      "SELECT round_no, outcome FROM baccarat_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 1",
-    ).first(),
-    getUserById(db, user.id),
-    baccaratHouseDailyNetCents(db, now),
+    roadCached ? Promise.resolve({ results: bacRoadCache.rows })
+      : db.prepare(
+          `SELECT round_no, outcome, player_point, banker_point, player_pair, banker_pair
+           FROM baccarat_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30`,
+        ).all(),
+    baccaratHouseDailyNetCents(db, now, true),
     db.prepare(
       "SELECT COUNT(DISTINCT user_id) AS people FROM baccarat_bets WHERE round_no = ? AND status IN ('active','paid')",
     ).bind(roundNo).first(),
@@ -517,6 +523,8 @@ async function buildState(db, user, now, roundRow) {
     if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] += bet.amountCents;
   }
 
+  if (!roadCached) bacRoadCache = { rows: roadResult?.results || [], expiresAt: now + 15000 };
+  const lastResult = (roadResult?.results || [])[0] || null;
   // 路单：近 30 局已结算结果（升序），含点数与对子标记供前端画路。
   const road = (roadResult?.results || [])
     .map((row) => ({
@@ -530,7 +538,10 @@ async function buildState(db, user, now, roundRow) {
     .reverse();
 
   let lastSettled = null;
-  if (lastResult) {
+  const lastMineKey = lastResult ? `${lastResult.round_no}:${user.id}` : "";
+  if (lastResult && bacLastMineCache.has(lastMineKey)) {
+    lastSettled = bacLastMineCache.get(lastMineKey);
+  } else if (lastResult) {
     const mine = await db
       .prepare(
         `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
@@ -555,6 +566,8 @@ async function buildState(db, user, now, roundRow) {
       myPayoutCents: Number(mine?.payout || 0),
       myTotalsByZone,
     };
+    if (bacLastMineCache.size > 500) bacLastMineCache.clear();
+    bacLastMineCache.set(lastMineKey, lastSettled);
   }
 
   const fullResult = roundRow ? roundResultOf(roundRow) : null;
@@ -588,7 +601,7 @@ async function buildState(db, user, now, roundRow) {
     tableCounts[z] = counts[z] + displayCounts[z];
   }
   const tableTotalCents = Object.values(tableTotals).reduce((a, b) => a + b, 0);
-  const wallets = await getWallets(db, freshUser || user);
+  const wallets = await getWallets(db, user);
   const risk = dtRiskTier(houseDailyNet);
   return {
     serverNow: now,
@@ -631,7 +644,7 @@ async function buildState(db, user, now, roundRow) {
     winKeys: result ? result.winKeys : null,
     road,
     lastSettled,
-    user: { ...publicUser(freshUser || user), wallets },
+    user: { ...publicUser(user), wallets },
     wallets,
     venue: "live",
     balanceCents: wallets.venues.live.balanceCents,

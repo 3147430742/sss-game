@@ -49,6 +49,12 @@ export async function onRequestGet({ request, env }) {
     await ensureSchema(env.DB);
     const user = await getSessionUser(env.DB, request);
     const url = new URL(request.url);
+    // D1 读优化：主页爆奖滚动条轻量模式，只查爆奖(缓存)+公告，不跑信息流/懒生成。
+    if (url.searchParams.get("ticker") === "1") {
+      const [wins, announcement] = await Promise.all([bigWins(env.DB, 30), getAnnouncement(env.DB)]);
+      return json({ ok: true, bigWins: wins, announcement,
+        displayActivity: displayActivity(Date.now(), 20, (await getBotControl(env.DB)).activityScale) });
+    }
     const { limit, offset } = pageParams(url);
     // 伪真人人机懒生成（限频幂等）；失败不影响信息流读取。
     try { await ensureBotStageActivity(env.DB, Date.now()); } catch { /* ignore */ }

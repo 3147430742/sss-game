@@ -180,8 +180,13 @@ export async function ensureDtRound(db, roundNo, now, randomInt = secureRandomIn
 }
 
 /** 庄家当日（上海日期）净额，排除后台“标记已结算”的 settlement 明细。 */
-export async function dtHouseDailyNetCents(db, now) {
+let dtHouseNetCache = { key: "", value: 0, expiresAt: 0 };
+export async function dtHouseDailyNetCents(db, now, cached = false) {
   const { start, end } = shanghaiDateBounds(shanghaiDateKey(now));
+  // D1 读优化：state 轮询走20秒缓存（当日庄家账本汇总不再每轮扫）；
+  // 下注/敞口判定不传 cached，仍直读最新值。
+  if (cached && dtHouseNetCache.key === String(start) && dtHouseNetCache.expiresAt > now)
+    return dtHouseNetCache.value;
   const row = await db
     .prepare(
       `SELECT COALESCE(SUM(delta_cents), 0) AS net FROM house_banker_ledger
@@ -192,7 +197,9 @@ export async function dtHouseDailyNetCents(db, now) {
     )
     .bind(start, end)
     .first();
-  return Number(row?.net || 0);
+  const net = Number(row?.net || 0);
+  if (cached) dtHouseNetCache = { key: String(start), value: net, expiresAt: now + 20000 };
+  return net;
 }
 
 async function settleOneRound(db, round, now) {
@@ -429,10 +436,13 @@ export function dtDisplayBets(roundNo, outcome = null, offsetMs = Infinity, opts
   return top;
 }
 
+let dtRoadCache = { rows: null, expiresAt: 0 };
+const dtLastMineCache = new Map();
 async function buildState(db, user, now, roundRow) {
   const info = dtPhase(now);
   const roundNo = info.roundNo;
-  const [totalsResult, myBetsResult, roadResult, lastResult, freshUser, houseDailyNet, participantsResult] = await Promise.all([
+  const roadCached = dtRoadCache.rows && dtRoadCache.expiresAt > now;
+  const [totalsResult, myBetsResult, roadResult, houseDailyNet, participantsResult] = await Promise.all([
     db
       .prepare(
         `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
@@ -444,18 +454,11 @@ async function buildState(db, user, now, roundRow) {
       .prepare("SELECT * FROM dt_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
       .bind(roundNo, user.id)
       .all(),
-    db
-      .prepare(
-        "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30",
-      )
-      .all(),
-    db
-      .prepare(
-        "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 1",
-      )
-      .first(),
-    getUserById(db, user.id),
-    dtHouseDailyNetCents(db, now),
+    roadCached ? Promise.resolve({ results: dtRoadCache.rows })
+      : db.prepare(
+          "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30",
+        ).all(),
+    dtHouseDailyNetCents(db, now, true),
     // 本局参与人数（真人去重）；龙虎斗不设参与人数上限，只保留全桌金额/敞口限额。
     db
       .prepare(
@@ -477,13 +480,18 @@ async function buildState(db, user, now, roundRow) {
     if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] += bet.amountCents;
   }
 
+  if (!roadCached) dtRoadCache = { rows: roadResult?.results || [], expiresAt: now + 15000 };
+  const lastResult = (roadResult?.results || [])[0] || null;
   // 路单只含已落库已结算局（无人观看的局不落库，可能跳号），按局号升序。
   const road = (roadResult?.results || [])
     .map((row) => ({ roundNo: Number(row.round_no), outcome: row.outcome }))
     .reverse();
 
   let lastSettled = null;
-  if (lastResult) {
+  const lastMineKey = lastResult ? `${lastResult.round_no}:${user.id}` : "";
+  if (lastResult && dtLastMineCache.has(lastMineKey)) {
+    lastSettled = dtLastMineCache.get(lastMineKey);
+  } else if (lastResult) {
     const mine = await db
       .prepare(
         `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
@@ -508,9 +516,11 @@ async function buildState(db, user, now, roundRow) {
       myPayoutCents: Number(mine?.payout || 0),
       myTotalsByZone,
     };
+    if (dtLastMineCache.size > 500) dtLastMineCache.clear();
+    dtLastMineCache.set(lastMineKey, lastSettled);
   }
 
-  const wallets = await getWallets(db, freshUser || user);
+  const wallets = await getWallets(db, user);
   const outcomeRevealed = Boolean(roundRow && info.offsetMs >= DT_OUTCOME_OFFSET_MS);
   const partialCards = roundRow && info.offsetMs >= DT_REVEAL_OFFSET_MS ? {
     dragon: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.dragon ? makeCard(roundRow.dragon_rank, roundRow.dragon_suit) : null,
@@ -579,7 +589,7 @@ async function buildState(db, user, now, roundRow) {
     outcomeName: outcomeRevealed ? OUTCOME_NAMES[roundRow.outcome] : null,
     road,
     lastSettled,
-    user: { ...publicUser(freshUser || user), wallets },
+    user: { ...publicUser(user), wallets },
     wallets,
     venue: "live",
     balanceCents: wallets.venues.live.balanceCents,

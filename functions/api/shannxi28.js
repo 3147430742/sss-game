@@ -218,8 +218,11 @@ export async function ensureSxRound(db, periodNo, now) {
 }
 
 /** 庄家今日（上海）shannxi28 净额 = 已结算局流水-派彩。 */
-export async function sxHouseDailyNetCents(db, now) {
+let sxHouseNetCache = { key: "", value: 0, expiresAt: 0 };
+export async function sxHouseDailyNetCents(db, now, cached = false) {
   const { start, end } = shanghaiDateBounds(shanghaiDateKey(now));
+  if (cached && sxHouseNetCache.key === String(start) && sxHouseNetCache.expiresAt > now)
+    return sxHouseNetCache.value;
   const row = await db
     .prepare(
       `SELECT COALESCE(SUM(bet_cents - win_cents),0) AS net FROM game_rounds
@@ -227,7 +230,9 @@ export async function sxHouseDailyNetCents(db, now) {
     )
     .bind(start, end)
     .first();
-  return Number(row?.net || 0);
+  const net = Number(row?.net || 0);
+  if (cached) sxHouseNetCache = { key: String(start), value: net, expiresAt: now + 20000 };
+  return net;
 }
 
 async function settleSxRound(db, row, now) {
@@ -402,10 +407,11 @@ export function sxDisplayBets(periodNo, attrs = null, offsetMs = Infinity, opts 
   return top;
 }
 
+let sxPastCache = { periodNo: -1, past: null };
 async function buildState(db, user, now, row) {
   const info = sxPhase(now);
   const periodNo = info.periodNo;
-  const [totalsRes, myRes, freshUser, houseDailyNet] = await Promise.all([
+  const [totalsRes, myRes, houseDailyNet] = await Promise.all([
     db.prepare(
       `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
        FROM sx28_bets WHERE period_no = ? AND status IN ('active','paid') GROUP BY zone`,
@@ -413,8 +419,7 @@ async function buildState(db, user, now, row) {
     user
       ? db.prepare("SELECT * FROM sx28_bets WHERE period_no = ? AND user_id = ? ORDER BY created_at, id").bind(periodNo, user.id).all()
       : Promise.resolve({ results: [] }),
-    user ? getUserById(db, user.id) : Promise.resolve(null),
-    sxHouseDailyNetCents(db, now),
+    sxHouseDailyNetCents(db, now, true),
   ]);
   const totals = {};
   const counts = {};
@@ -428,19 +433,24 @@ async function buildState(db, user, now, row) {
     if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] = (myTotals[bet.zone] || 0) + bet.amountCents;
   }
   // 路单最近 30 期 + 冷热/遗漏（近 100 期）：确定性号码，行内覆盖优先。
+  // D1 读优化：近100期按期号缓存（号码确定性不变），不再每轮查100行。
+  const pastCached = sxPastCache.periodNo === periodNo ? sxPastCache.past : null;
   const roadNos = [];
   for (let n = periodNo - 1; n >= Math.max(1, periodNo - 100); n -= 1) roadNos.push(n);
   const rowMap = new Map();
-  if (roadNos.length) {
+  if (!pastCached && roadNos.length) {
     const rows = (await db.prepare(
       `SELECT period_no, d1, d2, d3 FROM sx28_rounds WHERE period_no IN (${roadNos.map(() => "?").join(",")})`,
     ).bind(...roadNos).all())?.results || [];
     for (const r of rows) rowMap.set(Number(r.period_no), [Number(r.d1), Number(r.d2), Number(r.d3)]);
   }
-  const past = [];
-  for (const n of roadNos) {
-    const digits = rowMap.get(n) || (await derivedDigits(db, n));
-    past.push({ periodNo: n, digits, attrs: sxAttrs(digits) });
+  const past = pastCached || [];
+  if (!pastCached) {
+    for (const n of roadNos) {
+      const digits = rowMap.get(n) || (await derivedDigits(db, n));
+      past.push({ periodNo: n, digits, attrs: sxAttrs(digits) });
+    }
+    sxPastCache = { periodNo, past };
   }
   const road = past.slice(0, 30).reverse().map((p) => ({
     periodNo: p.periodNo, digits: p.digits, sum: p.attrs.sum,
@@ -521,7 +531,7 @@ async function buildState(db, user, now, row) {
   const revealedDigits = digits.map((d, i) => (i < info.revealedCount ? d : null));
   const fullyRevealed = info.phase === "settling";
   const housePaused = houseDailyNet <= -SX_HOUSE_DAILY_LOSS_LIMIT_CENTS;
-  const wallets = freshUser ? await getWallets(db, freshUser) : null;
+  const wallets = user ? await getWallets(db, user) : null;
   return {
     serverNow: now,
     periodNo,
@@ -544,7 +554,7 @@ async function buildState(db, user, now, row) {
     road, lastSettled, history20,
     stats: { hotSums, coldSums, omission, samplePeriods: past.length },
     authenticated: Boolean(user),
-    user: freshUser ? { ...publicUser(freshUser), wallets } : null,
+    user: user ? { ...publicUser(user), wallets } : null,
     wallets,
     venue: "lottery",
     balanceCents: wallets ? wallets.venues.lottery.balanceCents : 0,
