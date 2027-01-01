@@ -7,7 +7,10 @@ import {
   ensureSchema,
   getAnnouncement,
   getSlotTuning,
+  generateOwnCards,
   grantSupportQuota,
+  ownCardsAdminData,
+  voidOwnCards,
   houseOpsAdminData,
   setAnnouncement,
   setHouseAutoOpsEnabled,
@@ -415,6 +418,9 @@ function publicLedgerRow(row) {
   if (row.type === "redeem" && metadata.cardMask) {
     note = [note, `卡密 ${metadata.cardMask}`].filter(Boolean).join(" · ");
   }
+  if (row.type === "redeem" && metadata.source === "manual_topup") {
+    note = ["手动上分", metadata.channel, metadata.refNo, note].filter(Boolean).join(" · ");
+  }
   return {
     id: row.id,
     type: row.type,
@@ -739,6 +745,11 @@ async function findAdminUser(db, username) {
   const text = String(username || "").trim();
   if (/^\d{6}$/.test(text)) {
     return db.prepare("SELECT * FROM users WHERE uid = ?").bind(text).first();
+  }
+  if (text.length === 19 && !/\s/.test(text)) {
+    const byCg = await db.prepare("SELECT * FROM users WHERE cg_address_key = ?")
+      .bind(text.toLowerCase()).first();
+    if (byCg) return byCg;
   }
   const check = validateUsername(text);
   if (!check.ok) return null;
@@ -1257,25 +1268,30 @@ function parseAmountCents(value) {
 
 async function adjustBalance(request, env, payload) {
   const targetText = String(payload?.uid || payload?.username || "").trim();
-  if (!/^\d{6}$/.test(targetText) && !validateUsername(targetText).ok) {
-    return apiError("BAD_USERNAME", "请填写正确的指定用户名或 6 位 UID", 400);
+  const isCg = targetText.length === 19 && !/\s/.test(targetText);
+  if (!/^\d{6}$/.test(targetText) && !isCg && !validateUsername(targetText).ok) {
+    return apiError("BAD_USERNAME", "请填写正确的用户名、6 位 UID 或 19 位 CG 地址", 400);
   }
-  const mode = payload?.mode === "deduct" ? "deduct" : payload?.mode === "grant" ? "grant" : "";
-  if (!mode) return apiError("BAD_MODE", "请选择下发或扣减", 400);
+  const mode = ["deduct", "grant", "topup"].includes(payload?.mode) ? payload.mode : "";
+  if (!mode) return apiError("BAD_MODE", "请选择手动上分、下发或扣减", 400);
   const amountCents = parseAmountCents(payload?.amountYuan);
   if (!amountCents) return apiError("BAD_AMOUNT", "金额需为大于 0 的数字，最多两位小数，单次不超过 ¥1,000,000", 400);
   const requestId = String(payload?.requestId || "").trim();
   if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
   const note = String(payload?.note || "").trim().slice(0, 120);
-  const deltaCents = mode === "grant" ? amountCents : -amountCents;
-  const ledgerType = mode === "grant" ? "admin_grant" : "admin_deduct";
+  const deltaCents = mode === "deduct" ? -amountCents : amountCents;
+  // 手动上分记 type='redeem'（metadata.source=manual_topup），与卡密充值同口径：
+  // 计入累计充值、合营存款、自动奖励下级充值统计。
+  const ledgerType = mode === "topup" ? "redeem" : mode === "grant" ? "admin_grant" : "admin_deduct";
+  const channel = String(payload?.channel || "").trim().slice(0, 40);
+  const refNo = String(payload?.refNo || "").trim().slice(0, 60);
 
   if (!(await checkRateLimit(env.DB, request, "admin-adjust", 120, 10 * 60 * 1000))) {
     return apiError("RATE_LIMIT", "下发操作过于频繁，请稍后再试", 429);
   }
 
   const user = await findAdminUser(env.DB, targetText);
-  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名或 UID", 404);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名、UID 或 CG 地址", 404);
 
   const existing = await env.DB
     .prepare("SELECT * FROM ledger WHERE id = ?")
@@ -1294,7 +1310,7 @@ async function adjustBalance(request, env, payload) {
         user: publicAdminUser(fresh),
         balanceAfterCents: Number(existing.balance_after_cents || 0),
         ...(await dashboardData(env.DB)),
-        message: "该下发请求已处理，未重复到账",
+        message: "该请求已处理，未重复到账",
       });
     }
     return apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409);
@@ -1305,7 +1321,9 @@ async function adjustBalance(request, env, payload) {
   }
 
   const now = Date.now();
-  const metadata = JSON.stringify({ note, mode, admin: true });
+  const metadata = JSON.stringify(mode === "topup"
+    ? { note, mode, admin: true, source: "manual_topup", channel, refNo }
+    : { note, mode, admin: true });
   await env.DB.batch([
     env.DB
       .prepare(
@@ -1343,7 +1361,7 @@ async function adjustBalance(request, env, payload) {
     user: publicAdminUser(fresh),
     balanceAfterCents: Number(ledger.balance_after_cents || 0),
     ...(await dashboardData(env.DB)),
-    message: mode === "grant" ? "余额下发成功" : "余额扣减成功",
+    message: mode === "topup" ? "手动上分成功，已计入充值统计" : mode === "grant" ? "余额下发成功" : "余额扣减成功",
   });
 }
 
@@ -1527,6 +1545,22 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "userDetail") return userDetail(env, payload);
     if (payload?.action === "exportCsv") return exportCsv(request, env, payload);
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
+    if (payload?.action === "cardsGenerate") {
+      if (!(await checkRateLimit(env.DB, request, "admin-cards-gen", 60, 10 * 60 * 1000))) {
+        return apiError("RATE_LIMIT", "生成卡密过于频繁，请稍后再试", 429);
+      }
+      const result = await generateOwnCards(env.DB, payload);
+      if (result.error) return result.error;
+      return json({ ok: true, ...result, message: "卡密已生成，明文只显示这一次，请立即复制或下载保存" });
+    }
+    if (payload?.action === "cardsList") {
+      return json({ ok: true, ...(await ownCardsAdminData(env.DB, payload)) });
+    }
+    if (payload?.action === "cardsVoid") {
+      const result = await voidOwnCards(env.DB, payload);
+      if (result.error) return result.error;
+      return json({ ok: true, ...result, ...(await ownCardsAdminData(env.DB, payload)), message: "已作废" });
+    }
     if (payload?.action === "exchangeProcess") return processExchange(request, env, payload);
     if (payload?.action === "houseSettle") return settleHouseBanker(request, env, payload);
     if (payload?.action === "supportQuota") return grantQuota(request, env, payload);
