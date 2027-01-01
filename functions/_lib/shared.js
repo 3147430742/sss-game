@@ -2,7 +2,7 @@
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
 import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
-  botById, botCommentText, botEngagementPlan, botJoinedDays, botRng, botStageSpec, isBotId, pickRoundBots,
+  botBigWinSpec, botById, botCommentText, botEngagementPlan, botImpliedStats, botJoinedDays, botRng, botStakeCents, botStageSpec, isBotId, pickRoundBots,
 } from "./bots.js";
 export { BOT_PROFILES, botById, isBotId };
 
@@ -4564,10 +4564,8 @@ export function displayActivity(nowMs, limit = 12) {
   const items = [];
   for (let i = 0; i < limit; i += 1) {
     const [game, gameName] = games[Math.floor(rng() * games.length)];
-    const betCents = displayBotAmountCents(rng);
-    const mult = [1.95, 2.5, 3.6, 4.2, 8, 11, 19, 25, 50][Math.floor(rng() * 9)];
-    const payoutCents = Math.max(100000, Math.round(betCents * mult / 100) * 100);
-    const profile = BOT_PROFILES[Math.floor(rng() * BOT_PROFILES.length)];
+    // 爆奖人机与 VIP 对应：VIP>=2、注额在单注层内、派彩>=1000（botBigWinSpec）。
+    const { profile, betCents, payoutCents } = botBigWinSpec(rng);
     items.push({
       player: profile.name.slice(0, 2) + "***" + profile.name.slice(-2),
       avatar: profile.avatar, vip: profile.vip,
@@ -6195,7 +6193,7 @@ export function botProfileBets(profile, now = Date.now()) {
   for (let i = 0; i < 20; i += 1) {
     const fav = profile.games[Math.floor(rng() * profile.games.length)];
     const [game, gameName] = games.find(([k]) => k === fav) || games[Math.floor(rng() * games.length)];
-    const betCents = [1000, 2000, 5000, 5000, 10000, 10000, 20000, 30000, 50000][Math.floor(rng() * 9)];
+    const betCents = botStakeCents(rng, profile); // 与 VIP 单注层一致
     const roll = rng();
     const winCents = roll < 0.52 ? 0
       : Math.round(betCents * [1.95, 2, 2.5, 3.6, 4.2, 8][Math.floor(rng() * 6)] / 100) * 100;
@@ -6233,12 +6231,14 @@ export async function userProfile(db, viewer, key, now = Date.now()) {
         displayName: bot.name, avatar: bot.avatar, avatarColor: bot.color,
         vip: bot.vip, joinedDays: botJoinedDays(bot, now), uid: null, accountMasked: null,
         profilePublic: true, canTip: true, tipToHouse: true,
-        profit: {
-          betCents: bets.reduce((s, b) => s + b.betCents, 0),
-          winCents: bets.reduce((s, b) => s + b.winCents, 0),
-          netCents: bets.reduce((s, b) => s + b.netCents, 0),
-          note: "近期投注派彩-投注",
-        },
+        profit: (() => {
+          const implied = botImpliedStats(bot, now);
+          return {
+            betCents: implied.betCents, winCents: implied.winCents, netCents: implied.netCents,
+            rechargeCents: implied.rechargeCents, turnoverCents: implied.turnoverCents,
+            note: "累计派彩-累计投注",
+          };
+        })(),
         recentBets: bets,
         posts: (postRows?.results || []).map((r) => ({
           id: r.id, text: r.text || "", image: r.image_data || null,

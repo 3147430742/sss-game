@@ -29,6 +29,27 @@ export const BOT_PERSONA_NAMES = {
 };
 const GAME_KEYS = ["dragonTiger", "baccarat", "pilot", "shannxi28", "slots"];
 
+// VIP 真实门槛（累计充值/累计流水双达标，元），与真人 VIP 表一致（20270102-bot-vip-match 核对）。
+export const BOT_VIP_THRESHOLDS = [
+  { vip: 0, rechargeYuan: 0, turnoverYuan: 0 },
+  { vip: 1, rechargeYuan: 300, turnoverYuan: 5000 },
+  { vip: 2, rechargeYuan: 1000, turnoverYuan: 20000 },
+  { vip: 3, rechargeYuan: 3000, turnoverYuan: 50000 },
+  { vip: 4, rechargeYuan: 5000, turnoverYuan: 100000 },
+  { vip: 5, rechargeYuan: 10000, turnoverYuan: 200000 },
+  { vip: 6, rechargeYuan: 30000, turnoverYuan: 500000 },
+  { vip: 7, rechargeYuan: 50000, turnoverYuan: 1000000 },
+  { vip: 8, rechargeYuan: 100000, turnoverYuan: 2000000 }, // 仅作 VIP7 区间上限
+];
+// 单注金额分层（元）：性格/连赢连输只在层内浮动，大注不越层。
+export const BOT_STAKE_TIERS_YUAN = [
+  [10, 100], [20, 200], [50, 300], [100, 500],
+  [200, 1000], [300, 2000], [500, 3000], [1000, 5000],
+];
+export function botStakeTierYuan(profile) {
+  return BOT_STAKE_TIERS_YUAN[Math.max(0, Math.min(7, Number(profile?.vip || 0)))];
+}
+
 function botName(rng, used) {
   const letters = "abcdefghijklmnopqrstuvwxyz";
   const chars = letters + "0123456789";
@@ -68,7 +89,7 @@ export const BOT_PROFILES = (() => {
       name: botName(rng, used),
       avatar: AVATARS[Math.floor(rng() * AVATARS.length)],
       color: COLORS[Math.floor(rng() * COLORS.length)],
-      vip: Math.floor(Math.pow(rng(), 1.6) * 8), // 0-7，低等级居多
+      vip: 0, // 下方按加入时长+性格统一分层赋值，保证与投注一一对应
       // 固定加入日期 2026-12-04..2027-01-01 分布：当前显示 <=30 天，
       // 随日期自然增长（2027-01-11 开业时约 10-38 天）。
       joinedAtMs: Date.UTC(2026, 11, 4) - 8 * 3600000 + Math.floor(rng() * 29) * 86400000,
@@ -77,15 +98,77 @@ export const BOT_PROFILES = (() => {
       persona,
       activeStart,
       activeEnd: activeEnd % 24,
-      // 基础注码档位（元）：保守小、激进大。
-      baseStakeYuan: persona === "aggressive" ? 200 : persona === "cautious" ? 30 : persona === "chaser" ? 100 : 60,
+      baseStakeYuan: 60, // 下方按 VIP 单注层几何均值赋值
       // 选边偏好（龙虎/百家乐/28 共用倾向值 -1..1）
       sideBias: Math.round((rng() * 2 - 1) * 100) / 100,
       luckyNumbers: [Math.floor(rng() * 28), Math.floor(rng() * 28)],
     });
   }
+  // VIP 分层与加入时长一一对应：加入越久、性格越激进等级越高。
+  // 分布 VIP0:15 / 1:11 / 2:9 / 3:6 / 4:3 / 5:2 / 6:1 / 7:1（多数 0-3，6-7 极少数）；
+  // VIP7 只给加入最久且大注者（流水100万/约29天≈日均3.4万，与单注1000-5000匹配）。
+  const refMs = Date.UTC(2027, 0, 2) - 8 * 3600000;
+  const personaBonus = { aggressive: 7, chaser: 3.5, nightowl: 1, steady: 0, cautious: -5 };
+  const ranked = [...profiles].sort((a, b) => {
+    const score = (x) => Math.floor((refMs - x.joinedAtMs) / 86400000) * 2 + (personaBonus[x.persona] || 0);
+    return score(b) - score(a) || a.id.localeCompare(b.id);
+  });
+  const quotas = [1, 1, 2, 3, 6, 9, 11, 15]; // VIP7..VIP0
+  let cursor = 0;
+  quotas.forEach((count, idx) => {
+    const vip = 7 - idx;
+    for (let k = 0; k < count; k += 1) { ranked[cursor].vip = vip; cursor += 1; }
+  });
+  for (const profile of profiles) {
+    const [lo, hi] = BOT_STAKE_TIERS_YUAN[profile.vip];
+    profile.baseStakeYuan = Math.round(Math.sqrt(lo * hi));
+  }
   return profiles;
 })();
+
+/**
+ * 人机隐含累计充值/流水/净盈亏（展示口径，与 VIP 区间严格对应）：
+ * 流水按单注层均值×日均注数×加入天数增长，并钳制在本级区间内
+ * （≥本级双门槛、<下一级门槛，不会出现已达下一级却显示低级）；
+ * 净盈亏为流水的固定小比例（±8% 内）。
+ */
+export function botImpliedStats(profile, nowMs = Date.now()) {
+  const vip = Math.max(0, Math.min(7, Number(profile?.vip || 0)));
+  const cur = BOT_VIP_THRESHOLDS[vip];
+  const next = BOT_VIP_THRESHOLDS[vip + 1];
+  const days = Math.max(1, botJoinedDays(profile, nowMs));
+  const rng = botRng(`bot-implied:${profile.id}`);
+  const frac = rng(); const frac2 = rng();
+  const [lo, hi] = BOT_STAKE_TIERS_YUAN[vip];
+  const avgStake = Math.sqrt(lo * hi);
+  const betsPerDay = { aggressive: 26, chaser: 20, nightowl: 16, steady: 13, cautious: 8 }[profile.persona] || 13;
+  const clampInterval = (raw, lowYuan, highYuan) => {
+    const low = Math.ceil(lowYuan);
+    const high = Math.floor(highYuan);
+    if (raw < low) return Math.round(low + frac * Math.max(0, Math.min(high - low, low * 0.35)));
+    if (raw > high) return Math.round(high - frac2 * Math.max(0, Math.min(high - low, high * 0.08)));
+    return Math.round(raw);
+  };
+  const turnoverYuan = vip === 0
+    ? Math.min(4900, Math.max(120, Math.round(avgStake * betsPerDay * days * (0.5 + frac * 0.5))))
+    : clampInterval(avgStake * betsPerDay * days * (0.72 + frac * 0.55), cur.turnoverYuan * 1.08, next.turnoverYuan * 0.92);
+  const rechargeRaw = turnoverYuan / (11 + frac2 * 8);
+  const rechargeYuan = vip === 0
+    ? Math.min(280, Math.max(0, Math.round(rechargeRaw)))
+    : clampInterval(rechargeRaw, cur.rechargeYuan * 1.1, next.rechargeYuan * 0.9);
+  const netRate = -0.06 + botRng(`bot-netrate:${profile.id}`)() * 0.11; // -6%..+5%
+  const netYuan = Math.round(turnoverYuan * netRate);
+  return {
+    vip, joinedDays: botJoinedDays(profile, nowMs),
+    rechargeCents: rechargeYuan * 100,
+    turnoverCents: turnoverYuan * 100,
+    betCents: turnoverYuan * 100,
+    winCents: (turnoverYuan + netYuan) * 100,
+    netCents: netYuan * 100,
+    dailyTurnoverYuan: Math.round(turnoverYuan / days),
+    stakeTierYuan: [lo, hi],
+  };
+}
 
 const BOT_BY_ID = new Map(BOT_PROFILES.map((p) => [p.id, p]));
 export function botById(id) { return BOT_BY_ID.get(String(id || "")) || null; }
@@ -138,20 +221,39 @@ export function pickRoundBots(game, roundNo, nowMs, min, max) {
   return scored.slice(0, Math.min(target, scored.length)).filter((x) => x.score > -0.85);
 }
 
-const STAKE_TABLE_YUAN = [10, 10, 20, 20, 20, 50, 50, 50, 80, 100, 100, 100, 150, 200, 200, 300, 500, 1000];
-const ODD_STAKES_YUAN = [66, 88, 88, 128, 168, 188, 288, 388, 666, 888];
-/** 不规则注额：权重表 + 性格/状态缩放 + 偶尔吉利零头（88/168…），整元。 */
+const ODD_STAKES_YUAN = [66, 88, 128, 168, 188, 288, 388, 666, 888, 1288, 1688, 2888];
+/**
+ * 不规则注额（VIP 分层）：层内对数分布，性格决定层内位置
+ * （保守偏下限、激进偏上限），连赢/连输在层内浮动，大注不越层上限。
+ */
 export function botStakeCents(rng, profile, stakeMult = 1) {
-  let yuan;
+  const [lo, hi] = botStakeTierYuan(profile);
   if (rng() < 0.09) {
-    yuan = ODD_STAKES_YUAN[Math.floor(rng() * ODD_STAKES_YUAN.length)];
-  } else {
-    yuan = STAKE_TABLE_YUAN[Math.floor(rng() * STAKE_TABLE_YUAN.length)];
-    const scale = (profile.baseStakeYuan / 60) * stakeMult;
-    yuan = Math.round(yuan * Math.max(0.3, Math.min(3.2, scale)) / 10) * 10;
-    if (rng() < 0.12) yuan += [8, 18, 28, 68][Math.floor(rng() * 4)]; // 零头
+    const odds = ODD_STAKES_YUAN.filter((v) => v >= lo && v <= hi);
+    if (odds.length) return odds[Math.floor(rng() * odds.length)] * 100;
   }
-  return Math.max(1000, Math.min(200000, yuan * 100));
+  const personaShift = { aggressive: 0.28, chaser: 0.12, nightowl: 0.02, steady: -0.05, cautious: -0.3 }[profile.persona] || 0;
+  let q = Math.pow(rng(), 1.35) + personaShift; // 多小额、少大额
+  q += (Math.max(0.35, Math.min(2.2, stakeMult)) - 1) * 0.18; // 状态起伏只在层内移动
+  q = Math.max(0, Math.min(1, q));
+  let yuan = Math.exp(Math.log(lo) + q * (Math.log(hi) - Math.log(lo)));
+  yuan = Math.round(yuan / 10) * 10;
+  if (rng() < 0.12 && yuan + 8 <= hi) yuan += [8, 18, 28, 68][Math.floor(rng() * 4)]; // 吉利零头
+  yuan = Math.max(lo, Math.min(hi, yuan));
+  return yuan * 100;
+}
+
+/** 爆奖展示规格：只选 VIP>=2 人机，注额在层内、派彩>=1000 且倍数合理。 */
+export function botBigWinSpec(rng) {
+  const pool = BOT_PROFILES.filter((p) => p.vip >= 2);
+  const profile = pool[Math.floor(rng() * pool.length)];
+  const [lo, hi] = botStakeTierYuan(profile);
+  const mults = [3.6, 4.2, 8, 11, 19, 25].filter((m) => Math.ceil(1000 / m) <= hi);
+  const mult = mults[Math.floor(rng() * mults.length)];
+  let betYuan = Math.round((1000 + rng() * hi * 2.2) / mult / 10) * 10;
+  betYuan = Math.max(lo, Math.ceil(1000 / mult), Math.min(hi, betYuan));
+  const payoutYuan = Math.round(betYuan * mult);
+  return { profile, betCents: betYuan * 100, payoutCents: payoutYuan * 100, mult };
 }
 
 /** 下注时机：下注期内不规则分布（早到/临截止扎堆+中间零散），毫秒级非整秒。 */
@@ -247,7 +349,9 @@ export function botStageSpec(slot) {
   const pool = BOT_PROFILES.filter((p) => inActiveWindow(p, hour));
   const author = (pool.length ? pool : BOT_PROFILES)[Math.floor(rng() * (pool.length || BOT_PROFILES.length))];
   const tpl = STAGE_POST_TEMPLATES[Math.floor(rng() * STAGE_POST_TEMPLATES.length)];
-  const amountYuan = [188, 288, 390, 468, 588, 760, 888, 1160, 1560, 2280][Math.floor(rng() * 10)];
+  // 晒单金额与作者 VIP 单注层对应（约 2-7 倍单注，VIP0 不晒五位数）。
+  const [tierLo, tierHi] = botStakeTierYuan(author);
+  const amountYuan = Math.round(Math.min(tierHi * 7, Math.max(tierLo * 2, tierHi * (1.2 + rng() * 4.5))) / 10) * 10;
   const ptA = String(7 + Math.floor(rng() * 3));
   const ptB = String(3 + Math.floor(rng() * 4));
   const mult = (1.8 + rng() * 4).toFixed(2);
