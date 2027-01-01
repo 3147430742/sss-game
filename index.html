@@ -1078,6 +1078,28 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .bac-bead::-webkit-scrollbar{display:none}
 .bac-road-empty{font-size:12px;color:#9fb8a8}
 @media(max-width:380px){.bac-bet .nm{font-size:22px}.bac-bet.pair .nm{font-size:17px}}
+.gift-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.gift-item{display:flex;flex-direction:column;align-items:center;gap:3px;border:1px solid #e6def8;background:#faf8ff;border-radius:14px;padding:10px 2px;font-size:11.5px;font-weight:800;color:#5a4a7a;cursor:pointer}
+.gift-item b{color:#ea580c}
+.gift-item.on{border-color:#ff8a00;background:linear-gradient(160deg,#fff7ed,#ffedd5);box-shadow:0 4px 14px rgba(255,138,0,.3)}
+.gift-wall{display:flex;flex-wrap:wrap;gap:8px}
+.gift-wall span{background:#faf8ff;border:1px solid #e6def8;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:800;color:#5a4a7a}
+.profile-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.profile-stats div{background:#faf8ff;border:1px solid #eee6fb;border-radius:14px;padding:10px 6px;text-align:center}
+.profile-stats span{display:block;font-size:11px;color:#8a839e;line-height:1.5}
+.profile-stats b{font-size:15px;color:#2d2145}
+.profile-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid #f1ebfc;font-size:13px;color:#3b3355}
+.profile-row small{color:#9a8fb5}
+.gift-fly{position:fixed;left:50%;top:62%;transform:translate(-50%,-50%);z-index:10001;text-align:center;pointer-events:none;animation:giftFly 1.9s ease-out forwards}
+@keyframes giftFly{0%{opacity:0;transform:translate(-50%,30%) scale(.5)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}55%{transform:translate(-50%,-90%) scale(1)}100%{opacity:0;transform:translate(-50%,-190%) scale(.92)}}
+.stage-avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.my-avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.stage-tipboard{background:linear-gradient(160deg,#fff7ed,#fff1f2);border:1px solid #fed7aa;border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.stage-tipboard-head{font-weight:900;color:#9a3412;font-size:13px;margin-bottom:6px}
+.stage-tip-row{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px;color:#5a4a7a}
+.stage-tip-row .amt{margin-left:auto;font-weight:900;color:#ea580c;white-space:nowrap}
+.stage-tip-row small{color:#b08968}
+.stage-tip-more{background:none;border:none;color:#ea580c;font-weight:900;cursor:pointer;padding:6px 0 0;font-size:12.5px}
 </style>
 </head>
 <body>
@@ -1399,6 +1421,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button id="mySecurity"><span class="ic">🛡</span>安全设置</button>
 </div>
 <div class="my-list">
+<button class="my-row" id="myProfile"><span class="ic">👤</span>个人资料 / 我的主页<span class="tag">昵称·头像</span><span class="arr">›</span></button>
 <button class="my-row" id="mySupport"><span class="ic">🎁</span>扶持计划<span class="arr">›</span></button>
 <button class="my-row" id="myRebate"><span class="ic">💸</span>自身返点<span class="arr">›</span></button>
 <button class="my-row" id="myPartner"><span class="ic">🤝</span>合营计划<span class="arr">›</span></button>
@@ -2776,9 +2799,10 @@ function syncOuter(){
   banBar.textContent="🚫 账号已被封禁，资金已清零，不可游戏/充值/兑换 CG 币/发布大舞台"+(user.banReason?"（原因："+user.banReason+"）":"");
   banBar.hidden=false;
  }else if(banBar){banBar.hidden=true;}
- var name=user?user.username:"未登录";
+ var name=user?(user.displayName||user.username):"未登录";
  $("homeAccount").textContent=name;$("mineAccount").textContent=name;
- if($("mineAvatar"))$("mineAvatar").textContent=user?String(user.username||"S").slice(0,1).toUpperCase():"S";
+ if($("mineAvatar")){if(user&&user.avatar&&/^data:image\//.test(user.avatar))$("mineAvatar").innerHTML='<img src="'+user.avatar+'" alt="头像">';
+ else $("mineAvatar").textContent=user?String(name||"S").slice(0,1).toUpperCase():"S";}
  if($("mineVipBadge"))$("mineVipBadge").textContent="♛ 荣耀VIP"+Number((ServerState.vip&&ServerState.vip.level)||0);
  if($("vipDot"))$("vipDot").hidden=!(ServerState.vip&&Number(ServerState.vip.claimableCents||0)>0);
  if($("mineJoined")){var days=user&&user.createdAt?Math.max(0,Math.floor((Date.now()-new Date(user.createdAt).getTime())/86400000)):0;$("mineJoined").textContent="已加入 SSS娱乐 "+days+" 天";}
@@ -5239,10 +5263,10 @@ function dtPaint(){
   " 虎¥"+Math.floor((zr.tiger||0)/100).toLocaleString("zh-CN")+
   " 和¥"+Math.floor((zr.tie||0)/100).toLocaleString("zh-CN"));
  var dtDisp=(d.displayBets||[]).slice(0,8).map(function(b){
-  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+  return '<div class="pl-row"><span>'+profileLink(b.botId,esc(b.avatar||"")+' '+esc(b.player))+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
    (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开牌</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?d.displayRecent.slice(0,4).map(function(b){
-  return '<div class="pl-row"><span>上局 '+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
+  return '<div class="pl-row"><span>上局 '+profileLink(b.botId,esc(b.player))+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
  }).join(""):"");
  if(DT._dispKey!==dtDisp){DT._dispKey=dtDisp;var dtDispEl=$("dtDisplayRecent");if(dtDispEl)dtDispEl.innerHTML=dtDisp||'<div class="pl-row"><span>暂无记录</span></div>';}
  var cards=d.cards||null;
@@ -5935,7 +5959,7 @@ function bacPaint(){
   }
  });
  var bacDisp=(d.displayBets||[]).slice(0,10).map(function(b){
-  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+  return '<div class="pl-row"><span>'+profileLink(b.botId,esc(b.avatar||"")+' '+esc(b.player))+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
    (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开牌</span>')+"</div>";
  }).join("");
  if(BAC._dispKey!==bacDisp){BAC._dispKey=bacDisp;var bacDispEl=$("bacDisplayBets");if(bacDispEl)bacDispEl.innerHTML=bacDisp||'<div class="pl-row"><span>暂无动态</span></div>';}
@@ -6710,6 +6734,271 @@ function exitRoom(){
 }
 
 
+/* ================= 用户主页 + 昵称/头像审核 + 礼物打赏 =================
+   头像不得含网址/二维码/联系方式：BarcodeDetector 可用时先扫二维码/条码拦截，
+   提交后人工审核、通过才生效。礼物面板主页/大舞台共用；打赏人机进庄家。 */
+var GIFT_DEFS=[
+ {id:"betel1",icon:"🌰",name:"槟榔一颗",priceCents:50},
+ {id:"furong1",icon:"🚬",name:"芙蓉王一根",priceCents:100},
+ {id:"zhonghua1",icon:"🚬",name:"中华一根",priceCents:200},
+ {id:"yuxiPack",icon:"🚬",name:"玉溪一包",priceCents:2300},
+ {id:"xuanheBox",icon:"🚬",name:"炫赫门一盒",priceCents:2000},
+ {id:"furongBox",icon:"🚬",name:"芙蓉王一盒",priceCents:2500},
+ {id:"zhonghuaBox",icon:"🚬",name:"中华一盒",priceCents:4500},
+ {id:"betelPack",icon:"🌰",name:"槟榔一包",priceCents:5000}
+];
+function avatarHtml(avatar,name,color,size){
+ size=size||40;
+ if(avatar&&/^data:image\/(jpeg|png|webp);base64,/.test(avatar)){
+  return '<img src="'+avatar+'" alt="头像" style="width:'+size+'px;height:'+size+'px;border-radius:50%;object-fit:cover;flex:none">';
+ }
+ return '<span style="width:'+size+'px;height:'+size+'px;border-radius:50%;flex:none;display:inline-grid;place-items:center;color:#fff;font-weight:900;font-size:'+Math.round(size*0.45)+'px;background:'+esc(color||"linear-gradient(135deg,#8b4dff,#ff8ad4)")+'">'+esc(avatar||String(name||"?").slice(0,1))+'</span>';
+}
+function profileLink(key,inner){
+ if(!key)return inner;
+ return '<span data-profile-key="'+esc(key)+'" style="cursor:pointer" title="查看主页">'+inner+'</span>';
+}
+document.addEventListener("click",function(e){
+ var el=e.target&&e.target.closest?e.target.closest("[data-profile-key]"):null;
+ if(!el)return;
+ e.preventDefault();e.stopPropagation();
+ openUserProfile(el.dataset.profileKey);
+});
+async function profileApi(body){
+ return apiRequest("/api/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+function giftFlyAnimation(icon,name){
+ var el=document.createElement("div");
+ el.className="gift-fly";
+ el.innerHTML='<div style="font-size:64px;line-height:1">'+esc(icon||"🎁")+'</div><div style="font-weight:900;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.5)">'+esc(name||"礼物")+'</div>';
+ document.body.appendChild(el);
+ setTimeout(function(){el.remove();},1900);
+}
+var pendingGift=null;
+function openGiftPanel(opts){
+ if(!isLoggedIn()){toast("请先登录","登录后可打赏礼物",2400);openRegister();return;}
+ var selected=GIFT_DEFS[0],custom=false,qty=1;
+ openSheet("🎁 打赏 "+(opts.name||""),
+  '<div style="font-size:12.5px;color:#7b7098;line-height:1.7">从<b>主余额</b>扣除，全额到对方（不抽成、不计流水）。当前主余额 <b>'+esc(fmtY(getBalanceValue()))+'</b></div>'+
+  '<div class="gift-grid">'+GIFT_DEFS.map(function(g){
+    return '<button class="gift-item" data-gift-id="'+g.id+'"><span style="font-size:26px">'+g.icon+'</span><span>'+esc(g.name)+'</span><b>¥'+(g.priceCents/100)+'</b></button>';
+  }).join("")+'</div>'+
+  '<div style="display:flex;gap:8px;align-items:center;margin-top:10px">'+
+  '<input class="input" id="giftCustom" type="number" min="0.5" max="10000" step="0.5" inputmode="decimal" placeholder="自定义金额 ¥0.5~10000" style="flex:1">'+
+  '<span style="font-weight:900;color:#5a4a7a">数量</span>'+
+  '<button class="mini-btn" id="giftQtyMinus">−</button><b id="giftQty" style="min-width:28px;text-align:center">1</b><button class="mini-btn" id="giftQtyPlus">＋</button></div>'+
+  '<div style="display:flex;gap:8px;margin-top:8px">'+[1,5,10,20].map(function(n){return '<button class="mini-btn ghost" data-gift-qty="'+n+'" style="flex:1">x'+n+'</button>';}).join("")+'</div>'+
+  '<button class="btn ok" id="giftDo" style="width:100%;margin-top:14px">确认打赏</button>');
+ function unitCents(){
+  if(custom){var v=Number($("giftCustom").value||0);return Math.round(v*100);}
+  return selected?selected.priceCents:0;
+ }
+ function paint(){
+  document.querySelectorAll("[data-gift-id]").forEach(function(b){
+   b.classList.toggle("on",!custom&&selected&&b.dataset.giftId===selected.id);
+  });
+  $("giftQty").textContent=qty;
+  var total=unitCents()*qty;
+  $("giftDo").textContent="确认打赏"+(total>0?" ¥"+(total/100).toFixed(2):"");
+ }
+ document.querySelectorAll("[data-gift-id]").forEach(function(btn){
+  btn.onclick=function(){
+   selected=GIFT_DEFS.find(function(g){return g.id===btn.dataset.giftId;});
+   custom=false;$("giftCustom").value="";paint();
+  };
+ });
+ $("giftCustom").addEventListener("input",function(){custom=Number(this.value||0)>0;paint();});
+ $("giftQtyMinus").onclick=function(){qty=Math.max(1,qty-1);paint();};
+ $("giftQtyPlus").onclick=function(){qty=Math.min(99,qty+1);paint();};
+ document.querySelectorAll("[data-gift-qty]").forEach(function(btn){
+  btn.onclick=function(){qty=Number(btn.dataset.giftQty);paint();};
+ });
+ paint();
+ $("giftDo").onclick=async function(){
+  var unit=unitCents();
+  if(custom&&(!Number.isInteger(unit)||unit<50||unit>1000000||unit%50!==0)){
+   toast("自定义金额需为 ¥0.5~¥10,000","步进 ¥0.5",2600);return;
+  }
+  if(!custom&&!selected){toast("请选择礼物");return;}
+  var total=unit*qty;
+  if(total>1000000){toast("单次打赏总价不能超过 ¥10,000");return;}
+  if(total/100>getBalanceValue()){toast("主余额不足","当前主余额 "+fmtY(getBalanceValue()),2600);return;}
+  var key=(opts.postId||opts.toKey)+":"+(custom?"custom"+unit:selected.id)+":"+qty;
+  if(!pendingGift||pendingGift.key!==key)pendingGift={key:key,requestId:newRequestId()};
+  var btn=$("giftDo");btn.disabled=true;btn.textContent="打赏中…";
+  try{
+   var body={action:"gift",giftId:custom?"custom":selected.id,qty:qty,requestId:pendingGift.requestId};
+   if(custom)body.customAmountCents=unit;
+   if(opts.postId)body.postId=opts.postId;else body.toKey=opts.toKey;
+   var data=await profileApi(body);
+   pendingGift=null;
+   if(data.user){ServerState.user=data.user;syncOuter();}
+   $("mask").hidden=true;
+   giftFlyAnimation(custom?"🧧":selected.icon,(custom?"自定义打赏":selected.name)+(qty>1?" x"+qty:""));
+   toast("打赏成功 🎁",data.message||"",2800);
+   if(opts.onDone)opts.onDone(data);
+  }catch(e){
+   toast("打赏失败",e.message||"请稍后再试",3000);
+   btn.disabled=false;paint();
+  }
+ };
+}
+async function openUserProfile(key){
+ if(!key)return;
+ openSheet("👤 用户主页",'<div style="text-align:center;color:#8a839e;padding:24px 0">加载中…</div>');
+ try{
+  var data=await apiRequest("/api/profile?key="+encodeURIComponent(key),{method:"GET"});
+  var p=data.profile||{};
+  var profit=p.profit
+   ?'<div class="profile-stats"><div><span>总盈利（'+esc(p.profit.note||"派彩-投注")+'）</span><b style="color:'+(p.profit.netCents>=0?"#16a34a":"#dc2626")+'">'+(p.profit.netCents>=0?"+":"−")+"¥"+Math.abs(p.profit.netCents/100).toFixed(2)+'</b></div>'+
+     '<div><span>累计投注</span><b>¥'+(p.profit.betCents/100).toFixed(2)+'</b></div>'+
+     '<div><span>累计派彩</span><b>¥'+(p.profit.winCents/100).toFixed(2)+'</b></div></div>'
+   :'<div style="text-align:center;color:#8a839e;padding:14px 0">该用户已隐藏主页投注，仅显示基本信息</div>';
+  var bets=(p.recentBets||[]).map(function(b){
+   return '<div class="profile-row"><span>'+esc(b.gameName)+'<br><small>'+esc(stageTime(b.createdAt))+'</small></span>'+
+    '<span>投注 ¥'+(b.betCents/100).toFixed(2)+'<br><small>派彩 ¥'+(b.winCents/100).toFixed(2)+'</small></span>'+
+    '<b style="color:'+(b.netCents>=0?"#16a34a":"#dc2626")+'">'+(b.netCents>=0?"+":"−")+"¥"+Math.abs(b.netCents/100).toFixed(2)+'</b></div>';
+  }).join("");
+  var posts=(p.posts||[]).map(function(post){
+   return '<div class="profile-row"><span>'+esc(post.text||"（晒图）")+'<br><small>'+esc(stageTime(post.createdAt))+' · ❤️ '+post.likeCount+' · 💬 '+post.commentCount+'</small></span></div>';
+  }).join("");
+  var wall=p.giftWall;
+  var wallHtml=wall?('<div style="font-weight:900;color:#5a4a7a;margin:14px 0 6px">🎁 礼物墙（共 ¥'+(wall.totalCents/100).toFixed(2)+'）</div>'+
+   (wall.items.length?'<div class="gift-wall">'+wall.items.map(function(g){
+     return '<span>'+esc(g.icon)+' '+esc(g.giftName)+' x'+g.qty+'</span>';
+    }).join("")+'</div>':'<div style="color:#8a839e;font-size:12.5px">还没收到礼物</div>')+
+   (wall.recent.length?'<div style="font-size:12px;color:#7b7098;line-height:1.8;margin-top:6px">'+wall.recent.map(function(r){
+     return esc(r.fromName)+" 送 "+esc(r.giftName)+(r.qty>1?" x"+r.qty:"")+" · "+esc(stageTime(r.createdAt));
+    }).join("<br>")+'</div>':"")):"";
+  openSheet("👤 用户主页",
+   '<div style="display:flex;gap:14px;align-items:center">'+avatarHtml(p.avatar,p.displayName,p.avatarColor,64)+
+   '<div style="min-width:0"><div style="font-size:19px;font-weight:900;color:#2d2145">'+esc(p.displayName)+
+   (p.vip!=null?' <span style="font-size:12px;color:#b45309">VIP'+p.vip+'</span>':"")+'</div>'+
+   '<div style="font-size:12px;color:#8a839e;line-height:1.8">已加入 '+p.joinedDays+' 天'+
+   (p.uid?' · UID '+esc(p.uid):"")+(p.accountMasked?' · 账号 '+esc(p.accountMasked):"")+'</div></div></div>'+
+   profit+
+   (p.canTip?'<button class="btn ok" id="profileGiftBtn" style="width:100%;margin-top:12px">🎁 打赏礼物</button>':"")+
+   (bets?'<div style="font-weight:900;color:#5a4a7a;margin:16px 0 6px">🕘 近期投注</div>'+bets:"")+
+   wallHtml+
+   (posts?'<div style="font-weight:900;color:#5a4a7a;margin:16px 0 6px">🎭 大舞台动态</div>'+posts:""));
+  var giftBtn=$("profileGiftBtn");
+  if(giftBtn)giftBtn.onclick=function(){
+   openGiftPanel({toKey:p.key,name:p.displayName,onDone:function(){openUserProfile(key);}});
+  };
+ }catch(e){
+  openSheet("👤 用户主页",'<div style="text-align:center;color:#dc2626;padding:24px 0">'+esc(e.message||"主页加载失败")+'</div>');
+ }
+}
+async function scanAvatarBarcode(file){
+ // BarcodeDetector 可用时先扫二维码/条码，命中直接拒绝；不可用则靠人工审核兜底。
+ if(!("BarcodeDetector" in window)||typeof createImageBitmap!=="function")return false;
+ try{
+  var formats=["qr_code","aztec","data_matrix","pdf417","code_128","code_39","ean_13","upc_a"];
+  var detector;
+  try{detector=new BarcodeDetector({formats:formats});}
+  catch(e){detector=new BarcodeDetector();}
+  var bitmap=await createImageBitmap(file);
+  var codes=await detector.detect(bitmap);
+  if(bitmap.close)bitmap.close();
+  return codes&&codes.length>0;
+ }catch(e){return false;}
+}
+function avatarCompress(file){
+ return new Promise(function(resolve,reject){
+  var url=URL.createObjectURL(file);
+  var img=new Image();
+  img.onload=function(){
+   try{
+    var side=Math.min(img.naturalWidth,img.naturalHeight);
+    var sx=(img.naturalWidth-side)/2,sy=(img.naturalHeight-side)/2;
+    var out=null;
+    var sizes=[256,224,192,160],qualities=[0.82,0.72,0.62,0.52];
+    for(var i=0;i<sizes.length;i++){
+     var canvas=document.createElement("canvas");
+     canvas.width=sizes[i];canvas.height=sizes[i];
+     canvas.getContext("2d").drawImage(img,sx,sy,side,side,0,0,sizes[i],sizes[i]);
+     out=canvas.toDataURL("image/jpeg",qualities[i]);
+     if(out.length<=58*1024)break;
+    }
+    URL.revokeObjectURL(url);
+    if(!out||out.length>80*1024){reject(new Error("头像压缩后仍太大，请换一张"));return;}
+    resolve(out);
+   }catch(e){URL.revokeObjectURL(url);reject(e);}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("头像读取失败，请换一张"));};
+  img.src=url;
+ });
+}
+function openProfileSettings(){
+ if(!isLoggedIn()){toast("请先登录");openRegister();return;}
+ var user=ServerState.user||{};
+ var review=user.avatarReviewStatus==="pending"?"🕐 头像审核中，通过后生效（当前继续显示旧头像）"
+  :user.avatarReviewStatus==="rejected"?"❌ 头像审核未通过："+(user.avatarReviewReason||"不符合规范")+"，请换一张重新提交"
+  :user.avatarReviewStatus==="approved"?"✅ 头像已通过审核":"";
+ openSheet("👤 个人资料",
+  '<div style="display:flex;flex-direction:column;gap:12px">'+
+  '<div style="display:flex;gap:14px;align-items:center">'+avatarHtml(user.avatar,user.displayName||user.username,null,64)+
+  '<div style="font-size:12.5px;color:#7b7098;line-height:1.7">账号 '+esc(user.username||"")+' · UID '+esc(user.uid||"—")+
+  (review?'<br>'+esc(review):"")+'</div></div>'+
+  '<label style="font-size:12px;font-weight:900;color:#5a4a7a">昵称（1~12字，可与他人重复，每天可改1次）</label>'+
+  '<input class="input" id="profileNameInput" maxlength="12" value="'+esc(user.displayName||"")+'" placeholder="设置你的昵称">'+
+  '<button class="btn sec" id="profileNameSave">保存昵称</button>'+
+  '<label class="btn sec" style="text-align:center;cursor:pointer">🖼️ 上传新头像（自动裁方压缩）<input type="file" id="profileAvatarFile" accept="image/*" hidden></label>'+
+  '<img id="profileAvatarPreview" alt="头像预览" hidden style="width:96px;height:96px;border-radius:50%;object-fit:cover;margin:0 auto">'+
+  '<div style="font-size:11.5px;color:#b45309;line-height:1.7">⚠️ 头像不得出现网站网址、二维码或微信/QQ等联系方式，提交后需人工审核，通过才生效。</div>'+
+  '<button class="btn ok" id="profileAvatarSubmit" disabled>提交头像审核</button>'+
+  '<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#5a4a7a;font-weight:700">'+
+  '<input type="checkbox" id="profilePublicToggle" '+(user.profilePublic===false?"":"checked")+'> 主页公开近期投注与盈利（取消则他人只见基本信息）</label>'+
+  '<button class="btn sec" id="profileViewMine">查看我的主页</button></div>');
+ var avatarData=null;
+ $("profileNameSave").onclick=async function(){
+  var name=$("profileNameInput").value.trim();
+  if(!name){toast("昵称不能为空");return;}
+  this.disabled=true;
+  try{
+   var data=await profileApi({action:"setDisplayName",displayName:name});
+   if(data.user){ServerState.user=data.user;syncOuter();}
+   toast("昵称已保存 ✅");
+  }catch(e){toast("保存失败",e.message||"",3000);}
+  this.disabled=false;
+ };
+ $("profileAvatarFile").addEventListener("change",async function(){
+  var file=this.files&&this.files[0];if(!file)return;
+  try{
+   if(await scanAvatarBarcode(file)){
+    toast("头像含二维码/条码，已拒绝","头像不得出现网址、二维码或联系方式",3600);
+    avatarData=null;$("profileAvatarSubmit").disabled=true;return;
+   }
+   avatarData=await avatarCompress(file);
+   var prev=$("profileAvatarPreview");prev.src=avatarData;prev.hidden=false;
+   $("profileAvatarSubmit").disabled=false;
+  }catch(e){toast("头像处理失败",e.message||"请换一张",3000);}
+ });
+ $("profileAvatarSubmit").onclick=async function(){
+  if(!avatarData)return;
+  this.disabled=true;this.textContent="提交中…";
+  try{
+   var data=await profileApi({action:"submitAvatar",image:avatarData});
+   if(data.user){ServerState.user=data.user;syncOuter();}
+   toast("头像已提交审核 🕐",data.message||"",3200);
+   openProfileSettings();
+  }catch(e){
+   toast("提交失败",e.message||"",3000);
+   this.disabled=false;this.textContent="提交头像审核";
+  }
+ };
+ $("profilePublicToggle").addEventListener("change",async function(){
+  try{
+   var data=await profileApi({action:"setPrivacy",profilePublic:this.checked});
+   if(data.user){ServerState.user=data.user;syncOuter();}
+   toast(data.message||"已保存");
+  }catch(e){toast("保存失败",e.message||"",2800);this.checked=!this.checked;}
+ });
+ $("profileViewMine").onclick=function(){
+  if(ServerState.user&&ServerState.user.uid)openUserProfile(ServerState.user.uid);
+ };
+}
+
 /* ================= 大舞台 + 爆奖公告 =================
    朋友圈式信息流：晒截图+文字，发布需累计流水满 ¥3,000（服务器校验）；
    点赞/评论/打赏需登录不限流水；打赏全额到作者、不抽成、不计流水。
@@ -6750,28 +7039,42 @@ function renderStageMe(){
  else{el.innerHTML="我的累计流水 <b>"+esc(stageMoney(me.turnoverCents))+"</b>，还差 <b>"+esc(stageMoney(me.remainingTurnoverCents))+"</b> 流水可发布（可先点赞、评论、打赏）。";}
 }
 function stagePostHtml(p){
- var avatar=p.avatar?esc(p.avatar):esc(String(p.username||"?").slice(0,1));
+ var avatar=(p.avatar&&/^data:image\//.test(p.avatar))?'<img src="'+p.avatar+'" alt="头像">':esc(p.avatar||String(p.username||"?").slice(0,1));
  var img=(p.image&&/^data:image\/(jpeg|png|webp|svg\+xml);base64,/.test(p.image))?'<img class="stage-img" src="'+p.image+'" alt="玩家晒图">':"";
  var tips="";
  if(p.tipCount>0){
-  tips='<div class="stage-tips">🧧 已收到 '+p.tipCount+' 次打赏共 <b>'+esc(stageMoney(p.tipTotalCents))+'</b>'+
-   (p.recentTips&&p.recentTips.length?'<br>'+p.recentTips.map(function(t){return esc(t.username)+" 打赏 "+esc(stageMoney(t.amountCents));}).join(" · "):"")+'</div>';
+  tips='<div class="stage-tips">🎁 已收到 '+p.tipCount+' 次打赏共 <b>'+esc(stageMoney(p.tipTotalCents))+'</b>（明细见评论区置顶打赏榜）</div>';
+ }
+ var tipRecords=p.tipRecords||p.recentTips||[];
+ var tipBoard="";
+ if(tipRecords.length){
+  var tipRow=function(t){
+   return '<div class="stage-tip-row">'+profileLink(t.authorKey,avatarHtml(t.avatar,t.username,null,26)+'<b>'+esc(t.username)+'</b>')+
+    '<span>'+esc(t.giftIcon||"🎁")+' '+esc(t.giftName||"打赏")+(t.qty>1?" x"+t.qty:"")+'</span>'+
+    '<small>'+esc(stageTime(t.createdAt))+'</small>'+
+    '<span class="amt">'+esc(stageMoney(t.amountCents))+'</span></div>';
+  };
+  tipBoard='<div class="stage-tipboard"><div class="stage-tipboard-head">📌 打赏榜（置顶）· 共 '+p.tipCount+' 次 · '+esc(stageMoney(p.tipTotalCents))+'</div>'+
+   tipRecords.slice(0,3).map(tipRow).join("")+
+   (tipRecords.length>3?'<div data-tipboard-rest="'+esc(p.id)+'" hidden>'+tipRecords.slice(3).map(tipRow).join("")+'</div>'+
+     '<button class="stage-tip-more" data-tipboard-toggle="'+esc(p.id)+'">展开全部 '+tipRecords.length+' 条打赏记录 ▾</button>':"")+
+   '</div>';
  }
  var comments=(p.comments||[]).map(function(c){
   var canDel=c.mine||p.mine;
-  return '<div class="stage-comment">'+(c.avatar?esc(c.avatar)+' ':'')+'<b>'+esc(c.username)+'</b>'+(c.vip?' <span style="color:#b45309;font-weight:900">VIP'+c.vip+'</span>':'')+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
+  return '<div class="stage-comment">'+profileLink(c.authorKey,(c.avatar&&!/^data:image\//.test(c.avatar)?esc(c.avatar)+' ':'')+'<b>'+esc(c.username)+'</b>')+(c.vip?' <span style="color:#b45309;font-weight:900">VIP'+c.vip+'</span>':'')+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
    (canDel?' <button class="del" data-stage-del-comment="'+esc(c.id)+'">删除</button>':"")+'</div>';
  }).join("");
  return '<div class="stage-post" data-stage-post="'+esc(p.id)+'">'+
-  '<div class="stage-head"><div class="stage-avatar"'+(p.avatarColor?' style="background:'+esc(p.avatarColor)+'"':'')+'>'+avatar+'</div><div style="flex:1;min-width:0"><div class="stage-name">'+esc(p.username)+(p.vip?' <span style="font-size:11px;color:#b45309;font-weight:900">VIP'+p.vip+'</span>':'')+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
+  '<div class="stage-head">'+profileLink(p.authorKey,'<div class="stage-avatar"'+(p.avatarColor?' style="background:'+esc(p.avatarColor)+'"':'')+'>'+avatar+'</div>')+'<div style="flex:1;min-width:0"><div class="stage-name">'+profileLink(p.authorKey,esc(p.username))+(p.vip?' <span style="font-size:11px;color:#b45309;font-weight:900">VIP'+p.vip+'</span>':'')+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
   '<div class="stage-meta">'+esc(stageTime(p.createdAt))+'</div></div>'+
   (p.mine?'<button class="mini-btn ghost" data-stage-del-post="'+esc(p.id)+'">删帖</button>':"")+'</div>'+
   (p.text?'<div class="stage-text">'+esc(p.text)+'</div>':"")+img+tips+
   '<div class="stage-actions">'+
   '<button data-stage-like="'+esc(p.id)+'" class="'+(p.liked?"on":"")+'">'+(p.liked?"❤️":"🤍")+" "+p.likeCount+'</button>'+
   '<button data-stage-comment-focus="'+esc(p.id)+'">💬 '+p.commentCount+'</button>'+
-  '<button data-stage-tip="'+esc(p.id)+'">🧧 打赏</button></div>'+
-  '<div class="stage-comments">'+comments+
+  '<button data-stage-tip="'+esc(p.id)+'">🎁 打赏礼物</button></div>'+
+  '<div class="stage-comments">'+tipBoard+comments+
   '<div class="stage-comment-form"><input class="input" maxlength="200" placeholder="写评论…" data-stage-comment-input="'+esc(p.id)+'">'+
   '<button class="btn sec" data-stage-comment-send="'+esc(p.id)+'">发送</button></div></div></div>';
 }
@@ -6838,53 +7141,23 @@ function bindStageFeed(){
    catch(e){toast("删除失败",e.message||"请稍后再试",2600);}
   };
  });
+ feed.querySelectorAll("[data-tipboard-toggle]").forEach(function(btn){
+  btn.onclick=function(){
+   var rest=feed.querySelector('[data-tipboard-rest="'+btn.dataset.tipboardToggle+'"]');
+   if(!rest)return;
+   rest.hidden=!rest.hidden;
+   btn.textContent=rest.hidden?btn.textContent.replace("收起","展开全部").replace("▴","▾"):"收起打赏记录 ▴";
+  };
+ });
  feed.querySelectorAll("[data-stage-tip]").forEach(function(btn){
   btn.onclick=function(){openStageTip(btn.dataset.stageTip);};
  });
 }
-var pendingStageTip=null;
 function openStageTip(postId){
  if(!stageRequireLogin())return;
  var post=StageState.posts.find(function(x){return x.id===postId;});
  if(post&&post.mine){toast("不能打赏自己的帖子");return;}
- var presets=[1,5,10,50,100];
- openSheet("🧧 打赏作者",
-  '<div style="font-size:12.5px;color:#7b7098;line-height:1.7">打赏从你的余额扣除，<b>全额到作者余额、不抽成</b>，不计流水。当前余额 <b>'+esc(fmtY(getBalanceValue()))+'</b></div>'+
-  '<div class="tip-presets">'+presets.map(function(v){return '<button data-tip-amt="'+v+'">¥'+v+'</button>';}).join("")+'</div>'+
-  '<input class="input" id="stageTipCustom" type="number" min="1" max="10000" step="1" inputmode="numeric" placeholder="自定义整元金额（1~10000）">'+
-  '<button class="btn ok" id="stageTipDo" style="width:100%;margin-top:12px">确认打赏</button>');
- var selected=0;
- document.querySelectorAll("[data-tip-amt]").forEach(function(btn){
-  btn.onclick=function(){
-   selected=Number(btn.dataset.tipAmt);
-   document.querySelectorAll("[data-tip-amt]").forEach(function(b){b.classList.toggle("on",b===btn);});
-   $("stageTipCustom").value="";
-  };
- });
- $("stageTipCustom").addEventListener("input",function(){
-  selected=0;
-  document.querySelectorAll("[data-tip-amt]").forEach(function(b){b.classList.remove("on");});
- });
- $("stageTipDo").onclick=async function(){
-  var custom=Number($("stageTipCustom").value||0);
-  var yuan=custom>0?custom:selected;
-  if(!Number.isInteger(yuan)||yuan<1||yuan>10000){toast("请选择或输入整元金额","¥1~¥10,000",2600);return;}
-  if(yuan>getBalanceValue()){toast("余额不足","当前余额 "+fmtY(getBalanceValue()),2600);return;}
-  var key=postId+":"+yuan;
-  if(!pendingStageTip||pendingStageTip.key!==key)pendingStageTip={key:key,requestId:newRequestId()};
-  var btn=$("stageTipDo");btn.disabled=true;btn.textContent="打赏中…";
-  try{
-   var data=await stagePostAction({action:"tip",postId:postId,amountCents:yuan*100,requestId:pendingStageTip.requestId});
-   pendingStageTip=null;
-   if(data.user){ServerState.user=data.user;syncOuter();}
-   $("mask").hidden=true;
-   toast("打赏成功",data.message||"",2800);
-   loadStage(true);
-  }catch(e){
-   toast("打赏失败",e.message||"请稍后再试",3000);
-   btn.disabled=false;btn.textContent="确认打赏";
-  }
- };
+ openGiftPanel({postId:postId,name:post?post.username:"作者",onDone:function(){loadStage(true);}});
 }
 function stageCompressImage(file){
  return new Promise(function(resolve,reject){
@@ -7201,6 +7474,7 @@ function openSecurity(){
  on("myRebate",function(){showTab("partner");});
  on("myPartner",function(){showTab("partner");});
  on("myStage",function(){showTab("stage");});
+ on("myProfile",openProfileSettings);
  on("myRecharge",function(){showTab("recharge");});
  on("myExchange",function(){scrollMineTo("exchangePanel");});
  on("myHelp",function(){var b=$("btnNotice");if(b)b.click();});
@@ -7235,7 +7509,7 @@ async function loadSupport(reset,mode){
   $("supportRemain").textContent=sum.remaining==null?"-":sum.remaining;
   SupportState.total=s.total||0;
   var html=(s.members||[]).map(function(m){
-   return '<div class="pp-row"><span class="acc">'+esc(m.username)+'<br><span style="font-size:11px;color:#9a8fb5;font-weight:700">UID '+esc(m.uid||"-")+'</span></span>'+
+   return '<div class="pp-row"><span class="acc">'+profileLink(m.uid,esc(m.username))+'<br><span style="font-size:11px;color:#9a8fb5;font-weight:700">UID '+esc(m.uid||"-")+'</span></span>'+
     '<span>'+esc(ppTime(m.createdAt))+'</span>'+
     (m.gifted?'<span class="pp-gifted">已赠送</span>'
       :'<button class="pp-gift" data-support-gift="'+esc(m.uid)+'" data-support-name="'+esc(m.username)+'">赠送彩金</button>')+'</div>';
@@ -7294,7 +7568,7 @@ function partnerOverviewHtml(o){
  }).join("");
 }
 function partnerMemberHtml(m){
- return '<div class="pp-member"><span class="acc">'+esc(m.username)+'</span> · UID '+esc(m.uid||"-")+' · '+esc(m.levelLabel)+
+ return '<div class="pp-member"><span class="acc">'+profileLink(m.uid,esc(m.username))+'</span> · UID '+esc(m.uid||"-")+' · '+esc(m.levelLabel)+
   '<br>注册 '+esc(ppTime(m.createdAt))+' · 当前余额 <b>'+esc(ppMoney(m.balanceCents))+'</b>'+
   '<br>累计充值 <b>'+esc(ppMoney(m.rechargeCents))+'</b> · 今日充值 '+esc(ppMoney(m.rechargeTodayCents))+
   '<br>累计流水 <b>'+esc(ppMoney(m.turnoverCents))+'</b> · 今日流水 '+esc(ppMoney(m.turnoverTodayCents))+' · 本月流水 '+esc(ppMoney(m.turnoverMonthCents))+
@@ -7535,7 +7809,7 @@ function plPaint(){
  var bets=(d.bets||[]).map(function(b){
   var st=b.status==="cashed"?'<span class="win">已提现 '+Number(b.cashoutX).toFixed(2)+'x · ¥'+(b.payoutCents/100).toFixed(2)+'</span>'
    :b.status==="lost"?'<span class="lose">已爆</span>':'<span>飞行中'+(b.autoX?" · 自动"+Number(b.autoX).toFixed(2)+"x":"")+'</span>';
-  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player||"***")+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+b.slot+'注</span><span>¥'+(b.amountCents/100)+'</span>'+st+'</div>';
+  return '<div class="pl-row"><span>'+profileLink(b.botId||b.profileKey,(b.avatar&&!/^data:image\//.test(b.avatar)?esc(b.avatar)+' ':'')+esc(b.player||"***"))+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+b.slot+'注</span><span>¥'+(b.amountCents/100)+'</span>'+st+'</div>';
  }).join("");
  if(PL._betsKey!==bets){PL._betsKey=bets;$("plBets").innerHTML=bets||'<div class="pl-row"><span>暂无投注</span></div>';}
  var mh=(d.myHistory||[]).map(function(b){
@@ -7911,11 +8185,11 @@ function sxPaint(){
  }).join("");
  if(SX._myKey!==myHtml){SX._myKey=myHtml;$("sxMyBets").innerHTML=myHtml||'<div class="pl-row"><span>暂无投注</span></div>';}
  var dispHtml=(d.displayBets||[]).slice(0,12).map(function(b){
-  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+  return '<div class="pl-row"><span>'+profileLink(b.botId,esc(b.avatar||"")+' '+esc(b.player))+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
    (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开奖</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?'<div class="pl-row"><span>上期获奖</span><span></span><span></span></div>'+
   d.displayRecent.slice(0,5).map(function(b){
-   return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
+   return '<div class="pl-row"><span>'+profileLink(b.botId,esc(b.player))+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
   }).join(""):"");
  if(SX._dispKey!==dispHtml){SX._dispKey=dispHtml;var dispEl=$("sxDisplayBets");if(dispEl)dispEl.innerHTML=dispHtml||'<div class="pl-row"><span>暂无动态</span></div>';}
  sxScratchSync();
@@ -8169,6 +8443,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-pseudo-bots";</script>
+<script>window.SSS_BUILD="20270102-profile-gifts";</script>
 </body>
 </html>

@@ -327,9 +327,20 @@ details>div{padding-bottom:12px}
 <summary>🎭 大舞台管理 <span class="sum-meta">· 最近帖子 / 删帖删评论</span></summary>
 <div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
-<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机：约每 3 小时发一帖（每日上限 8）、不规则点赞评论；人机帖/评论带「人机」标记，人机不入账、不可打赏。</div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机：约每 3 小时发一帖（每日上限 8）、不规则点赞评论；人机帖/评论带「人机」标记；人机可被打赏礼物，金额进庄家待结算（单独标注人机打赏收入），不入任何真人账号。</div>
 <button class="subbtn" id="botStageToggleBtn" style="margin:10px 8px 10px 0">人机大舞台：加载中…</button><button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
 <div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
+</div>
+</details>
+</section>
+
+<section class="card" id="avatarReviewCard">
+<details data-collapsible data-group-key="avatar-review" open>
+<summary>🖼️ 头像审核 <span class="sum-meta">· 通过才生效，头像不得含网址/二维码/联系方式</span></summary>
+<div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家提交头像后进入此队列，审核期间继续显示旧头像。请逐张检查：出现网站网址、二维码、微信/QQ 等联系方式一律拒绝并填写原因，玩家会在「我的」看到拒绝原因。</div>
+<button class="subbtn" id="avatarReviewRefreshBtn" style="margin:10px 0">刷新审核队列</button>
+<div id="avatarReviewList"><div class="empty">展开后点刷新加载</div></div>
 </div>
 </details>
 </section>
@@ -1021,6 +1032,8 @@ function renderHouse(data){
         return "真人净额 / 清零合计 "+signedMoney(s);
       },
       renderItem:function(r){
+        if(r.botGift)return '<div class="record">🎁 人机打赏收入 '+signedMoney(r.botGiftCents)
+          +'<br><span class="muted">计入待结算 · '+esc(fmtTime(r.createdAt))+'</span></div>';
         if(r.settlement)return '<div class="record">✅ 已结算清零 '+signedMoney(r.clearedCents)
           +'<br><span class="muted">'+esc(fmtTime(r.createdAt))+'</span></div>';
         return '<div class="record">第 '+esc(r.handNo)+' 局 · 真人净额 '+signedMoney(r.humanDeltaCents)
@@ -1346,6 +1359,59 @@ async function loadStageAdmin(btn){
   }finally{setLoading(btn,false);}
 }
 $("stageAdminRefreshBtn").onclick=function(){loadStageAdmin(this);};
+
+/* ---------- 头像审核 ---------- */
+function renderAvatarReviews(data){
+  var reviews=(data&&data.reviews)||[];
+  var pending=reviews.filter(function(r){return r.status==="pending"});
+  if(!reviews.length){$("avatarReviewList").innerHTML='<div class="empty">暂无头像审核记录</div>';return;}
+  $("avatarReviewList").innerHTML='<div class="muted" style="margin:6px 0">待审核 '+pending.length+' 张</div>'
+    +reviews.map(function(r){
+      var img=/^data:image\/(jpeg|png|webp);base64,/.test(r.image||"")
+        ?'<img src="'+r.image+'" alt="待审核头像" style="width:96px;height:96px;object-fit:cover;border-radius:16px;border:1px solid #e5ddf5">':"";
+      var cur=(r.currentAvatar&&/^data:image\//.test(r.currentAvatar))
+        ?'<img src="'+r.currentAvatar+'" alt="当前头像" style="width:48px;height:48px;object-fit:cover;border-radius:12px;vertical-align:top">':"";
+      var badge=r.status==="pending"?'<span class="badge">待审核</span>'
+        :r.status==="approved"?'<span class="badge">已通过</span>'
+        :r.status==="rejected"?'<span class="badge">已拒绝</span>':'<span class="badge">已取代</span>';
+      var actions=r.status==="pending"
+        ?'<div style="margin-top:8px"><input class="input" placeholder="拒绝原因（拒绝时填写，如：含二维码）" data-avatar-reason="'+esc(r.id)+'" style="margin-bottom:8px">'
+          +'<button class="main" data-avatar-approve="'+esc(r.id)+'">通过并生效</button> '
+          +'<button class="danger" data-avatar-reject="'+esc(r.id)+'">拒绝</button></div>':"";
+      return '<div class="record"><div style="display:flex;gap:12px;align-items:flex-start">'+img
+        +'<div style="flex:1;min-width:0"><b>'+esc(r.displayName||r.username||"")+'</b> '+badge
+        +'<br><span class="muted">账号 '+esc(r.username||"—")+' · UID '+esc(r.uid||"—")+'</span>'
+        +(cur?'<br><span class="muted">当前头像：</span>'+cur:"")
+        +'<br><span class="muted">提交 '+esc(fmtTime(r.createdAt))+(r.reviewedAt?' · 审核 '+esc(fmtTime(r.reviewedAt)):"")+'</span>'
+        +(r.reason?'<br><span class="muted">原因：</span>'+esc(r.reason):"")
+        +actions+'</div></div></div>';
+    }).join("");
+  function bindReview(attr,decision){
+    $("avatarReviewList").querySelectorAll("["+attr+"]").forEach(function(btn){
+      btn.onclick=async function(){
+        var id=btn.getAttribute(attr);
+        var reasonEl=$("avatarReviewList").querySelector('[data-avatar-reason="'+id+'"]');
+        var reason=reasonEl?reasonEl.value.trim():"";
+        if(decision==="rejected"&&!confirm("拒绝这张头像？"+(reason?"原因："+reason:"（未填原因将用默认说明）")))return;
+        if(decision==="approved"&&!confirm("确认头像无网址/二维码/联系方式，通过并生效？"))return;
+        setLoading(btn,true,"处理中…");
+        try{
+          var data=await api({action:"avatarReview",reviewId:id,decision:decision,reason:reason,requestId:requestId()});
+          renderAvatarReviews(data);showMsg(data.message||"已处理");
+        }catch(e){showMsg(e.message,true);setLoading(btn,false);}
+      };
+    });
+  }
+  bindReview("data-avatar-approve","approved");
+  bindReview("data-avatar-reject","rejected");
+}
+async function loadAvatarReviews(btn){
+  setLoading(btn,true,"加载中…");
+  try{renderAvatarReviews(await api({action:"avatarReviewList",limit:30}));}
+  catch(e){$("avatarReviewList").innerHTML='<div class="empty warn">头像审核加载失败：'+esc(e.message)+'</div>';}
+  finally{setLoading(btn,false);}
+}
+$("avatarReviewRefreshBtn").onclick=function(){loadAvatarReviews(this);};
 
 /* ---------- 事件绑定 ---------- */
 $("loginBtn").onclick=async function(){
