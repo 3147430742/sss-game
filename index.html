@@ -782,12 +782,14 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-slot .dt-slot-word{font-size:11cqw;font-weight:900;color:rgba(255,233,184,.34);text-shadow:0 .4cqw 1cqw rgba(0,0,0,.4)}
 .dt-slot .dt-slot-tag{position:absolute;top:-4.6cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw;font-weight:900;color:#ffe9b8;white-space:nowrap;text-shadow:0 .3cqw 1cqw #000}
 .dt-vs{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);z-index:2;color:#e9c87a;font-weight:900;font-size:6cqw;font-style:italic;text-shadow:0 .5cqw 1.4cqw #000}
-.dt-card3d{position:absolute;top:30%;width:27cqw;height:38cqw;z-index:4;perspective:220cqw;will-change:transform;opacity:1}
+.dt-card3d{position:absolute;top:30%;width:27cqw;height:38cqw;z-index:4;perspective:220cqw;will-change:transform;opacity:1;border-radius:2.6cqw}
 .dt-card3d.dragon{left:7%}.dt-card3d.tiger{right:7%}
 .dt-card-inner{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
 .dt-card-face{position:absolute;inset:0;border-radius:2.6cqw;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;opacity:1;background:#f7f1df;transform:translateZ(0)}
 .dt-card-back{background:#7d1222}
-.dt-card-front{background:linear-gradient(165deg,#fffdf4,#f7f1df 55%,#efe4c8);transform:rotateY(180deg) translateZ(1px)}
+.dt-card-front{background:linear-gradient(165deg,#fffdf4,#f7f1df 55%,#efe4c8);transform:rotateY(180deg) translateZ(1px);visibility:hidden}
+/* 翻转过半（牌面正式朝向玩家）才允许正面可见；发牌/眯牌/捏牌阶段点数花色一律不可见，掀角下仍是牌背 */
+.dt-card-inner.face-live .dt-card-front{visibility:visible}
 .dt-card3d.win .dt-card-face,.bac-card.win .dt-card-face{box-shadow:0 0 0 .45cqw #ffd75e,0 0 3cqw rgba(255,205,70,.9)}
 .dt-card3d.lose .dt-card-face:after,.bac-card.lose .dt-card-face:after{background:rgba(0,0,0,.28)}
 .dt-card-face .dt-card-img{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:1;user-select:none;-webkit-user-drag:none}
@@ -817,17 +819,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .dt-court .csuit{font-size:7.2cqw;line-height:1.05}
 .dt-court .mirror{transform:rotate(180deg);font-size:5.6cqw;font-weight:700;opacity:.85;line-height:1}
 .dt-gloss{display:none}
-.dt-edge{position:absolute;right:-.55cqw;top:1.2cqw;bottom:1.2cqw;width:.55cqw;z-index:1;border-radius:0 .4cqw .4cqw 0;opacity:0;pointer-events:none;
- background:repeating-linear-gradient(180deg,#fdfbf4 0 .32cqw,#cfc8b4 .32cqw .5cqw)}
-.dt-peek{position:absolute;right:0;bottom:0;width:0;height:0;z-index:5;pointer-events:none;overflow:hidden;
- clip-path:polygon(100% 0,100% 100%,0 100%);
- filter:drop-shadow(-.7cqw -.7cqw 1.1cqw rgba(0,0,0,.5))}
-.dt-peek img{position:absolute;right:0;bottom:0;width:27cqw;height:38cqw;display:block}
-.dt-peek .dt-peek-shade{position:absolute;inset:0;background:linear-gradient(315deg,transparent 30%,rgba(70,55,30,.28) 78%,rgba(255,255,255,.65) 96%,rgba(120,100,60,.35))}
-.dt-peek .dt-peek-rank{position:absolute;right:1.5cqw;bottom:1cqw;transform:rotate(180deg);text-align:center;
- font-family:Georgia,"Times New Roman",serif;font-size:6.8cqw;font-weight:700;line-height:.95;color:#191b23}
-.dt-peek .dt-peek-rank.red{color:#b30d24}
-.dt-peek .dt-peek-rank small{display:block;font-size:5cqw}
+/* 眯牌不露角：无 peek/corner reveal 层，翻转前牌面完全不可见 */
 .dt-hand{position:absolute;top:0;width:36cqw;height:58cqw;z-index:7;pointer-events:none;will-change:transform,filter}
 .dt-hand img{position:absolute;top:0;display:block;user-select:none;-webkit-user-drag:none;will-change:opacity}
 .dt-hand .dt-hand-deal{left:0;width:100%}
@@ -1046,7 +1038,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .bac-slot-tag{position:absolute;top:-5.2cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw;font-weight:900;color:#ffe9b8;white-space:nowrap;text-shadow:0 .3cqw 1cqw #000}
 .bac-points{position:absolute;top:65%;transform:translateX(-50%);z-index:8;background:rgba(0,0,0,.55);border:1.5px solid #ffd75e;color:#ffd75e;font-weight:900;font-size:4.6cqw;border-radius:99px;padding:.6cqw 3.4cqw;white-space:nowrap}
 .bac-points.player{left:25%}.bac-points.banker{left:75%}
-.bac-card{position:absolute;top:30%;width:19cqw;height:27cqw;z-index:4;perspective:160cqw;will-change:transform;opacity:1}
+.bac-card{position:absolute;top:30%;width:19cqw;height:27cqw;z-index:4;perspective:160cqw;will-change:transform;opacity:1;border-radius:2.6cqw}
 .bac-card .dt-print .dt-rank{font-size:4.8cqw;left:1cqw;top:.8cqw}
 .bac-card .dt-print .dt-rank small{font-size:3.4cqw}
 .bac-card .dt-print .dt-rank.br{left:auto;top:auto;right:1cqw;bottom:.8cqw}
@@ -4902,12 +4894,6 @@ function dtCardFaceHtml(card){
   '<div class="dt-print"><div class="dt-rank">'+label+'<small>'+suit+'</small></div>'+center+
   '<div class="dt-rank br">'+label+'<small>'+suit+'</small></div></div></div>';
 }
-function dtPeekHtml(card){
- if(!card)return "";
- var red=card.color==="red"?" red":"";
- return '<img src="dt-card-face.webp" alt="" draggable="false"><div class="dt-peek-shade"></div>'+
-  '<div class="dt-peek-rank'+red+'">'+esc(card.label)+'<small>'+esc(card.suitLabel)+'</small></div>';
-}
 
 /* 真人桌牌面预载：进桌即预构建52张牌面节点+解码牌背/牌面图，翻牌时零加载零白闪 */
 var liveCardsPreloaded=false;
@@ -5110,8 +5096,8 @@ function dtRenderShell(){
  '<div class="dt-slot dragon"><span class="dt-slot-tag">🐉 龙</span><span class="dt-slot-word">龙</span></div>'+
  '<div class="dt-slot tiger"><span class="dt-slot-tag">🐯 虎</span><span class="dt-slot-word">虎</span></div>'+
  '<div class="dt-vs">VS</div>'+
- '<div class="dt-card3d dragon" id="dtCardDragon"><div class="dt-edge"></div><div class="dt-card-inner" id="dtInnerDragon">'+dtCardFaceHtml(null)+'</div><div class="dt-peek" id="dtPeekDragon"></div></div>'+
- '<div class="dt-card3d tiger" id="dtCardTiger"><div class="dt-edge"></div><div class="dt-card-inner" id="dtInnerTiger">'+dtCardFaceHtml(null)+'</div><div class="dt-peek" id="dtPeekTiger"></div></div>'+
+ '<div class="dt-card3d dragon" id="dtCardDragon"><div class="dt-card-inner" id="dtInnerDragon">'+dtCardFaceHtml(null)+'</div></div>'+
+ '<div class="dt-card3d tiger" id="dtCardTiger"><div class="dt-card-inner" id="dtInnerTiger">'+dtCardFaceHtml(null)+'</div></div>'+
  '<div class="dt-hand dragon" id="dtHandDragon"><img class="dt-hand-deal" src="dt-hand-deal-l.webp" alt="" draggable="false"><img class="dt-hand-pinch" src="dt-hand-pinch-l.webp" alt="" draggable="false"></div>'+
  '<div class="dt-hand tiger" id="dtHandTiger"><img class="dt-hand-deal" src="dt-hand-deal-r.webp" alt="" draggable="false"><img class="dt-hand-pinch" src="dt-hand-pinch-r.webp" alt="" draggable="false"></div>'+
  '<div class="dt-banner" id="dtBanner" hidden></div></div></div>'+
@@ -5268,7 +5254,6 @@ function dtPaint(){
   if(DT.cardKeys[pr[1]]!==k){
    DT.cardKeys[pr[1]]=k;
    $("dtInner"+pr[0]).innerHTML=dtCardFaceHtml(c);
-   $("dtPeek"+pr[0]).innerHTML=dtPeekHtml(c);
   }
  });
 }
@@ -5488,7 +5473,7 @@ function dtAnimate(){
  /* 牌：龙牌先发先翻、虎牌后发后翻；眯牌掀角在双牌落位后 */
  var squeeze=off<18800?0:off<22800?dtEase((off-18800)/4000):1;
  ["Dragon","Tiger"].forEach(function(side,idx){
-  var card=$("dtCard"+side),inner=$("dtInner"+side),peek=$("dtPeek"+side);
+  var card=$("dtCard"+side),inner=$("dtInner"+side);
   if(!card)return;
   var dir=idx===0?1:-1;
   var cp=dtTrack(idx===0?DT_CARD_TRACK_DRAGON:DT_CARD_TRACK_TIGER,off);
@@ -5502,8 +5487,7 @@ function dtAnimate(){
   card.style.transform="translate("+(dir*cp[0])+"cqw,"+(cp[1]-lift)+"cqw) rotate("+(dir*cp[2]+dir*bend*3)+"deg)";
   inner.style.transformOrigin="50% 18%";
   inner.style.transform="rotateY("+(flip*180)+"deg) rotateX("+(bend*-10)+"deg) skewX("+(dir*bend*2.2)+"deg) scaleY("+(1-bend*0.035)+")";
-  var peekSize=bend*10.5;
-  peek.style.width=peekSize+"cqw";peek.style.height=peekSize*1.3+"cqw";
+  inner.classList.toggle("face-live",flip>=0.5); /* 翻转过半才露牌面，眯牌掀角不露角标 */
   var outcome=d&&d.outcome;
   /* 虎牌翻完（24.8s）才亮胜负，避免龙牌先翻时提前剧透 */
   var win=off>=24800&&outcome&&((idx===0&&outcome!=="tiger")||(idx===1&&outcome!=="dragon"));
@@ -6142,6 +6126,7 @@ function bacAnimate(){
    card.style.transform="translate("+dx+"cqw,"+dy+"cqw) rotate("+(dir*(1-dealK)*-12+(i===2?dir*7:0))+"deg)";
    inner.style.transformOrigin="50% 18%";
    inner.style.transform="rotateY("+(flipK*180)+"deg) scaleY("+(1-Math.sin(flipK*Math.PI)*0.03)+")";
+   inner.classList.toggle("face-live",flipK>=0.5); /* 翻转过半才露牌面 */
    var win=off>=BAC_BANNER_AT&&cd.outcome&&(cd.outcome===side||cd.outcome==="tie");
    var lose=off>=BAC_BANNER_AT&&cd.outcome&&!win;
    card.classList.toggle("win",!!win);
@@ -8178,6 +8163,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-card-flash-fix";</script>
+<script>window.SSS_BUILD="20270102-card-peek-fix";</script>
 </body>
 </html>
