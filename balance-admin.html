@@ -1037,6 +1037,7 @@ function renderSlotRoom(data){
     +kv("全员累计净输（真人+人机）",signedMoney(-num(c.playerNetLossCents))+' <span class="muted">/ '+esc(money(c.thresholdCents))+'</span>')
     +kv("真人贡献净输",plainMoney(c.realNetLossCents)+' <span class="muted">投注 '+esc(money(c.realBetCents))+'</span>')
     +kv("🤖 人机贡献净输",plainMoney(c.botNetLossCents)+' <span class="muted">模拟投注 '+esc(money(c.botBetCents))+'</span>')
+    +kv("原始净输 / 自愈偏移",plainMoney(c.rawNetLossCents)+' <span class="muted">偏移 '+esc(money(c.netLossOffsetCents))+'（有效净输托底 0 起算）</span>')
     +kv("还差",plainMoney(c.remainingCents))
     +kv("瓜分奖金",plainMoney(c.prizeCents))
     +kv("本周期总投注",plainMoney(c.totalBetCents))

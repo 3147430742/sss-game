@@ -1211,14 +1211,14 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="venue-head" data-venue-head="cjb"><div><h3>🎰 CJB电子</h3><div class="venue-sub">全新电子游戏 · 进入时自选转入金额</div></div><span class="venue-bal" data-venue-balance="cjb">场馆余额 ¥0.00</span></div>
 <div class="slot-room-card" id="slotRoomCard" aria-live="polite">
 <div class="slot-room-head"><h3>🎰 全员共享房间奖金</h3><span class="slot-room-cycle" id="slotRoomCycle">第 1 周期</span></div>
-<div class="slot-room-rule">全员（真人+人机）累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
+<div class="slot-room-rule">全员累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
 <div class="slot-room-track"><div class="slot-room-fill" id="slotRoomFill"></div></div>
 <div class="slot-room-meta"><span>当前累计净输</span><strong id="slotRoomCurrent">¥0 / ¥250,000</strong></div>
 <div class="slot-room-remaining" id="slotRoomRemaining">还差 ¥250,000 · 已完成 0.00%</div>
 <div class="slot-room-stats">
 <div class="slot-room-stat"><small>我的本周期投注</small><strong id="slotRoomMyBet">¥0</strong></div>
 <div class="slot-room-stat"><small>我的预计瓜分</small><strong id="slotRoomEstimated">¥0</strong></div>
-<div class="slot-room-stat"><small>参与人数（真人+人机）</small><strong id="slotRoomPlayers">0 人</strong></div>
+<div class="slot-room-stat"><small>参与人数</small><strong id="slotRoomPlayers">0 人</strong></div>
 </div>
 <div class="slot-room-comp" id="slotRoomComp">输额补偿：累计净输每满 ¥5,000 排队一次，下一次付费投注后自动发放。</div>
 </div>
@@ -1264,17 +1264,17 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div class="launch-card zhajinhua" id="launchZhajinhua">
 <h3>🌸 炸金花 · 多人房</h3>
-<p>2~6人 · 看牌跟注加注比牌 · 豹子最大 · 机器人补位</p>
+<p>2~6人 · 看牌跟注加注比牌 · 豹子最大 · 系统补位</p>
 <span class="online-badge" data-online-game="qipai">🔥 - 人在玩</span> <span class="play">进入大厅</span>
 </div>
 <div class="launch-card holdem" id="launchHoldem">
 <h3>♠️ 德州扑克 · 多人房</h3>
-<p>2~6人无限注 · 大小盲 · 边池 · 机器人补位</p>
+<p>2~6人无限注 · 大小盲 · 边池 · 系统补位</p>
 <span class="online-badge" data-online-game="qipai">🔥 - 人在玩</span> <span class="play">进入大厅</span>
 </div>
 <div class="launch-card mahjongRoom" id="launchMahjongRoom">
 <h3>🀄 麻将 · 多人房</h3>
-<p>推倒胡 / 红中麻将 / 血战到底 · 四人房 · 机器人补位</p>
+<p>推倒胡 / 红中麻将 / 血战到底 · 四人房 · 系统补位</p>
 <span class="online-badge" data-online-game="qipai">🔥 - 人在玩</span> <span class="play">进入大厅</span>
 </div>
 <div class="venue-head" data-venue-head="lottery"><div><h3>🎲 彩票游戏</h3><div class="venue-sub">28 / shannxi28</div></div><span class="venue-bal" data-venue-balance="lottery">场馆余额 ¥0.00</span></div>
@@ -2820,19 +2820,19 @@ function renderSlotRoom(){
  var sr=ServerState.slotRoom||{};
  var threshold=Number(sr.thresholdCents||25000000);
  var prize=Number(sr.prizeCents||10000000);
- var netLoss=Number(sr.playerNetLossCents||0);
- var remaining=sr.remainingCents===undefined?Math.max(0,threshold-netLoss):Number(sr.remainingCents||0);
+ var netLoss=Math.max(0,Math.min(threshold,Number(sr.playerNetLossCents||0)));
+ var remaining=Math.max(0,threshold-netLoss);
  var progressBps=sr.progressBps===undefined?(threshold>0?Math.max(0,Math.min(10000,Math.floor(Math.max(0,netLoss)*10000/threshold))):0):Number(sr.progressBps||0);
  progressBps=Math.max(0,Math.min(10000,progressBps));
  var percent=(progressBps/100).toFixed(2)+"%";
  $("slotRoomCycle").textContent="第 "+Number(sr.cycleNo||1)+" 周期"+(sr.status==="distributing"?" · 瓜分中":"");
  $("slotRoomThreshold").textContent=fmtRoomMoney(threshold);
  $("slotRoomPrize").textContent=fmtRoomMoney(prize);
- $("slotRoomFill").style.width=percent;
+ var fillEl=$("slotRoomFill");fillEl.style.width=percent;fillEl.style.minWidth=progressBps>0?"14px":"0";
  $("slotRoomCurrent").textContent=fmtRoomMoney(netLoss)+" / "+fmtRoomMoney(threshold);
  $("slotRoomRemaining").textContent=(sr.status==="distributing"?"正在自动瓜分奖金":"还差 "+fmtRoomMoney(remaining))+" · 已完成 "+percent;
  $("slotRoomMyBet").textContent=fmtRoomMoney(sr.myBetCents||0);
- $("slotRoomEstimated").textContent=fmtRoomMoney(sr.estimatedPrizeCents||0);
+ $("slotRoomEstimated").textContent=fmtRoomMoney(Math.max(0,Math.min(prize,Number(sr.estimatedPrizeCents||0))));
  $("slotRoomPlayers").textContent=Number(sr.playerCount||0).toLocaleString("zh-CN")+" 人";
  var comp=sr.compensation||{};
  var pending=Number(comp.pendingCount||0);
@@ -6316,13 +6316,13 @@ function exitBaccaratLive(){
 
 /* ================= 多人房间（系统门槛档位） =================
    龙虎斗/百家乐/牛牛/炸金花/德州/麻将各自独立大厅与牌桌；
-   无创建房间、无房间码；选档快速匹配，满员系统自动开新桌，机器人补位。 */
+   无创建房间、无房间码；选档快速匹配，满员系统自动开新桌，系统补位。 */
 var ROOM_DEFS={
  baccarat:{title:"🃏 百家乐 · 多人房",rules:"多人同步下注，标准补牌。庄1.95/闲2.00/和8.00/庄对闲对11.00（含本金），开和庄/闲注退本金。"},
  niuniu:{title:"🐂 牛牛 · 多人房",rules:"轮流坐庄，闲家下注后与庄家各5张比牛型。无牛至牛6利润1倍、牛7至牛9利润2倍、牛牛3倍、五花4倍、炸弹5倍、五小6倍；庄家赔付不足按比例赔付。"},
  zhajinhua:{title:"🌸 炸金花 · 多人房",rules:"每人3张，底注按档位。看牌后跟注为双倍。豹子>同花顺>同花>顺子>对子>单张；第二轮起可比牌，封顶单注为底注50倍，10轮后摊牌。"},
  holdem:{title:"♠️ 德州扑克 · 多人房",rules:"无限注，大小盲按档位（小盲=底注/2，大盲=底注）。翻前/翻牌/转牌/河牌，支持边池与全下。"},
- mahjong:{title:"🀄 麻将 · 多人房",rules:"四人房，真人不足机器人补位。推倒胡不吃牌；红中麻将红中为癞子不可打出；血战到底一家胡后其余继续，流局查叫/退税。底分按档位，番型封顶8番。"}
+ mahjong:{title:"🀄 麻将 · 多人房",rules:"四人房，人数不足系统补位。推倒胡不吃牌；红中麻将红中为癞子不可打出；血战到底一家胡后其余继续，流局查叫/退税。底分按档位，番型封顶8番。"}
 };
 var RoomUI={game:null,variant:"tuidaohu",roomId:null,version:0,view:null,lobby:null,pollTimer:null,chip:10,bets:{},busy:false,selectedTile:null,prevAnimView:null};
 function roomMoney(cents){return fmtY(Number(cents||0)/100);}
@@ -6368,7 +6368,7 @@ function renderRoomLobby(){
   return '<button class="rm-tier" data-rm-rejoin="'+esc(r.roomId)+'"><b>继续对局</b><span>'+esc(r.tier)+' · 点击回到牌桌</span></button>';
  }).join(""):"";
  root.innerHTML='<div class="rm-panel"><div class="rm-banner">选择门槛档位，快速匹配入座</div>'+
-  '<div class="rm-sub">余额 '+roomMoney(balance)+' · 真人不足机器人补位 · 满员自动开新桌</div>'+variantHtml+'</div>'+
+  '<div class="rm-sub">余额 '+roomMoney(balance)+' · 人数不足系统补位 · 满员自动开新桌</div>'+variantHtml+'</div>'+
   myHtml+
   '<div class="rm-tiers">'+(data.tiers||[]).map(function(t){
    var enough=balance>=t.buyinCents;
@@ -6507,7 +6507,7 @@ function renderRoom(){
   if(p.isHost)tags.push("房主");
   if(p.seat===view.bankerSeat&&view.game==="niuniu"&&view.status==="playing")tags.push("庄家");
   if(p.seat===view.dealerSeat&&(view.game==="holdem"||view.game==="mahjong"||view.game==="zhajinhua"))tags.push("庄/按钮");
-  if(p.isBot)tags.push("机器人");
+  if(p.isBot)tags.push("系统玩家");
   if(p.folded)tags.push("已弃牌");
   if(p.hu)tags.push("已胡");
   var huMark=p.hu?'<span class="rm-hu-mark">'+(view.variant==="xuezhan"?"血战已胡":"已胡")+'</span>':"";
@@ -6684,7 +6684,7 @@ function rmActionsHtml(view,me){
  if(view.status!=="playing"){
   html+='<div class="rm-actions">'+
    '<button class="rm-btn" id="rmReady">'+(me.ready?"取消准备":"准备")+'</button>'+
-   (legal.canStart?'<button class="rm-btn draw" id="rmStart">开始（机器人补位）</button>':"")+
+   (legal.canStart?'<button class="rm-btn draw" id="rmStart">开始（系统补位）</button>':"")+
    '<button class="rm-btn" id="rmRebuy">补筹码 '+roomMoney(view.buyinCents)+'</button>'+
    '<button class="rm-btn danger" id="rmLeave">离桌带出</button></div>';
  }else if(view.game==="dragonTiger"||view.game==="baccarat"){
@@ -6794,7 +6794,7 @@ function exitRoom(){
 
 /* ================= 用户主页 + 昵称/头像审核 + 礼物打赏 =================
    头像不得含网址/二维码/联系方式：BarcodeDetector 可用时先扫二维码/条码拦截，
-   提交后人工审核、通过才生效。礼物面板主页/大舞台共用；打赏人机进庄家。 */
+   提交后人工审核、通过才生效。礼物面板主页/大舞台共用；打赏进庄家。 */
 var GIFT_DEFS=[
  {id:"betel1",icon:"🌰",name:"槟榔一颗",priceCents:50},
  {id:"furong1",icon:"🚬",name:"芙蓉王一根",priceCents:100},
@@ -7605,7 +7605,7 @@ function renderPromo(){
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'partner\')">合营模式</button><button class="btn sec" style="flex:1" onclick="showTab(\'support\')">58扶持</button></div></div>'
   +'<div class="promo-card"><h4>🎭 大舞台晒单</h4><p>晒出你的爆奖截图，赢打赏礼物（槟榔/芙蓉王/中华…），评论区置顶打赏榜等你上榜。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'stage\')">去大舞台</button></div></div>'
-  +'<div class="promo-card"><h4>🛟 亏损救援 · 共享奖金</h4><p>老虎机累计净输每满 ¥5,000 排队一次救援补偿；全员共享奖金池（真人+人机共同推进）累计净输达 ¥250,000 瓜分 ¥100,000，按投注比例分配。</p>'
+  +'<div class="promo-card"><h4>🛟 亏损救援 · 共享奖金</h4><p>老虎机累计净输每满 ¥5,000 排队一次救援补偿；全员共享奖金池累计净输达 ¥250,000 瓜分 ¥100,000，按投注比例分配。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'game\')">去游戏</button></div></div>'
   +'<div class="promo-card"><h4>♛ VIP特权 · 每日返水</h4><p>VIP晋级奖+每月8/18日月礼，流水越高等级越高；每日返水自动结算到账。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'vip\')">VIP特权</button></div></div>';
@@ -8691,6 +8691,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-checkin-cycle";</script>
+<script>window.SSS_BUILD="20270102-pool-fix";</script>
 </body>
 </html>
