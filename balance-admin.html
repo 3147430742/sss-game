@@ -257,6 +257,7 @@ details>div{padding-bottom:12px}
 </select></div>
 </div>
 <div class="row" style="margin-top:12px">
+<label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="bannedOnly" style="width:auto">只看已封禁</label>
 <button class="subbtn" id="searchBtn">搜索用户</button>
 <button class="subbtn" id="exportUsersBtn">导出当前筛选 CSV</button>
 </div>
@@ -545,13 +546,24 @@ function userStatsHtml(u){
     +kv("最后游戏",esc(fmtTime(u.lastGameAt)))
     +'</div>';
 }
+function banBadgeHtml(u){
+  return u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>'
+    +(u.banReason?'<br><span class="muted">封禁原因：</span><span class="long">'+esc(u.banReason)+'</span>':"")
+    +(u.bannedAt?'<br><span class="muted">封禁时间：</span>'+esc(fmtTime(u.bannedAt)):""):"";
+}
+function banBtnHtml(u,idx){
+  return u.banned
+    ?'<button class="subbtn smallbtn" data-unban-idx="'+idx+'">解封</button>'
+    :'<button class="danger smallbtn" data-ban-idx="'+idx+'">🚫 封禁清零</button>';
+}
 function userCardHtml(u,idx,withActions){
-  return '<div class="user"><span class="name">'+esc(u.username)+'</span> · '+plainMoney(u.balanceCents)
+  return '<div class="user"><span class="name">'+esc(u.username)+'</span>'+(u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>':"")+' · '+plainMoney(u.balanceCents)
+    +banBadgeHtml(u).replace(/<span class="badge"[^<]*<\/span>/,"")
     +'<br><span class="muted">UID：</span>'+esc(u.uid||"—")+' · <span class="muted">上级UID：</span>'+esc(u.parentUid||"无")+' · <span class="muted">下级：</span>'+esc(num(u.downlineCount))+' 人 · <span class="muted">扶持名额：</span>'+esc(num(u.supportQuota))
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
     +userStatsHtml(u)
     +(withActions?'<div class="card-actions"><button class="subbtn smallbtn" data-detail-idx="'+idx+'">查看详情</button>'
-      +'<button class="subbtn smallbtn" data-fill-idx="'+idx+'">填入下发表单</button></div>':"")
+      +'<button class="subbtn smallbtn" data-fill-idx="'+idx+'">填入下发表单</button>'+banBtnHtml(u,idx)+'</div>':"")
     +'</div>';
 }
 function fillAdjustForm(username){
@@ -566,9 +578,39 @@ function bindUserCards(root,items){
   root.querySelectorAll("[data-fill-idx]").forEach(function(btn){
     btn.onclick=function(){var u=items[Number(btn.dataset.fillIdx)];if(u)fillAdjustForm(u.username)};
   });
+  root.querySelectorAll("[data-ban-idx]").forEach(function(btn){
+    btn.onclick=function(){var u=items[Number(btn.dataset.banIdx)];if(u)setUserBan(u,true,btn)};
+  });
+  root.querySelectorAll("[data-unban-idx]").forEach(function(btn){
+    btn.onclick=function(){var u=items[Number(btn.dataset.unbanIdx)];if(u)setUserBan(u,false,btn)};
+  });
+}
+var pendingBan=null;
+async function setUserBan(u,ban,btn){
+  var reason="";
+  if(ban){
+    reason=prompt("封禁 "+u.username+"（UID "+(u.uid||"-")+"）\n当前余额 "+money(u.balanceCents)+" 将全部清零，免费旋转清零，待处理兑换自动拒绝不退款；封禁后不可游戏/充值/兑换 CG/发布大舞台。\n\n封禁原因（可选）：","")||"";
+    if(!confirm("再次确认：封禁 "+u.username+"（UID "+(u.uid||"-")+"），清零 "+money(u.balanceCents)+"？此操作不可恢复资金。"))return;
+  }else{
+    if(!confirm("确认解封 "+u.username+"（UID "+(u.uid||"-")+"）？\n解封后可正常游戏，但已清零的资金不恢复。"))return;
+  }
+  if(!pendingBan||pendingBan.username!==u.username||pendingBan.ban!==ban){
+    pendingBan={username:u.username,ban:ban,requestId:requestId()};
+  }
+  setLoading(btn,true,ban?"封禁中…":"解封中…");
+  try{
+    var data=await api({action:ban?"userBan":"userUnban",username:u.username,reason:reason,requestId:pendingBan.requestId});
+    pendingBan=null;
+    showMsg(data.message||(ban?"已封禁":"已解封"));
+    await loadUsers(usersState.page);
+    if(detailState.username===u.username&&!$("userDetailCard").classList.contains("hidden")){
+      var d=await fetchDetail(0,0);applyDetailPage(d,false,false);renderDetail();
+    }
+  }catch(e){showMsg(e.message,true)}
+  finally{setLoading(btn,false)}
 }
 async function loadUsers(page,btn){
-  var payload={action:"users",query:$("query").value.trim(),sort:$("userSort").value,range:$("userRange").value,page:page||usersState.page,pageSize:usersState.pageSize};
+  var payload={action:"users",query:$("query").value.trim(),sort:$("userSort").value,range:$("userRange").value,page:page||usersState.page,pageSize:usersState.pageSize,bannedOnly:!!($("bannedOnly")&&$("bannedOnly").checked)};
   setLoading(btn,true,"加载中…");
   try{
     var data=await api(payload);
@@ -657,7 +699,10 @@ function renderDetail(){
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
     +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
     +' · <span class="muted">最后游戏：</span>'+esc(fmtTime(u.lastGameAt))
-    +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button></div></div>'
+    +banBadgeHtml(u)
+    +'<div class="card-actions"><button class="subbtn smallbtn" id="detailFillBtn">填入下发表单</button>'
+    +(u.banned?'<button class="subbtn smallbtn" id="detailUnbanBtn">解封</button>':'<button class="danger smallbtn" id="detailBanBtn">🚫 封禁清零</button>')
+    +'</div></div>'
     +referralDetailHtml(d.referral)
     +'<h3>汇总（'+esc(RANGE_LABELS[$("detailRange").value]||$("detailRange").value)+'）</h3>'
     +'<div class="kv-grid">'
@@ -709,6 +754,8 @@ function renderDetail(){
       });
   var fill=$("detailFillBtn");
   if(fill)fill.onclick=function(){fillAdjustForm(u.username||detailState.username)};
+  var dbBtn=$("detailBanBtn");if(dbBtn)dbBtn.onclick=function(){setUserBan(u,true,dbBtn)};
+  var duBtn=$("detailUnbanBtn");if(duBtn)duBtn.onclick=function(){setUserBan(u,false,duBtn)};
   var mr=$("moreRoundsBtn");
   if(mr)mr.onclick=function(){loadMoreDetail("rounds",mr)};
   var ml=$("moreLedgerBtn");

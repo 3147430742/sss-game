@@ -2155,6 +2155,10 @@ async function refreshServerState(showError){
 }
 function isLoggedIn(){return !!(ServerState.authenticated&&ServerState.user);}
 function requireLogin(){
+ if(isLoggedIn()&&ServerState.user.banned){
+ toast("账号已被封禁","资金已清零，不能游戏、充值、兑换 CG 币或发布大舞台"+(ServerState.user.banReason?"（原因："+ServerState.user.banReason+"）":""),3200);
+ return false;
+ }
  if(isLoggedIn()){
  if(ServerState.user.needsCg||!ServerState.user.cgAddress){
  toast("请先绑定 19 位 CG 钱包地址",ServerState.user.cgInvalid?"原 CG 地址不是 19 位，请重新绑定":"老账号补绑后才能游戏、充值或兑换",2800);
@@ -2236,6 +2240,14 @@ function renderSlotRoom(){
 }
 function syncOuter(){
  var user=ServerState.user;
+ var banBar=document.getElementById("banBanner");
+ if(user&&user.banned){
+  if(!banBar){banBar=document.createElement("div");banBar.id="banBanner";
+   banBar.style.cssText="position:fixed;top:0;left:0;right:0;z-index:9999;background:#b91c1c;color:#fff;text-align:center;padding:10px 14px;font-size:14px;font-weight:800;line-height:1.5;box-sizing:border-box";
+   document.body.appendChild(banBar);}
+  banBar.textContent="🚫 账号已被封禁，资金已清零，不可游戏/充值/兑换 CG 币/发布大舞台"+(user.banReason?"（原因："+user.banReason+"）":"");
+  banBar.hidden=false;
+ }else if(banBar){banBar.hidden=true;}
  var name=user?user.username:"未登录";
  $("homeAccount").textContent=name;$("mineAccount").textContent=name;
  if($("mineCg"))$("mineCg").textContent="CG 钱包地址："+(user&&user.cgAddress?user.cgAddress+(user.cgInvalid?"（非 19 位，请重新绑定）":""):"未绑定");
@@ -6728,6 +6740,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-own-cards";</script>
+<script>window.SSS_BUILD="20270101-ban";</script>
 </body>
 </html>
