@@ -356,8 +356,32 @@ section[data-zone].zone-off{display:none!important}
 <summary>🎭 大舞台管理 <span class="sum-meta">· 置顶 / 人机运营点赞评论打赏 / 删帖删评论</span></summary>
 <div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
-<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机：约每 3 小时发一帖（每日上限 8）、不规则点赞评论；人机帖/评论带「人机」标记；人机可被打赏礼物，金额进庄家待结算（单独标注人机打赏收入），不入任何真人账号。</div>
-<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">📌 每帖可置顶（多帖按置顶时间排序，官方公告仍在最上），并可展开「🤖 人机运营」控制人机给该帖点赞（0-48 不重复）、评论（0-20，模板或自定义逐行）、打赏（礼物总数量或自定义总金额，拆分到多个人机；单次总额上限 ¥5,000）。真人帖打赏由庄家出资入作者余额（标注人机运营打赏成本），人机帖打赏进庄家。可选立即或未来 N 小时内陆续到达，未到达计划可撤销。</div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机（数量不设上限）：约每 10-30 分钟发一帖（晚间更密）、点赞评论成串；人机帖/评论带「人机」标记；人机可被打赏礼物，金额进庄家待结算（单独标注人机打赏收入），不入任何真人账号。</div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">📌 每帖可置顶（多帖按置顶时间排序，官方公告仍在最上），并可展开「🤖 人机运营」控制人机给该帖点赞（0-500 不重复）、评论（0-50，模板或自定义逐行）、打赏（礼物总数量或自定义总金额，拆分到多个人机；单次总额上限 ¥5,000）。真人帖打赏由庄家出资入作者余额（标注人机运营打赏成本），人机帖打赏进庄家。可选立即或未来 N 小时内陆续到达，未到达计划可撤销。</div>
+<div id="botControlPanel" style="border:1px solid #e5ddf5;border-radius:14px;padding:12px;margin:10px 0">
+<div style="font-weight:900;font-size:15px">🤖 人机控制（数量 / 活跃度）</div>
+<div class="muted" style="font-size:12.5px;line-height:1.7;margin:4px 0">人机数量不设上限。100%=热闹默认；保存即时生效（下一局/下次刷新），玩家端不显示控制值。</div>
+<label style="display:block;margin:8px 0"><input type="checkbox" id="botCtrlEnabled" checked> 人机总开关</label>
+<label style="display:block;margin:8px 0">数量倍率 <b id="botCtrlCountVal">100%</b>
+<input type="range" id="botCtrlCount" min="0" max="500" step="10" value="100" style="width:100%"></label>
+<label style="display:block;margin:8px 0">活跃度（大舞台发帖/点赞评论/爆奖） <b id="botCtrlActVal">100%</b>
+<input type="range" id="botCtrlAct" min="0" max="500" step="10" value="100" style="width:100%"></label>
+<div style="margin:8px 0">
+<button class="subbtn" data-bot-preset="30">安静 30%</button>
+<button class="subbtn" data-bot-preset="100">正常 100%</button>
+<button class="subbtn" data-bot-preset="200">热闹 200%</button>
+<button class="subbtn" data-bot-preset="400">爆棚 400%</button>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0">
+<label><input type="checkbox" data-bot-game="dragonTiger" checked> 龙虎</label>
+<label><input type="checkbox" data-bot-game="baccarat" checked> 百家乐</label>
+<label><input type="checkbox" data-bot-game="pilot" checked> 飞行员</label>
+<label><input type="checkbox" data-bot-game="shannxi28" checked> 28</label>
+<label><input type="checkbox" data-bot-game="stage" checked> 大舞台</label>
+</div>
+<div class="muted" id="botCtrlPreview" style="font-size:12.5px;line-height:1.8"></div>
+<button class="main" id="botCtrlSaveBtn" style="margin-top:8px">保存人机控制</button>
+</div>
 <button class="subbtn" id="botStageToggleBtn" style="margin:10px 8px 10px 0">人机大舞台：加载中…</button><button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
 <div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
 </div>
@@ -1359,13 +1383,13 @@ function boostPanelHtml(post){
   }).join("");
   return '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">🤖 人机运营（点赞 / 评论 / 打赏）</summary>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">'
-    +'<label>人机点赞数（0-48）<input type="number" min="0" max="48" value="0" data-boost-like></label>'
-    +'<label>人机评论数（0-20）<input type="number" min="0" max="20" value="0" data-boost-comment></label>'
+    +'<label>人机点赞数（0-500）<input type="number" min="0" max="500" value="0" data-boost-like></label>'
+    +'<label>人机评论数（0-50）<input type="number" min="0" max="50" value="0" data-boost-comment></label>'
     +'</div>'
-    +'<label>自定义评论（逐行一条，最多 20 条；留空用模板随机）<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
+    +'<label>自定义评论（逐行一条，最多 50 条；留空用模板随机）<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
     +'<label>打赏方式<select data-boost-tipmode><option value="none">不打赏</option><option value="gift">礼物</option><option value="custom">自定义金额</option></select></label>'
-    +'<label>打赏人机数<input type="number" min="0" max="48" value="3" data-boost-tipbots></label>'
+    +'<label>打赏人机数<input type="number" min="0" max="200" value="3" data-boost-tipbots></label>'
     +'<label>礼物种类<select data-boost-gift>'+giftOpts+'</select></label>'
     +'<label>礼物总数量<input type="number" min="1" max="999" value="3" data-boost-qty></label>'
     +'<label>自定义总金额（元，0.5 步进）<input type="number" min="0" step="0.5" value="0" data-boost-customamt></label>'
@@ -1492,6 +1516,67 @@ function renderStageAdmin(data){
     };
   });
 }
+
+/* ---------- 人机控制面板 ---------- */
+var botControl=null;
+function botCtrlRead(){
+  var games={};
+  document.querySelectorAll("[data-bot-game]").forEach(function(el){games[el.dataset.botGame]=el.checked;});
+  return {enabled:$("botCtrlEnabled").checked,
+    countPct:Number($("botCtrlCount").value),activityPct:Number($("botCtrlAct").value),games:games};
+}
+function botCtrlPreviewText(c){
+  var ranges={dragonTiger:[80,200],baccarat:[80,200],pilot:[60,150],shannxi28:[50,120]};
+  var names={dragonTiger:"龙虎",baccarat:"百家乐",pilot:"飞行员",shannxi28:"28"};
+  var scale=c.enabled?c.countPct/100:0;
+  var lines=Object.keys(ranges).map(function(g){
+    var on=scale>0&&c.games[g];
+    var ev=on?[Math.round(ranges[g][0]*scale),Math.round(ranges[g][1]*scale)]:[0,0];
+    var ni=on?[Math.round(ranges[g][0]*0.25*scale),Math.round(ranges[g][1]*0.25*scale)]:[0,0];
+    return names[g]+" 晚间 "+ev[0]+"-"+ev[1]+" 人/局 · 凌晨 "+ni[0]+"-"+ni[1]+" 人/局";
+  });
+  var act=c.enabled&&c.games.stage?c.activityPct:0;
+  lines.push("大舞台 "+(act>0?("约每 "+Math.max(4,Math.round(20/(act/100)))+" 分钟一帖（晚间更密）· 点赞评论×"+(act/100)):"已关"));
+  return lines.join("<br>");
+}
+function botCtrlPaint(){
+  var c=botCtrlRead();
+  $("botCtrlCountVal").textContent=c.countPct+"%";
+  $("botCtrlActVal").textContent=c.activityPct+"%";
+  $("botCtrlPreview").innerHTML=botCtrlPreviewText(c);
+}
+function botCtrlApply(c){
+  if(!c)return;botControl=c;
+  $("botCtrlEnabled").checked=c.enabled!==false;
+  $("botCtrlCount").value=c.countPct;$("botCtrlAct").value=c.activityPct;
+  document.querySelectorAll("[data-bot-game]").forEach(function(el){
+    el.checked=!c.games||c.games[el.dataset.botGame]!==false;});
+  botCtrlPaint();
+}
+["botCtrlEnabled","botCtrlCount","botCtrlAct"].forEach(function(id){
+  $(id).addEventListener("input",botCtrlPaint);$(id).addEventListener("change",botCtrlPaint);});
+document.querySelectorAll("[data-bot-game]").forEach(function(el){el.addEventListener("change",botCtrlPaint);});
+document.querySelectorAll("[data-bot-preset]").forEach(function(btn){
+  btn.onclick=function(){
+    var v=Number(btn.dataset.botPreset);
+    $("botCtrlCount").value=v;$("botCtrlAct").value=v;$("botCtrlEnabled").checked=true;
+    botCtrlPaint();showMsg("已选预设 "+v+"%，点保存生效");
+  };
+});
+$("botCtrlSaveBtn").onclick=async function(){
+  var c=botCtrlRead();
+  if(!confirm("保存人机控制？\n数量 "+c.countPct+"% · 活跃度 "+c.activityPct+"%"+(c.enabled?"":"\n（总开关关闭）")))return;
+  setLoading(this,true,"保存中…");
+  try{
+    var data=await api({action:"botControlSet",enabled:c.enabled,countPct:c.countPct,
+      activityPct:c.activityPct,games:c.games,requestId:requestId()});
+    botCtrlApply(data.botControl);
+    if(typeof data.botStageEnabled==="boolean"){botStageEnabled=data.botStageEnabled;paintBotStageToggle();}
+    showMsg(data.message||"已保存");
+  }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);}
+};
+botCtrlPaint();
+
 var botStageEnabled=null;
 function paintBotStageToggle(){
   var btn=$("botStageToggleBtn");if(!btn)return;
@@ -1511,6 +1596,7 @@ async function loadStageAdmin(btn){
   try{
     var data=await api({action:"stageList",limit:30});
     if(typeof data.botStageEnabled==="boolean"){botStageEnabled=data.botStageEnabled;paintBotStageToggle();}
+    if(data.botControl)botCtrlApply(data.botControl);
     renderStageAdmin(data);
   }catch(e){
     $("stageAdminList").innerHTML='<div class="empty warn">大舞台帖子加载失败：'+esc(e.message)+'</div>';
