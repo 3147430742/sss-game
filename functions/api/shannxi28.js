@@ -14,6 +14,12 @@ import {
   displayBotCount,
   displayBotName,
   displayBotRng,
+  edgeCacheGet,
+  edgeCacheKey,
+  edgeCachePut,
+  publicApiGuard,
+  publicJson,
+  publicStatePart,
   ensureSchema,
   getSessionUser,
   getBotControl,
@@ -571,6 +577,49 @@ async function buildState(db, user, now, row) {
   };
 }
 
+function publicCacheKey(now) {
+  const info = sxPhase(now);
+  const seg = info.phase === "betting" ? `b${Math.floor(info.offsetMs / 1000)}`
+    : info.phase === "drawing" ? `d${info.revealedCount}` : "settle";
+  return `sx28-public-${info.periodNo}-${seg}`;
+}
+async function personalState(db, user, pub) {
+  if (!user) return { myBets: [], myTotals: {}, authenticated: false, user: null, wallets: null, venue: "lottery", balanceCents: 0 };
+  const [myRes, wallets] = await Promise.all([
+    db.prepare("SELECT * FROM sx28_bets WHERE period_no = ? AND user_id = ? ORDER BY created_at, id")
+      .bind(pub.periodNo, user.id).all(),
+    getWallets(db, user),
+  ]);
+  const myBets = (myRes?.results || []).map(publicBet);
+  const myTotals = {};
+  for (const bet of myBets) if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] = (myTotals[bet.zone] || 0) + bet.amountCents;
+  let lastSettled = pub.lastSettled || null;
+  if (lastSettled) {
+    const mine = (await db.prepare(
+      "SELECT zone, amount_cents, payout_cents FROM sx28_bets WHERE period_no = ? AND user_id = ? AND status = 'paid'")
+      .bind(lastSettled.periodNo, user.id).all())?.results || [];
+    let myBetCents = 0, myPayoutCents = 0; const myTotalsByZone = {};
+    for (const b of mine) { myBetCents += Number(b.amount_cents); myPayoutCents += Number(b.payout_cents || 0);
+      myTotalsByZone[b.zone] = (myTotalsByZone[b.zone] || 0) + Number(b.amount_cents); }
+    lastSettled = { ...lastSettled, myBetCents, myPayoutCents, myTotalsByZone };
+  }
+  return { myBets, myTotals, lastSettled, authenticated: true,
+    user: { ...publicUser(user), wallets }, wallets, venue: "lottery",
+    balanceCents: wallets.venues.lottery.balanceCents };
+}
+async function cachedState(db, user, now, row) {
+  const key = publicCacheKey(now);
+  const cached = await edgeCacheGet(key);
+  if (cached && cached.periodNo === sxPhase(now).periodNo) {
+    const info = sxPhase(now);
+    return { ...cached, serverNow: now, offsetMs: info.offsetMs, phase: info.phase,
+      closingSoon: info.closingSoon, ...(await personalState(db, user, cached)) };
+  }
+  const full = await buildState(db, user, now, row);
+  await edgeCachePut(key, publicStatePart(full), 1);
+  return full;
+}
+
 async function handleBet(db, user, payload, now, row, opts = {}) {
   const zone = String(payload?.zone || "");
   const amountCents = Number(payload?.amountCents);
@@ -865,11 +914,13 @@ export async function handleShannxi28(db, user, payload, now = Date.now()) {
     const e = requireNotBanned(freshUser);
     return err(403, "BANNED", JSON.parse(await e.text()).message);
   }
-  if (action === "state") return ok(await buildState(db, freshUser, now, current));
-  if (action === "bet") return handleBet(db, freshUser, payload, now, current);
-  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, current);
-  if (action === "cancel") return handleCancel(db, freshUser, payload, now, current);
-  return handleCancelAll(db, freshUser, payload, now, current);
+  if (action === "state") return ok(await cachedState(db, freshUser, now, current));
+  const result = action === "bet" ? await handleBet(db, freshUser, payload, now, current)
+    : action === "betBatch" ? await handleBetBatch(db, freshUser, payload, now, current)
+    : action === "cancel" ? await handleCancel(db, freshUser, payload, now, current)
+    : await handleCancelAll(db, freshUser, payload, now, current);
+  if (result?.body?.periodNo) await edgeCachePut(publicCacheKey(now), publicStatePart(result.body), 1);
+  return result;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -879,6 +930,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
+    if (action === "state") { const g = publicApiGuard(request, "shannxi28-state"); if (g) return g; }
     const user = await getSessionUser(env.DB, request);
     if (action !== "state" && !user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
     if (action === "bet" || action === "betBatch") {
@@ -898,6 +950,25 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-export async function onRequestGet() {
-  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  if (url.searchParams.get("public") !== "1") return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+  const guard = publicApiGuard(request, "shannxi28-public");
+  if (guard) return guard;
+  if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
+  try {
+    const now = Date.now();
+    const key = publicCacheKey(now);
+    const cached = await edgeCacheGet(key);
+    if (cached) { const info = sxPhase(now);
+      return publicJson({ ok: true, ...cached, serverNow: now, offsetMs: info.offsetMs, phase: info.phase, closingSoon: info.closingSoon }, 1, true); }
+    await ensureSchema(env.DB);
+    const info = sxPhase(now);
+    const row = await ensureSxRound(env.DB, info.periodNo, now);
+    await settleDueSxRounds(env.DB, now);
+    const current = (await env.DB.prepare("SELECT * FROM sx28_rounds WHERE period_no = ?").bind(info.periodNo).first()) || row;
+    const pub = publicStatePart(await buildState(env.DB, null, now, current));
+    await edgeCachePut(key, pub, 1);
+    return publicJson({ ok: true, ...pub }, 1, false);
+  } catch { return apiError("SERVER_ERROR", "shannxi28暂时不可用，请稍后再试", 500); }
 }

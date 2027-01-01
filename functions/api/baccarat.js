@@ -15,6 +15,12 @@ import {
   displayBotCount,
   displayBotName,
   displayBotRng,
+  edgeCacheGet,
+  edgeCacheKey,
+  edgeCachePut,
+  publicApiGuard,
+  publicJson,
+  publicStatePart,
   dtRiskTier,
   ensureSchema,
   ensureVenueWallet,
@@ -498,8 +504,8 @@ async function buildState(db, user, now, roundRow) {
       `SELECT zone, COALESCE(SUM(amount_cents),0) AS amount, COUNT(DISTINCT user_id) AS people
        FROM baccarat_bets WHERE round_no = ? AND status IN ('active','paid') GROUP BY zone`,
     ).bind(roundNo).all(),
-    db.prepare("SELECT * FROM baccarat_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
-      .bind(roundNo, user.id).all(),
+    user ? db.prepare("SELECT * FROM baccarat_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
+      .bind(roundNo, user.id).all() : Promise.resolve({ results: [] }),
     roadCached ? Promise.resolve({ results: bacRoadCache.rows })
       : db.prepare(
           `SELECT round_no, outcome, player_point, banker_point, player_pair, banker_pair
@@ -538,10 +544,10 @@ async function buildState(db, user, now, roundRow) {
     .reverse();
 
   let lastSettled = null;
-  const lastMineKey = lastResult ? `${lastResult.round_no}:${user.id}` : "";
+  const lastMineKey = lastResult && user ? `${lastResult.round_no}:${user.id}` : "";
   if (lastResult && bacLastMineCache.has(lastMineKey)) {
     lastSettled = bacLastMineCache.get(lastMineKey);
-  } else if (lastResult) {
+  } else if (lastResult && user) {
     const mine = await db
       .prepare(
         `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
@@ -570,6 +576,7 @@ async function buildState(db, user, now, roundRow) {
     bacLastMineCache.set(lastMineKey, lastSettled);
   }
 
+  if (!lastSettled && lastResult) lastSettled = { roundNo: Number(lastResult.round_no), outcome: lastResult.outcome, outcomeName: OUTCOME_NAMES[lastResult.outcome] };
   const fullResult = roundRow ? roundResultOf(roundRow) : null;
   const outcomeRevealed = Boolean(fullResult && info.offsetMs >= BC_OUTCOME_OFFSET_MS);
   const result = outcomeRevealed ? fullResult : null;
@@ -601,7 +608,7 @@ async function buildState(db, user, now, roundRow) {
     tableCounts[z] = counts[z] + displayCounts[z];
   }
   const tableTotalCents = Object.values(tableTotals).reduce((a, b) => a + b, 0);
-  const wallets = await getWallets(db, user);
+  const wallets = user ? await getWallets(db, user) : null;
   const risk = dtRiskTier(houseDailyNet);
   return {
     serverNow: now,
@@ -644,10 +651,10 @@ async function buildState(db, user, now, roundRow) {
     winKeys: result ? result.winKeys : null,
     road,
     lastSettled,
-    user: { ...publicUser(user), wallets },
+    user: user ? { ...publicUser(user), wallets } : null,
     wallets,
     venue: "live",
-    balanceCents: wallets.venues.live.balanceCents,
+    balanceCents: wallets ? wallets.venues.live.balanceCents : 0,
     limits: {
       minBetCents: BC_MIN_BET_CENTS,
       maxUserRoundCents: risk.maxUserCents,
@@ -667,6 +674,50 @@ async function buildState(db, user, now, roundRow) {
       settleOffsetMs: BC_SETTLE_OFFSET_MS,
     },
   };
+}
+
+function publicCacheKey(now) {
+  const info = baccaratPhase(now);
+  const cuts = [19000, 19600, 20200, 20800, 21200, 21800, 22200, 22800, BC_OUTCOME_OFFSET_MS];
+  const seg = info.offsetMs < BC_BETTING_MS ? `b${Math.floor(info.offsetMs / 500)}`
+    : `s${cuts.filter((t) => info.offsetMs >= t).length}`;
+  return `bc-public-${info.roundNo}-${seg}`;
+}
+async function personalState(db, user, pub) {
+  const [myRes, wallets] = await Promise.all([
+    db.prepare("SELECT * FROM baccarat_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
+      .bind(pub.roundNo, user.id).all(),
+    getWallets(db, user),
+  ]);
+  const myBets = (myRes?.results || []).map(publicBet);
+  const myTotals = { banker: 0, player: 0, tie: 0, bankerPair: 0, playerPair: 0 };
+  for (const bet of myBets) if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] += bet.amountCents;
+  let lastSettled = pub.lastSettled || null;
+  if (lastSettled) {
+    const mine = await db.prepare(
+      `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
+       FROM baccarat_bets WHERE round_no = ? AND user_id = ? AND status = 'paid'`)
+      .bind(lastSettled.roundNo, user.id).first();
+    const byZone = await db.prepare(
+      "SELECT zone, COALESCE(SUM(amount_cents),0) AS amount FROM baccarat_bets WHERE round_no = ? AND user_id = ? AND status = 'paid' GROUP BY zone")
+      .bind(lastSettled.roundNo, user.id).all();
+    const myTotalsByZone = { banker: 0, player: 0, tie: 0, bankerPair: 0, playerPair: 0 };
+    for (const row of byZone?.results || []) myTotalsByZone[row.zone] = Number(row.amount || 0);
+    lastSettled = { ...lastSettled, myBetCents: Number(mine?.bet || 0), myPayoutCents: Number(mine?.payout || 0), myTotalsByZone };
+  }
+  return { myBets, myTotals, lastSettled, user: { ...publicUser(user), wallets }, wallets,
+    venue: "live", balanceCents: wallets.venues.live.balanceCents };
+}
+async function cachedState(db, user, now, roundRow) {
+  const key = publicCacheKey(now);
+  const cached = await edgeCacheGet(key);
+  if (cached && cached.roundNo === baccaratPhase(now).roundNo) {
+    return { ...cached, serverNow: now, offsetMs: now - cached.cycleStartedAt,
+      ...(user ? await personalState(db, user, cached) : {}) };
+  }
+  const full = await buildState(db, user, now, roundRow);
+  await edgeCachePut(key, publicStatePart(full), 1);
+  return full;
 }
 
 async function handleBet(db, user, payload, now, roundRow, opts = {}) {
@@ -1039,21 +1090,24 @@ export async function handleBaccarat(db, user, payload, now = Date.now(), random
     const e = requireNotBanned(freshUser);
     return err(403, "BANNED", JSON.parse(await e.text()).message);
   }
-  if (action === "state") return ok(await buildState(db, freshUser, now, currentRow));
-  if (action === "bet") return handleBet(db, freshUser, payload, now, currentRow);
-  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, currentRow);
-  if (action === "cancel") return handleCancel(db, freshUser, payload, now, currentRow);
-  return handleCancelAll(db, freshUser, payload, now, currentRow);
+  if (action === "state") return ok(await cachedState(db, freshUser, now, currentRow));
+  const result = action === "bet" ? await handleBet(db, freshUser, payload, now, currentRow)
+    : action === "betBatch" ? await handleBetBatch(db, freshUser, payload, now, currentRow)
+    : action === "cancel" ? await handleCancel(db, freshUser, payload, now, currentRow)
+    : await handleCancelAll(db, freshUser, payload, now, currentRow);
+  if (result?.body?.roundNo) await edgeCachePut(publicCacheKey(now), publicStatePart(result.body), 1);
+  return result;
 }
 
 export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const { user, error } = await requireUser(env, request);
-  if (error) return error;
   try {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
+    if (action === "state") { const g = publicApiGuard(request, "baccarat-state"); if (g) return g; }
+    const { user, error } = await requireUser(env, request);
+    if (error) return error;
     if (action === "bet" || action === "betBatch") {
       if (!(await checkRateLimit(env.DB, request, "baccarat-bet", 120, 60 * 1000, user.id))) {
         return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
@@ -1071,6 +1125,24 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-export async function onRequestGet() {
-  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  if (url.searchParams.get("public") !== "1") return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+  const guard = publicApiGuard(request, "baccarat-public");
+  if (guard) return guard;
+  if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
+  try {
+    const now = Date.now();
+    const key = publicCacheKey(now);
+    const cached = await edgeCacheGet(key);
+    if (cached) return publicJson({ ok: true, ...cached, serverNow: now, offsetMs: now - cached.cycleStartedAt }, 1, true);
+    await ensureBaccaratSchema(env.DB);
+    const info = baccaratPhase(now);
+    const roundRow = await ensureBaccaratRound(env.DB, info.roundNo, now);
+    await settleDueBaccaratRounds(env.DB, now);
+    const currentRow = (await env.DB.prepare("SELECT * FROM baccarat_rounds WHERE round_no = ?").bind(info.roundNo).first()) || roundRow;
+    const pub = publicStatePart(await buildState(env.DB, null, now, currentRow));
+    await edgeCachePut(key, pub, 1);
+    return publicJson({ ok: true, ...pub }, 1, false);
+  } catch { return apiError("SERVER_ERROR", "百家乐直播桌暂时不可用，请稍后再试", 500); }
 }

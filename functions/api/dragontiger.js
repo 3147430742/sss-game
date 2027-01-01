@@ -12,6 +12,12 @@ import {
   displayBotCount,
   displayBotName,
   displayBotRng,
+  edgeCacheGet,
+  edgeCacheKey,
+  edgeCachePut,
+  publicApiGuard,
+  publicJson,
+  publicStatePart,
   dtRiskTier,
   ensureSchema,
   getBotControl,
@@ -450,10 +456,10 @@ async function buildState(db, user, now, roundRow) {
       )
       .bind(roundNo)
       .all(),
-    db
+    user ? db
       .prepare("SELECT * FROM dt_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
       .bind(roundNo, user.id)
-      .all(),
+      .all() : Promise.resolve({ results: [] }),
     roadCached ? Promise.resolve({ results: dtRoadCache.rows })
       : db.prepare(
           "SELECT round_no, outcome FROM dt_rounds WHERE status = 'settled' ORDER BY round_no DESC LIMIT 30",
@@ -488,10 +494,10 @@ async function buildState(db, user, now, roundRow) {
     .reverse();
 
   let lastSettled = null;
-  const lastMineKey = lastResult ? `${lastResult.round_no}:${user.id}` : "";
+  const lastMineKey = lastResult && user ? `${lastResult.round_no}:${user.id}` : "";
   if (lastResult && dtLastMineCache.has(lastMineKey)) {
     lastSettled = dtLastMineCache.get(lastMineKey);
-  } else if (lastResult) {
+  } else if (lastResult && user) {
     const mine = await db
       .prepare(
         `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
@@ -520,7 +526,8 @@ async function buildState(db, user, now, roundRow) {
     dtLastMineCache.set(lastMineKey, lastSettled);
   }
 
-  const wallets = await getWallets(db, user);
+  if (!lastSettled && lastResult) lastSettled = { roundNo: Number(lastResult.round_no), outcome: lastResult.outcome, outcomeName: OUTCOME_NAMES[lastResult.outcome] };
+  const wallets = user ? await getWallets(db, user) : null;
   const outcomeRevealed = Boolean(roundRow && info.offsetMs >= DT_OUTCOME_OFFSET_MS);
   const partialCards = roundRow && info.offsetMs >= DT_REVEAL_OFFSET_MS ? {
     dragon: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.dragon ? makeCard(roundRow.dragon_rank, roundRow.dragon_suit) : null,
@@ -589,10 +596,10 @@ async function buildState(db, user, now, roundRow) {
     outcomeName: outcomeRevealed ? OUTCOME_NAMES[roundRow.outcome] : null,
     road,
     lastSettled,
-    user: { ...publicUser(user), wallets },
+    user: user ? { ...publicUser(user), wallets } : null,
     wallets,
     venue: "live",
-    balanceCents: wallets.venues.live.balanceCents,
+    balanceCents: wallets ? wallets.venues.live.balanceCents : 0,
     limits: {
       minBetCents: DT_MIN_BET_CENTS,
       maxUserRoundCents: dtRiskTier(houseDailyNet).maxUserCents,
@@ -612,6 +619,53 @@ async function buildState(db, user, now, roundRow) {
       settleOffsetMs: DT_SETTLE_OFFSET_MS,
     },
   };
+}
+
+// 边缘缓存命中时只直读个人部分（我的下注/上局我的结算/钱包），公开部分共享。
+// 缓存键按翻牌时刻分段：下注期500ms桶，之后每段公开数据不变，牌面准时下发不延迟不提前。
+function publicCacheKey(now) {
+  const info = dtPhase(now);
+  const seg = info.offsetMs < DT_BETTING_MS ? `b${Math.floor(info.offsetMs / 500)}`
+    : info.offsetMs < DT_CARD_REVEAL_OFFSETS.dragon ? "deal"
+    : info.offsetMs < DT_CARD_REVEAL_OFFSETS.tiger ? "dragon"
+    : info.offsetMs < DT_OUTCOME_OFFSET_MS ? "tiger" : "result";
+  return `dt-public-${info.roundNo}-${seg}`;
+}
+async function personalState(db, user, pub) {
+  const [myRes, wallets] = await Promise.all([
+    db.prepare("SELECT * FROM dt_bets WHERE round_no = ? AND user_id = ? ORDER BY created_at, id")
+      .bind(pub.roundNo, user.id).all(),
+    getWallets(db, user),
+  ]);
+  const myBets = (myRes?.results || []).map(publicBet);
+  const myTotals = { dragon: 0, tie: 0, tiger: 0 };
+  for (const bet of myBets) if (bet.status === "active" || bet.status === "paid") myTotals[bet.zone] += bet.amountCents;
+  let lastSettled = pub.lastSettled || null;
+  if (lastSettled) {
+    const mine = await db.prepare(
+      `SELECT COALESCE(SUM(amount_cents),0) AS bet, COALESCE(SUM(payout_cents),0) AS payout
+       FROM dt_bets WHERE round_no = ? AND user_id = ? AND status = 'paid'`)
+      .bind(lastSettled.roundNo, user.id).first();
+    const byZone = await db.prepare(
+      "SELECT zone, COALESCE(SUM(amount_cents),0) AS amount FROM dt_bets WHERE round_no = ? AND user_id = ? AND status = 'paid' GROUP BY zone")
+      .bind(lastSettled.roundNo, user.id).all();
+    const myTotalsByZone = { dragon: 0, tie: 0, tiger: 0 };
+    for (const row of byZone?.results || []) myTotalsByZone[row.zone] = Number(row.amount || 0);
+    lastSettled = { ...lastSettled, myBetCents: Number(mine?.bet || 0), myPayoutCents: Number(mine?.payout || 0), myTotalsByZone };
+  }
+  return { myBets, myTotals, lastSettled, user: { ...publicUser(user), wallets }, wallets,
+    venue: "live", balanceCents: wallets.venues.live.balanceCents };
+}
+async function cachedState(db, user, now, roundRow) {
+  const key = publicCacheKey(now);
+  const cached = await edgeCacheGet(key);
+  if (cached && cached.roundNo === dtPhase(now).roundNo) {
+    return { ...cached, serverNow: now, offsetMs: now - cached.cycleStartedAt,
+      ...(user ? await personalState(db, user, cached) : {}) };
+  }
+  const full = await buildState(db, user, now, roundRow);
+  await edgeCachePut(key, publicStatePart(full), 1);
+  return full;
 }
 
 async function handleBet(db, user, payload, now, roundRow, opts = {}) {
@@ -1026,21 +1080,24 @@ export async function handleDragonTiger(db, user, payload, now = Date.now(), ran
     const e = requireNotBanned(freshUser);
     return err(403, "BANNED", JSON.parse(await e.text()).message);
   }
-  if (action === "state") return ok(await buildState(db, freshUser, now, currentRow));
-  if (action === "bet") return handleBet(db, freshUser, payload, now, currentRow);
-  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, currentRow);
-  if (action === "cancel") return handleCancel(db, freshUser, payload, now, currentRow);
-  return handleCancelAll(db, freshUser, payload, now, currentRow);
+  if (action === "state") return ok(await cachedState(db, freshUser, now, currentRow));
+  const result = action === "bet" ? await handleBet(db, freshUser, payload, now, currentRow)
+    : action === "betBatch" ? await handleBetBatch(db, freshUser, payload, now, currentRow)
+    : action === "cancel" ? await handleCancel(db, freshUser, payload, now, currentRow)
+    : await handleCancelAll(db, freshUser, payload, now, currentRow);
+  if (result?.body?.roundNo) await edgeCachePut(publicCacheKey(now), publicStatePart(result.body), 1);
+  return result;
 }
 
 export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const { user, error } = await requireUser(env, request);
-  if (error) return error;
   try {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
+    if (action === "state") { const g = publicApiGuard(request, "dragontiger-state"); if (g) return g; }
+    const { user, error } = await requireUser(env, request);
+    if (error) return error;
     // state 每秒轮询不限流；下注/取消限流防刷。
     if (action === "bet" || action === "betBatch") {
       if (!(await checkRateLimit(env.DB, request, "dragontiger-bet", 120, 60 * 1000, user.id))) {
@@ -1059,6 +1116,24 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-export async function onRequestGet() {
-  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  if (url.searchParams.get("public") !== "1") return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+  const guard = publicApiGuard(request, "dragontiger-public");
+  if (guard) return guard;
+  if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
+  try {
+    const now = Date.now();
+    const key = publicCacheKey(now);
+    const cached = await edgeCacheGet(key);
+    if (cached) return publicJson({ ok: true, ...cached, serverNow: now, offsetMs: now - cached.cycleStartedAt }, 1, true);
+    await ensureSchema(env.DB);
+    const info = dtPhase(now);
+    const roundRow = await ensureDtRound(env.DB, info.roundNo, now);
+    await settleDueDtRounds(env.DB, now);
+    const currentRow = (await env.DB.prepare("SELECT * FROM dt_rounds WHERE round_no = ?").bind(info.roundNo).first()) || roundRow;
+    const pub = publicStatePart(await buildState(env.DB, null, now, currentRow));
+    await edgeCachePut(key, pub, 1);
+    return publicJson({ ok: true, ...pub }, 1, false);
+  } catch { return apiError("SERVER_ERROR", "龙虎斗直播桌暂时不可用，请稍后再试", 500); }
 }

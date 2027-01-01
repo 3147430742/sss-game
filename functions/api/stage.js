@@ -8,6 +8,11 @@ import {
   checkRateLimit,
   createStagePost,
   displayActivity,
+  edgeCacheGet,
+  edgeCacheKey,
+  edgeCachePut,
+  publicApiGuard,
+  publicJson,
   deleteStageComment,
   deleteStagePost,
   ensureBotBoostDue,
@@ -44,17 +49,27 @@ function pageParams(url) {
 export async function onRequestGet({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
+  const url = new URL(request.url);
+  // 公开接口防爬+限流（在查库前拦截）；信息流含个人态只限流不缓存。
+  const guard = publicApiGuard(request, url.searchParams.get("ticker") === "1" ? "stage-ticker" : "stage-feed");
+  if (guard) return guard;
   if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
   try {
+    // 爆奖 ticker+公告纯公开数据：边缘缓存 15s（公告随 ticker 一并 ≤15s 延迟）。
+    if (url.searchParams.get("ticker") === "1") {
+      const now = Date.now();
+      const key = edgeCacheKey("stage-ticker", now, 15000);
+      const cached = await edgeCacheGet(key);
+      if (cached) return publicJson(cached, 15, true);
+      await ensureSchema(env.DB);
+      const [wins, announcement] = await Promise.all([bigWins(env.DB, 30), getAnnouncement(env.DB)]);
+      const body = { ok: true, bigWins: wins, announcement,
+        displayActivity: displayActivity(now, 20, (await getBotControl(env.DB)).activityScale) };
+      await edgeCachePut(key, body, 15);
+      return publicJson(body, 15, false);
+    }
     await ensureSchema(env.DB);
     const user = await getSessionUser(env.DB, request);
-    const url = new URL(request.url);
-    // D1 读优化：主页爆奖滚动条轻量模式，只查爆奖(缓存)+公告，不跑信息流/懒生成。
-    if (url.searchParams.get("ticker") === "1") {
-      const [wins, announcement] = await Promise.all([bigWins(env.DB, 30), getAnnouncement(env.DB)]);
-      return json({ ok: true, bigWins: wins, announcement,
-        displayActivity: displayActivity(Date.now(), 20, (await getBotControl(env.DB)).activityScale) });
-    }
     const { limit, offset } = pageParams(url);
     // 伪真人人机懒生成（限频幂等）；失败不影响信息流读取。
     try { await ensureBotStageActivity(env.DB, Date.now()); } catch { /* ignore */ }

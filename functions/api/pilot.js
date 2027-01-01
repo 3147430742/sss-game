@@ -15,6 +15,12 @@ import {
   displayBotCount,
   displayBotName,
   displayBotRng,
+  edgeCacheGet,
+  edgeCacheKey,
+  edgeCachePut,
+  publicApiGuard,
+  publicJson,
+  publicStatePart,
   checkRateLimit,
   ensureSchema,
   getBotControl,
@@ -526,6 +532,45 @@ async function buildState(db, user, now, row) {
   };
 }
 
+function publicCacheKey(now, row) {
+  const phase = row ? phaseOf(row, now) : "x";
+  const seg = phase === "crashed" ? "crashed" : `${phase}${Math.floor(now / 500)}`;
+  return `pilot-public-${row ? Number(row.round_no) : 0}-${seg}`;
+}
+async function personalState(db, user, pub, row, now) {
+  const phase = phaseOf(row, now);
+  const crashed = phase === "crashed";
+  const live = { phase, bettingOpen: phase === "betting",
+    currentMultiplier: phase === "betting" ? 1 : crashed ? Number(row.crash_x10000) / 10000
+      : pilotMultiplierAt(now - Number(row.flight_started_at)),
+    crashX: crashed ? Number(row.crash_x10000) / 10000 : null,
+    seed: crashed ? row.seed : null };
+  if (!user) return { ...live, myBets: [], myHistory: [], authenticated: false, user: null, wallets: null, venue: "pilot", balanceCents: 0 };
+  const [myRes, histRes, wallets] = await Promise.all([
+    db.prepare("SELECT * FROM pilot_bets WHERE round_no = ? AND user_id = ? ORDER BY slot")
+      .bind(pub.roundNo, user.id).all(),
+    db.prepare(`SELECT b.*, r.crash_x10000 FROM pilot_bets b JOIN pilot_rounds r ON r.round_no = b.round_no
+       WHERE b.user_id = ? AND b.status IN ('cashed','lost') ORDER BY b.round_no DESC, b.slot LIMIT 20`)
+      .bind(user.id).all(),
+    getWallets(db, user),
+  ]);
+  return { ...live,
+    myBets: (myRes?.results || []).map((b) => publicBet(b)),
+    myHistory: (histRes?.results || []).map((b) => ({ ...publicBet(b), crashX: Number(b.crash_x10000) / 10000 })),
+    authenticated: true, user: { ...publicUser(user), wallets }, wallets, venue: "pilot",
+    balanceCents: wallets.venues.pilot.balanceCents };
+}
+async function cachedState(db, user, now, row) {
+  const key = publicCacheKey(now, row);
+  const cached = await edgeCacheGet(key);
+  if (cached && cached.roundNo === Number(row.round_no)) {
+    return { ...cached, serverNow: now, ...(await personalState(db, user, cached, row, now)) };
+  }
+  const full = await buildState(db, user, now, row);
+  await edgeCachePut(key, publicStatePart(full), 1);
+  return full;
+}
+
 async function handleBet(db, user, payload, now, row, opts = {}) {
   const slot = String(payload?.slot || "");
   const amountCents = Number(payload?.amountCents);
@@ -816,11 +861,13 @@ export async function handlePilot(db, user, payload, now = Date.now()) {
     const e = requireNotBanned(freshUser);
     return err(403, "BANNED", JSON.parse(await e.text()).message);
   }
-  if (action === "state") return ok(await buildState(db, freshUser, now, current));
-  if (action === "bet") return handleBet(db, freshUser, payload, now, current);
-  if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, current);
-  if (action === "cancel") return handleCancel(db, freshUser, payload, now, current);
-  return handleCancelBatch(db, freshUser, payload, now, current);
+  if (action === "state") return ok(await cachedState(db, freshUser, now, current));
+  const result = action === "bet" ? await handleBet(db, freshUser, payload, now, current)
+    : action === "betBatch" ? await handleBetBatch(db, freshUser, payload, now, current)
+    : action === "cancel" ? await handleCancel(db, freshUser, payload, now, current)
+    : await handleCancelBatch(db, freshUser, payload, now, current);
+  if (result?.body?.roundNo) await edgeCachePut(publicCacheKey(now, current), publicStatePart(result.body), 1);
+  return result;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -830,6 +877,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const payload = await parseJsonBody(request);
     const action = String(payload?.action || "");
+    if (action === "state") { const g = publicApiGuard(request, "pilot-state"); if (g) return g; }
     const user = await getSessionUser(env.DB, request);
     if (action !== "state" && !user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
     if (action === "bet" || action === "betBatch" || action === "cashout" || action === "cancel" || action === "cancelBatch") {
@@ -845,6 +893,24 @@ export async function onRequestPost({ request, env }) {
   }
 }
 
-export async function onRequestGet() {
-  return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+export async function onRequestGet({ request, env }) {
+  const url = new URL(request.url);
+  if (url.searchParams.get("public") !== "1") return apiError("METHOD_NOT_ALLOWED", "请求方式不正确", 405);
+  const guard = publicApiGuard(request, "pilot-public");
+  if (guard) return guard;
+  if (!env?.DB) return apiError("NOT_CONFIGURED", "服务器尚未配置完成，请联系管理员", 503);
+  try {
+    const now = Date.now();
+    await ensureSchema(env.DB);
+    const row = await ensureCurrentPilotRound(env.DB, now);
+    const key = publicCacheKey(now, row);
+    const cached = await edgeCacheGet(key);
+    if (cached) return publicJson({ ok: true, ...cached, serverNow: now }, 1, true);
+    await settleDuePilotRounds(env.DB, now);
+    await processAutoCashouts(env.DB, row, now);
+    const current = (await env.DB.prepare("SELECT * FROM pilot_rounds WHERE round_no = ?").bind(Number(row.round_no)).first()) || row;
+    const pub = publicStatePart(await buildState(env.DB, null, now, current));
+    await edgeCachePut(key, pub, 1);
+    return publicJson({ ok: true, ...pub }, 1, false);
+  } catch { return apiError("SERVER_ERROR", "CG飞行员暂时不可用，请稍后再试", 500); }
 }
