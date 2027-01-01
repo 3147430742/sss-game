@@ -29,6 +29,8 @@ const GAME_NAMES = {
 
 const LEDGER_NAMES = {
   ban_clear: "账号封禁清零",
+  admin_clear: "管理员清空余额",
+  vip_reward: "VIP奖励",
   register_gift: "注册赠送",
   redeem: "卡密充值",
   admin_grant: "管理员下发",

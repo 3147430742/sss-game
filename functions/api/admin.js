@@ -3,6 +3,7 @@
 import {
   apiError,
   banUser,
+  clearUserBalance,
   unbanUser,
   isBanned,
   base64Url,
@@ -159,6 +160,8 @@ const LEDGER_NAMES = {
   stage_tip_received: "大舞台收到打赏",
   rebate_downline: "下级返水0.4%",
   ban_clear: "账号封禁清零",
+  admin_clear: "管理员清空余额",
+  vip_reward: "VIP奖励",
 };
 // 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
 // 只计入总流水和玩家净输赢，不计入平台毛利，避免把玩家互赢误报为平台利润。
@@ -1431,6 +1434,40 @@ async function setUserBan(request, env, payload, ban) {
   });
 }
 
+async function clearBalance(request, env, payload) {
+  const targetText = String(payload?.uid || payload?.username || "").trim();
+  const isCg = targetText.length === 19 && !/\s/.test(targetText);
+  if (!/^\d{6}$/.test(targetText) && !isCg && !validateUsername(targetText).ok) {
+    return apiError("BAD_USERNAME", "请填写正确的用户名、6 位 UID 或 19 位 CG 地址", 400);
+  }
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  const reason = String(payload?.reason || "").trim().slice(0, 200);
+  if (!(await checkRateLimit(env.DB, request, "admin-clear-balance", 60, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "清空余额操作过于频繁，请稍后再试", 429);
+  }
+  const user = await findAdminUser(env.DB, targetText);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名、UID 或 CG 地址", 404);
+  const result = await clearUserBalance(env.DB, user.id, reason, requestId);
+  if (result.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409);
+  if (result.notFound) return apiError("USER_NOT_FOUND", "找不到这个用户", 404);
+  const fresh = result.user || await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+  const audit = result.audit || null;
+  const pending = Number(audit?.pending_exchange_count || 0);
+  return json({
+    ok: true,
+    duplicate: Boolean(result.duplicate),
+    alreadyZero: Boolean(result.alreadyZero),
+    user: publicAdminUser(fresh),
+    clearedCents: Number(audit?.cleared_cents || 0),
+    pendingExchangeCount: pending,
+    pendingExchangeCents: Number(audit?.pending_exchange_cents || 0),
+    message: result.alreadyZero
+      ? `${fresh.username} 余额已为 ¥0.00，无需清空`
+      : `已清空 ${fresh.username}（UID ${fresh.uid || "-"}）余额 ¥${(Number(audit?.cleared_cents || 0) / 100).toFixed(2)}（不清免费旋转、不封禁）${pending ? `；另有 ${pending} 笔待处理兑换未动（已扣款待发），请另行处理` : ""}`,
+  });
+}
+
 async function grantQuota(request, env, payload) {
   const targetText = String(payload?.uid || payload?.username || "").trim();
   const quota = Number(payload?.quota);
@@ -1614,6 +1651,7 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
     if (payload?.action === "userBan") return setUserBan(request, env, payload, true);
     if (payload?.action === "userUnban") return setUserBan(request, env, payload, false);
+    if (payload?.action === "userClearBalance") return clearBalance(request, env, payload);
     if (payload?.action === "cardsGenerate") {
       if (!(await checkRateLimit(env.DB, request, "admin-cards-gen", 60, 10 * 60 * 1000))) {
         return apiError("RATE_LIMIT", "生成卡密过于频繁，请稍后再试", 429);
