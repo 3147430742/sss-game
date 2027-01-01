@@ -861,6 +861,7 @@ export async function ensureSchema(db) {
           date_key TEXT NOT NULL,
           amount_cents INTEGER NOT NULL DEFAULT 0,
           turnover_cents INTEGER NOT NULL DEFAULT 0,
+          cycle_day INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL,
           PRIMARY KEY (user_id, date_key)
         )`),
@@ -939,6 +940,7 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "slot_room_cycles", "bot_last_settled_at", "INTEGER");
       await addColumnIfMissing(db, "slot_room_cycles", "bot_prize_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "slot_room_cycles", "real_prize_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "promo_signins", "cycle_day", "INTEGER NOT NULL DEFAULT 0");
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)").run();
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
@@ -7332,9 +7334,10 @@ export async function cancelBotBoostPlan(db, planId, requestId, now = Date.now()
    新人首充：注册 7 天内首次充值每满 ¥100 送 ¥18，封顶 ¥888，每账号一次；
    赠送入主余额 ledger promo_first_recharge（不计充值/VIP 充值口径，只认 redeem）；
    累计流水达到赠送额 x5 前锁定 CG 兑换，防多开套现。
-   签到（Xin 提前开启）：2027-01-02..18 每日签到随机 ¥1.8-8.8，
+   签到（Xin 定版常驻）：无日期期限长期开放（后台开关可关），每 7 天一周期，
    双达标才可签：当日充值 >= ¥50（ledger redeem，卡密+手动上分）且当日流水 >= ¥200；
-   连续签到 7 天额外 ¥8.8（每账号一次）。
+   奖励阶梯第1-6天递增随机、第7天固定 ¥18.8 最丰厚；断签重置回第1天，
+   第7天签完次日进入新周期第1天（原连签7天额外 ¥8.8 已并入第7天）。
    活动开关存 app_settings.promo_config_v1，后台可控并写 promo_audit。 */
 export const OPENING_AT_MS = Date.UTC(2027, 0, 11) - 8 * 3600000; // 2027-01-11 00:00 上海
 export const OPENING_END_MS = Date.UTC(2027, 0, 19) - 8 * 3600000; // 庆典至 1.18 全天
@@ -7343,14 +7346,19 @@ export const PROMO_FIRST_UNIT_CENTS = 10000; // 每满 ¥100
 export const PROMO_FIRST_BONUS_PER_UNIT_CENTS = 1800; // 送 ¥18
 export const PROMO_FIRST_BONUS_CAP_CENTS = 88800; // 封顶 ¥888
 export const PROMO_FIRST_TURNOVER_MULT = 5; // 流水达赠送额 x5 解锁兑换
-export const PROMO_SIGNIN_START_KEY = "2027-01-02";
-export const PROMO_SIGNIN_END_KEY = "2027-01-18";
 export const PROMO_SIGNIN_TURNOVER_CENTS = 20000; // 当日流水 >= ¥200
 export const PROMO_SIGNIN_RECHARGE_CENTS = 5000; // 当日充值 >= ¥50
-export const PROMO_SIGNIN_STREAK_DAYS = 7;
-export const PROMO_SIGNIN_STREAK_BONUS_CENTS = 880; // 连签7天额外 ¥8.8
-export const PROMO_SIGNIN_MIN_CENTS = 180;
-export const PROMO_SIGNIN_MAX_CENTS = 880;
+export const PROMO_SIGNIN_CYCLE_DAYS = 7;
+// 周期奖励阶梯（分）：第1-6天区间随机，第7天固定 ¥18.8
+export const PROMO_SIGNIN_CYCLE_REWARDS = [
+  { minCents: 180, maxCents: 380 },
+  { minCents: 280, maxCents: 480 },
+  { minCents: 380, maxCents: 580 },
+  { minCents: 480, maxCents: 680 },
+  { minCents: 580, maxCents: 780 },
+  { minCents: 680, maxCents: 880 },
+  { minCents: 1880, maxCents: 1880 },
+];
 
 export function promoFirstBonusCents(rechargeCents) {
   const units = Math.floor(Math.max(0, Number(rechargeCents || 0)) / PROMO_FIRST_UNIT_CENTS);
@@ -7486,6 +7494,49 @@ function promoSigninStreak(dateKeys, todayKey) {
   }
   return streak;
 }
+function promoSigninShiftKey(dateKey, days) {
+  return new Date(Date.parse(dateKey + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
+}
+/**
+ * 7 天周期定位：rows 为全部签到记录（date_key/amount_cents/cycle_day）。
+ * 旧记录 cycle_day=0 时按连续日期顺序推导；断签（漏一天）重置第1天，
+ * 第7天次日新周期第1天。返回今日周期天数与 7 格状态。
+ */
+export function promoSigninCycle(rows, todayKey) {
+  const sorted = [...(rows || [])].sort((a, b) => String(a.date_key).localeCompare(String(b.date_key)));
+  const eff = new Map(); // dateKey -> cycleDay
+  let prevKey = null, prevCycle = 0;
+  for (const r of sorted) {
+    const key = String(r.date_key);
+    const stored = Number(r.cycle_day || 0);
+    let cycle;
+    if (stored >= 1 && stored <= PROMO_SIGNIN_CYCLE_DAYS) cycle = stored;
+    else if (prevKey && promoSigninShiftKey(prevKey, 1) === key) cycle = prevCycle % PROMO_SIGNIN_CYCLE_DAYS + 1;
+    else cycle = 1;
+    eff.set(key, cycle);
+    prevKey = key; prevCycle = cycle;
+  }
+  const claimedToday = eff.has(todayKey);
+  const yesterdayKey = promoSigninShiftKey(todayKey, -1);
+  const todayCycleDay = claimedToday
+    ? eff.get(todayKey)
+    : (eff.has(yesterdayKey) ? eff.get(yesterdayKey) % PROMO_SIGNIN_CYCLE_DAYS + 1 : 1);
+  const signedInCycle = claimedToday ? todayCycleDay : todayCycleDay - 1;
+  const amountByDate = new Map(sorted.map((r) => [String(r.date_key), Number(r.amount_cents || 0)]));
+  const cycleDays = PROMO_SIGNIN_CYCLE_REWARDS.map((tier, i) => {
+    const day = i + 1;
+    const dateKey = promoSigninShiftKey(todayKey, day - todayCycleDay);
+    return {
+      day,
+      minCents: tier.minCents,
+      maxCents: tier.maxCents,
+      status: day < todayCycleDay || (day === todayCycleDay && claimedToday)
+        ? "signed" : day === todayCycleDay ? "today" : "upcoming",
+      amountCents: amountByDate.get(dateKey) || 0,
+    };
+  });
+  return { todayCycleDay, signedInCycle, claimedToday, cycleDays };
+}
 async function userRechargeCentsBetween(db, userId, start, end) {
   const row = await db.prepare(
     `SELECT COALESCE(SUM(amount_cents),0) AS n FROM ledger
@@ -7503,13 +7554,12 @@ export async function promoState(db, user, now = Date.now()) {
   let first = null;
   let signin = null;
   if (fresh) {
-    const [claim, priorRedeem, todayTurnover, todayRecharge, signinRows, streakRow] = await Promise.all([
+    const [claim, priorRedeem, todayTurnover, todayRecharge, signinRows] = await Promise.all([
       db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(fresh.id).first(),
       db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'").bind(fresh.id).first(),
       userTurnoverCents(db, fresh.id, today.start, today.end),
       userRechargeCentsBetween(db, fresh.id, today.start, today.end),
-      db.prepare("SELECT date_key, amount_cents FROM promo_signins WHERE user_id = ? ORDER BY date_key").bind(fresh.id).all(),
-      db.prepare("SELECT * FROM promo_signin_streak_bonus WHERE user_id = ?").bind(fresh.id).first(),
+      db.prepare("SELECT date_key, amount_cents, cycle_day FROM promo_signins WHERE user_id = ? ORDER BY date_key").bind(fresh.id).all(),
     ]);
     const deadlineMs = Number(fresh.created_at || 0) + PROMO_FIRST_WINDOW_MS;
     const gate = await promoExchangeGate(db, fresh.id);
@@ -7533,23 +7583,19 @@ export async function promoState(db, user, now = Date.now()) {
     };
     const claimedDates = (signinRows?.results || []).map((r) => ({
       dateKey: r.date_key, amountCents: Number(r.amount_cents || 0),
+      cycleDay: Number(r.cycle_day || 0),
     }));
-    const inPeriod = todayKey >= PROMO_SIGNIN_START_KEY && todayKey <= PROMO_SIGNIN_END_KEY;
-    const claimedToday = claimedDates.some((r) => r.dateKey === todayKey);
+    const cycle = promoSigninCycle(signinRows?.results || [], todayKey);
+    const claimedToday = cycle.claimedToday;
     signin = {
       enabled: config.signinEnabled,
-      startKey: PROMO_SIGNIN_START_KEY,
-      endKey: PROMO_SIGNIN_END_KEY,
+      permanent: true,
       todayKey,
-      inPeriod,
-      remainingDays: inPeriod
-        ? Math.round((Date.parse(PROMO_SIGNIN_END_KEY + "T00:00:00Z") - Date.parse(todayKey + "T00:00:00Z")) / 86400000) + 1
-        : 0,
       todayTurnoverCents: todayTurnover,
       turnoverRequiredCents: PROMO_SIGNIN_TURNOVER_CENTS,
       todayRechargeCents: todayRecharge,
       rechargeRequiredCents: PROMO_SIGNIN_RECHARGE_CENTS,
-      canClaim: config.signinEnabled && inPeriod && !claimedToday && !isBanned(fresh)
+      canClaim: config.signinEnabled && !claimedToday && !isBanned(fresh)
         && todayRecharge >= PROMO_SIGNIN_RECHARGE_CENTS
         && todayTurnover >= PROMO_SIGNIN_TURNOVER_CENTS,
       claimedToday,
@@ -7557,9 +7603,10 @@ export async function promoState(db, user, now = Date.now()) {
       claimedDates,
       totalCents: claimedDates.reduce((n, r) => n + r.amountCents, 0),
       streakDays: promoSigninStreak(claimedDates.map((r) => r.dateKey), todayKey),
-      streakBonusCents: PROMO_SIGNIN_STREAK_BONUS_CENTS,
-      streakBonusClaimed: Boolean(streakRow),
-      streakBonusAmountCents: Number(streakRow?.amount_cents || 0),
+      cycleDay: cycle.todayCycleDay,
+      signedInCycle: cycle.signedInCycle,
+      cycleDays: cycle.cycleDays,
+      cycleRewards: PROMO_SIGNIN_CYCLE_REWARDS,
     };
   }
   return {
@@ -7579,16 +7626,17 @@ export async function claimPromoSignin(db, user, now = Date.now(), rollCents = n
   if (isBanned(fresh)) return { error: requireNotBanned(fresh) };
   const config = await getPromoConfig(db);
   if (!config.signinEnabled) return { error: apiError("PROMO_DISABLED", "签到活动暂未开启", 403) };
-  const dateKey = shanghaiDateKey(now);
-  if (dateKey < PROMO_SIGNIN_START_KEY || dateKey > PROMO_SIGNIN_END_KEY) {
-    return { error: apiError("PROMO_NOT_IN_PERIOD", "签到活动为 1月2日-1月18日，活动期间再来", 403) };
-  }
+  const dateKey = shanghaiDateKey(now); // 常驻活动，无日期期限
   const existing = await db
     .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
     .bind(fresh.id, dateKey).first();
   if (existing) {
-    const streakBonusCents = await maybeSigninStreakBonus(db, fresh, dateKey, now);
-    return { duplicate: true, amountCents: Number(existing.amount_cents || 0), dateKey, streakBonusCents };
+    const rows = await db.prepare("SELECT date_key, amount_cents, cycle_day FROM promo_signins WHERE user_id = ?").bind(fresh.id).all();
+    return {
+      duplicate: true, amountCents: Number(existing.amount_cents || 0), dateKey,
+      cycleDay: promoSigninCycle(rows?.results || [], dateKey).todayCycleDay,
+      streakBonusCents: 0,
+    };
   }
   const bounds = shanghaiDateBounds(dateKey);
   const [turnoverCents, rechargeCents] = await Promise.all([
@@ -7603,15 +7651,18 @@ export async function claimPromoSignin(db, user, now = Date.now(), rollCents = n
       parts.push(`今日流水还差 ¥${((PROMO_SIGNIN_TURNOVER_CENTS - turnoverCents) / 100).toFixed(2)}（需满 ¥200）`);
     return { error: apiError("PROMO_SIGNIN_GATE", `签到需双达标：${parts.join("；")}`, 403) };
   }
+  const priorRows = await db.prepare("SELECT date_key, amount_cents, cycle_day FROM promo_signins WHERE user_id = ?").bind(fresh.id).all();
+  const cycleDay = promoSigninCycle(priorRows?.results || [], dateKey).todayCycleDay;
+  const tier = PROMO_SIGNIN_CYCLE_REWARDS[cycleDay - 1];
   const amountCents = rollCents === null || rollCents === undefined
-    ? PROMO_SIGNIN_MIN_CENTS + Math.floor(cryptoUnit() * (PROMO_SIGNIN_MAX_CENTS - PROMO_SIGNIN_MIN_CENTS + 1))
-    : Math.max(PROMO_SIGNIN_MIN_CENTS, Math.min(PROMO_SIGNIN_MAX_CENTS, Math.round(Number(rollCents) || 0)));
-  const metadata = JSON.stringify({ note: `开业签到 ${dateKey}`, dateKey });
+    ? tier.minCents + Math.floor(cryptoUnit() * (tier.maxCents - tier.minCents + 1))
+    : Math.max(tier.minCents, Math.min(tier.maxCents, Math.round(Number(rollCents) || 0)));
+  const metadata = JSON.stringify({ note: `每日签到第${cycleDay}天 ${dateKey}`, dateKey, cycleDay });
   await db.batch([
     db.prepare(
-      `INSERT INTO promo_signins (user_id, date_key, amount_cents, turnover_cents, created_at)
-       VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, date_key) DO NOTHING`,
-    ).bind(fresh.id, dateKey, amountCents, turnoverCents, now),
+      `INSERT INTO promo_signins (user_id, date_key, amount_cents, turnover_cents, cycle_day, created_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, date_key) DO NOTHING`,
+    ).bind(fresh.id, dateKey, amountCents, turnoverCents, cycleDay, now),
     db.prepare(
       `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
        WHERE id = ? AND EXISTS (
@@ -7628,47 +7679,18 @@ export async function claimPromoSignin(db, user, now = Date.now(), rollCents = n
   const claim = await db
     .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
     .bind(fresh.id, dateKey).first();
-  const streakBonusCents = await maybeSigninStreakBonus(db, fresh, dateKey, now);
   return {
     duplicate: Number(claim?.amount_cents || 0) !== amountCents,
     amountCents: Number(claim?.amount_cents || 0),
     dateKey,
-    streakBonusCents,
+    cycleDay: Number(claim?.cycle_day || cycleDay),
+    streakBonusCents: 0,
   };
-}
-
-/** 连签7天额外 ¥8.8，每账号一次（主键占位幂等，ledger promo_signin_streak）。 */
-async function maybeSigninStreakBonus(db, user, dateKey, now) {
-  const rows = await db.prepare("SELECT date_key FROM promo_signins WHERE user_id = ?").bind(user.id).all();
-  const streak = promoSigninStreak((rows?.results || []).map((r) => r.date_key), dateKey);
-  if (streak < PROMO_SIGNIN_STREAK_DAYS) return 0;
-  const amount = PROMO_SIGNIN_STREAK_BONUS_CENTS;
-  const metadata = JSON.stringify({ note: "连续签到7天奖励", dateKey, streakDays: streak });
-  await db.batch([
-    db.prepare(
-      `INSERT INTO promo_signin_streak_bonus (user_id, amount_cents, date_key, created_at)
-       VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
-    ).bind(user.id, amount, dateKey, now),
-    db.prepare(
-      `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
-       WHERE id = ? AND EXISTS (
-         SELECT 1 FROM promo_signin_streak_bonus WHERE user_id = ? AND date_key = ? AND amount_cents = ?)`,
-    ).bind(amount, now, user.id, user.id, dateKey, amount),
-    db.prepare(
-      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-       SELECT ?, id, 'promo_signin_streak', ?, balance_cents, ?, ?, ? FROM users
-       WHERE id = ? AND EXISTS (
-         SELECT 1 FROM promo_signin_streak_bonus WHERE user_id = ? AND date_key = ? AND amount_cents = ?)
-       ON CONFLICT(id) DO NOTHING`,
-    ).bind(`promo-signin-streak:${user.id}`, amount, dateKey, metadata, now, user.id, user.id, dateKey, amount),
-  ]);
-  const row = await db.prepare("SELECT * FROM promo_signin_streak_bonus WHERE user_id = ?").bind(user.id).first();
-  return row?.date_key === dateKey ? Number(row.amount_cents || 0) : 0;
 }
 
 export async function promoAdminData(db) {
   await ensureSchema(db);
-  const [config, first, signin, streak] = await Promise.all([
+  const [config, first, signin, streak, signinByDay] = await Promise.all([
     getPromoConfig(db),
     db.prepare(
       `SELECT COUNT(*) AS claims,
@@ -7683,7 +7705,27 @@ export async function promoAdminData(db) {
     db.prepare(
       "SELECT COUNT(*) AS claims, COALESCE(SUM(amount_cents),0) AS amount_cents FROM promo_signin_streak_bonus",
     ).first(),
+    db.prepare(
+      `SELECT cycle_day, COUNT(*) AS claims, COALESCE(SUM(amount_cents),0) AS amount_cents
+       FROM promo_signins GROUP BY cycle_day ORDER BY cycle_day`,
+    ).all(),
   ]);
+  const byCycleDay = Array.from({ length: PROMO_SIGNIN_CYCLE_DAYS }, (_, i) => ({
+    day: i + 1, claims: 0, amountCents: 0,
+    minCents: PROMO_SIGNIN_CYCLE_REWARDS[i].minCents,
+    maxCents: PROMO_SIGNIN_CYCLE_REWARDS[i].maxCents,
+  }));
+  let legacyClaims = 0, legacyAmountCents = 0;
+  for (const row of signinByDay?.results || []) {
+    const day = Number(row.cycle_day || 0);
+    if (day >= 1 && day <= PROMO_SIGNIN_CYCLE_DAYS) {
+      byCycleDay[day - 1].claims = Number(row.claims || 0);
+      byCycleDay[day - 1].amountCents = Number(row.amount_cents || 0);
+    } else {
+      legacyClaims += Number(row.claims || 0);
+      legacyAmountCents += Number(row.amount_cents || 0);
+    }
+  }
   return {
     config,
     openingAtMs: OPENING_AT_MS,
@@ -7699,6 +7741,9 @@ export async function promoAdminData(db) {
       amountCents: Number(signin?.amount_cents || 0),
       streakClaims: Number(streak?.claims || 0),
       streakAmountCents: Number(streak?.amount_cents || 0),
+      byCycleDay,
+      legacyClaims,
+      legacyAmountCents,
     },
     totalCostCents: Number(first?.bonus_cents || 0) + Number(signin?.amount_cents || 0)
       + Number(streak?.amount_cents || 0),
