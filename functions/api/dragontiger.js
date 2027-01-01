@@ -20,6 +20,7 @@ import {
   publicUser,
   randomId,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   requireUser,
   shanghaiDateBounds,
@@ -916,6 +917,10 @@ export async function handleDragonTiger(db, user, payload, now = Date.now(), ran
   const currentRow =
     (await db.prepare("SELECT * FROM dt_rounds WHERE round_no = ?").bind(info.roundNo).first()) || roundRow;
 
+  if ((action === "bet" || action === "betBatch") && requireNotBanned(freshUser)) {
+    const e = requireNotBanned(freshUser);
+    return err(403, "BANNED", JSON.parse(await e.text()).message);
+  }
   if (action === "state") return ok(await buildState(db, freshUser, now, currentRow));
   if (action === "bet") return handleBet(db, freshUser, payload, now, currentRow);
   if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, currentRow);

@@ -10,6 +10,7 @@ import {
   publicUser,
   randomId,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   requireUser,
   validRequestId,
@@ -424,6 +425,10 @@ export async function onRequestPost({ request, env }) {
 
     const cgError = requireCgBound(user);
     if (cgError) return cgError;
+    if (["quick", "ready", "start", "chat", "rebuy"].includes(action)) {
+      const banError = requireNotBanned(user);
+      if (banError) return banError;
+    }
     if (!(await checkRateLimit(env.DB, request, "rooms", 1800, 10 * 60 * 1000, user.id))) {
       return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);
     }

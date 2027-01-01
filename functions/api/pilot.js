@@ -25,6 +25,7 @@ import {
   publicUser,
   randomId,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   sha256Hex,
   validRequestId,
@@ -734,6 +735,10 @@ export async function handlePilot(db, user, payload, now = Date.now()) {
   await settleDuePilotRounds(db, now);
   await processAutoCashouts(db, row, now);
   const current = (await db.prepare("SELECT * FROM pilot_rounds WHERE round_no = ?").bind(Number(row.round_no)).first()) || row;
+  if ((action === "bet" || action === "betBatch") && freshUser && requireNotBanned(freshUser)) {
+    const e = requireNotBanned(freshUser);
+    return err(403, "BANNED", JSON.parse(await e.text()).message);
+  }
   if (action === "state") return ok(await buildState(db, freshUser, now, current));
   if (action === "bet") return handleBet(db, freshUser, payload, now, current);
   if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, current);

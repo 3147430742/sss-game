@@ -18,6 +18,7 @@ import {
   publicUser,
   parseJsonBody,
   requireSameOrigin,
+  requireNotBanned,
   requireUser,
   stageFeed,
   stageMe,
@@ -67,6 +68,10 @@ export async function onRequestPost({ request, env }) {
     // 发帖带压缩截图，请求体上限放宽到约 512KB；服务端另有图片大小校验。
     const payload = await parseJsonBody(request, 512 * 1024);
     const action = String(payload?.action || "");
+    if (["createPost", "like", "comment", "tip"].includes(action)) {
+      const banError = requireNotBanned(user);
+      if (banError) return banError;
+    }
 
     if (!(await checkRateLimit(env.DB, request, "stage", 300, 10 * 60 * 1000, user.id))) {
       return apiError("RATE_LIMIT", "操作过于频繁，请稍后再试", 429);

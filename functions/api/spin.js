@@ -12,6 +12,7 @@ import {
   processSlotLossCompensationForRound,
   publicUser,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   requireUser,
   roundResult,
@@ -243,6 +244,8 @@ export async function onRequestPost({ request, env }) {
   if (originError) return originError;
   const { user, error } = await requireUser(env, request);
   if (error) return error;
+  const banError = requireNotBanned(user);
+  if (banError) return banError;
 
   try {
     if (!(await checkRateLimit(env.DB, request, "spin", 900, 10 * 60 * 1000, user.id))) {

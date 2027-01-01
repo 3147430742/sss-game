@@ -8,6 +8,7 @@ import {
   json,
   redeemOwnCard,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   requireUser,
   stateForUser,
@@ -48,6 +49,8 @@ export async function onRequestPost({ request, env }) {
   if (originError) return originError;
   const { user, error: userError } = await requireUser(env, request);
   if (userError) return userError;
+  const banError = requireNotBanned(user);
+  if (banError) return banError;
   const cgError = requireCgBound(user);
   if (cgError) return cgError;
   if (!env?.DB) return apiError("NOT_CONFIGURED", "充值服务尚未就绪，请联系管理员", 503);

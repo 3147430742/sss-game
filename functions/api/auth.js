@@ -12,6 +12,7 @@ import {
   json,
   parseJsonBody,
   randomId,
+  requireNotBanned,
   requireSameOrigin,
   stateForUser,
   validateCgAddress,
@@ -114,6 +115,8 @@ async function register(request, env, payload) {
 async function bindCg(request, env, payload) {
   const user = await getSessionUser(env.DB, request);
   if (!user) return apiError("UNAUTHORIZED", "请先登录账号", 401);
+  const banError = requireNotBanned(user);
+  if (banError) return banError;
   if (isValidCgAddress(user.cg_address)) {
     return apiError("CG_ALREADY_BOUND", "19 位 CG 地址已绑定，不能自行修改", 409);
   }

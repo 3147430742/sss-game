@@ -22,6 +22,7 @@ import {
   publicUser,
   randomId,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   sha256Hex,
   shanghaiDateBounds,
@@ -783,6 +784,10 @@ export async function handleShannxi28(db, user, payload, now = Date.now()) {
   const row = await ensureSxRound(db, info.periodNo, now);
   await settleDueSxRounds(db, now);
   const current = (await db.prepare("SELECT * FROM sx28_rounds WHERE period_no = ?").bind(info.periodNo).first()) || row;
+  if ((action === "bet" || action === "betBatch") && freshUser && requireNotBanned(freshUser)) {
+    const e = requireNotBanned(freshUser);
+    return err(403, "BANNED", JSON.parse(await e.text()).message);
+  }
   if (action === "state") return ok(await buildState(db, freshUser, now, current));
   if (action === "bet") return handleBet(db, freshUser, payload, now, current);
   if (action === "betBatch") return handleBetBatch(db, freshUser, payload, now, current);

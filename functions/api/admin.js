@@ -2,6 +2,9 @@
 // 管理员密码只从 Cloudflare Production 加密 Secret ADMIN_PASSWORD 读取，代码中不写死密码。
 import {
   apiError,
+  banUser,
+  unbanUser,
+  isBanned,
   base64Url,
   checkRateLimit,
   ensureSchema,
@@ -92,6 +95,9 @@ function publicAdminUser(row) {
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
     freeLeft: Number(row.free_left || 0),
+    banned: Boolean(row.banned_at),
+    bannedAt: row.banned_at ? new Date(Number(row.banned_at)).toISOString() : null,
+    banReason: row.banned_at ? (row.ban_reason || "") : "",
     createdAt: new Date(Number(row.created_at)).toISOString(),
     updatedAt: new Date(Number(row.updated_at)).toISOString(),
   };
@@ -151,6 +157,7 @@ const LEDGER_NAMES = {
   stage_tip: "大舞台打赏",
   stage_tip_received: "大舞台收到打赏",
   rebate_downline: "下级返水0.4%",
+  ban_clear: "账号封禁清零",
 };
 // 平台对局：玩家输赢直接与平台/系统额度相关。炸金花、德州、麻将、房间牛牛为玩家间转移，
 // 只计入总流水和玩家净输赢，不计入平台毛利，避免把玩家互赢误报为平台利润。
@@ -502,7 +509,7 @@ async function dashboardData(db) {
   const todayBounds = rangeBounds("today", now);
   const [usersResult, recordsResult, ledgerResult, exchangeResult, pendingResult, houseResult, houseLedgerResult, totalsResult] = await db.batch([
     db.prepare(
-      `SELECT username, cg_address, balance_cents, free_left, created_at, updated_at
+      `SELECT username, uid, cg_address, balance_cents, free_left, banned_at, ban_reason, created_at, updated_at
        FROM users ORDER BY created_at DESC LIMIT 30`,
     ),
     db.prepare(
@@ -632,6 +639,9 @@ function publicUserStats(row) {
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
     freeLeft: Number(row.free_left || 0),
+    banned: Boolean(row.banned_at),
+    bannedAt: isoTime(row.banned_at),
+    banReason: row.banned_at ? (row.ban_reason || "") : "",
     createdAt: isoTime(row.created_at),
     updatedAt: isoTime(row.updated_at),
     turnoverCents: Number(row.turnover_cents || 0),
@@ -649,10 +659,15 @@ function publicUserStats(row) {
     lastGameAt: isoTime(row.last_game_at),
   };
 }
-async function queryUsers(db, { query = "", sort = "turnover", range = "all", limit = 20, offset = 0 } = {}) {
+async function queryUsers(db, { query = "", sort = "turnover", range = "all", limit = 20, offset = 0, bannedOnly = false } = {}) {
   await ensureAdminIndexes(db);
   const bounds = rangeBounds(parseRange(range));
   const search = userSearchWhere(query);
+  if (bannedOnly) {
+    search.sql = search.sql
+      ? search.sql.replace(/^WHERE /, "WHERE u.banned_at IS NOT NULL AND (") + ")"
+      : "WHERE u.banned_at IS NOT NULL";
+  }
   const sortSql = {
     turnover: "turnover_cents DESC, rounds DESC, u.created_at DESC",
     net: "player_net_cents DESC, turnover_cents DESC, u.created_at DESC",
@@ -664,7 +679,7 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
     ? "CASE WHEN u.username_key = ? OR u.cg_address_key = ? OR u.uid = ? THEN 0 ELSE 1 END, "
     : "";
   const rowsPromise = db.prepare(
-    `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+    `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at,
             (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
             (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
             COALESCE(g.turnover_cents,0) AS turnover_cents,
@@ -737,6 +752,7 @@ async function listUsers(env, payload) {
     range: parseRange(payload?.range),
     limit: pageSize,
     offset: (page - 1) * pageSize,
+    bannedOnly: payload?.bannedOnly === true,
   });
   return json({ ok: true, ...result, page, pageSize });
 }
@@ -835,7 +851,7 @@ async function userDetail(env, payload) {
   const ledgerPage = parseOffsetLimit(payload, "ledger");
   const [stats, byGameRows, summaryRows, rounds, roundsCount, ledger, ledgerCount, exchanges] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.created_at, u.updated_at,
+      `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at,
               (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
               (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
               COALESCE(g.turnover_cents,0) AS turnover_cents,
@@ -1254,6 +1270,7 @@ async function searchUsers(env, payload) {
     range: parseRange(payload?.range),
     limit: 30,
     offset: 0,
+    bannedOnly: payload?.bannedOnly === true,
   });
   return json({ ok: true, users: result.users, total: result.total, range: result.range });
 }
@@ -1292,6 +1309,9 @@ async function adjustBalance(request, env, payload) {
 
   const user = await findAdminUser(env.DB, targetText);
   if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名、UID 或 CG 地址", 404);
+  if (isBanned(user) && mode !== "deduct") {
+    return apiError("BANNED", "该账号已被封禁，不能下发/手动上分；如需恢复请先解封（解封不恢复已清零资金）", 403);
+  }
 
   const existing = await env.DB
     .prepare("SELECT * FROM ledger WHERE id = ?")
@@ -1365,6 +1385,46 @@ async function adjustBalance(request, env, payload) {
   });
 }
 
+async function setUserBan(request, env, payload, ban) {
+  const targetText = String(payload?.uid || payload?.username || "").trim();
+  const isCg = targetText.length === 19 && !/\s/.test(targetText);
+  if (!/^\d{6}$/.test(targetText) && !isCg && !validateUsername(targetText).ok) {
+    return apiError("BAD_USERNAME", "请填写正确的用户名、6 位 UID 或 19 位 CG 地址", 400);
+  }
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+  const reason = String(payload?.reason || "").trim().slice(0, 200);
+  if (!(await checkRateLimit(env.DB, request, "admin-ban", 60, 10 * 60 * 1000))) {
+    return apiError("RATE_LIMIT", "封禁操作过于频繁，请稍后再试", 429);
+  }
+  const user = await findAdminUser(env.DB, targetText);
+  if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名、UID 或 CG 地址", 404);
+  const result = ban
+    ? await banUser(env.DB, user.id, reason, requestId)
+    : await unbanUser(env.DB, user.id, reason, requestId);
+  if (result.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409);
+  if (result.notFound) return apiError("USER_NOT_FOUND", "找不到这个用户", 404);
+  const fresh = result.user || await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+  const audit = result.audit || null;
+  return json({
+    ok: true,
+    duplicate: Boolean(result.duplicate),
+    alreadyBanned: Boolean(result.alreadyBanned),
+    notBanned: Boolean(result.notBanned),
+    user: publicAdminUser(fresh),
+    clearedCents: Number(audit?.cleared_cents || 0),
+    rejectedExchangeCount: Number(audit?.rejected_exchange_count || 0),
+    rejectedExchangeCents: Number(audit?.rejected_exchange_cents || 0),
+    message: ban
+      ? result.alreadyBanned
+        ? `${fresh.username} 已是封禁状态，未重复清零`
+        : `已封禁 ${fresh.username}（UID ${fresh.uid || "-"}），清零 ¥${(Number(audit?.cleared_cents || 0) / 100).toFixed(2)}${Number(audit?.rejected_exchange_count || 0) ? `，自动拒绝 ${audit.rejected_exchange_count} 笔待处理兑换（不退款）` : ""}；不可游戏/充值/兑换/发布大舞台`
+      : result.notBanned
+        ? `${fresh.username} 未被封禁`
+        : `已解封 ${fresh.username}（UID ${fresh.uid || "-"}），已清零资金不恢复`,
+  });
+}
+
 async function grantQuota(request, env, payload) {
   const targetText = String(payload?.uid || payload?.username || "").trim();
   const quota = Number(payload?.quota);
@@ -1379,6 +1439,7 @@ async function grantQuota(request, env, payload) {
   }
   const user = await findAdminUser(env.DB, targetText);
   if (!user) return apiError("USER_NOT_FOUND", "找不到这个用户名或 UID", 404);
+  if (isBanned(user)) return apiError("BANNED", "该账号已被封禁，不能赠送扶持名额", 403);
   const result = await grantSupportQuota(env.DB, user.id, quota, "admin", requestId, note);
   if (result.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409);
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
@@ -1545,6 +1606,8 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "userDetail") return userDetail(env, payload);
     if (payload?.action === "exportCsv") return exportCsv(request, env, payload);
     if (payload?.action === "adjust") return adjustBalance(request, env, payload);
+    if (payload?.action === "userBan") return setUserBan(request, env, payload, true);
+    if (payload?.action === "userUnban") return setUserBan(request, env, payload, false);
     if (payload?.action === "cardsGenerate") {
       if (!(await checkRateLimit(env.DB, request, "admin-cards-gen", 60, 10 * 60 * 1000))) {
         return apiError("RATE_LIMIT", "生成卡密过于频繁，请稍后再试", 429);

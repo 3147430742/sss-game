@@ -10,6 +10,7 @@ import {
   referralState,
   supportPageState,
   requireSameOrigin,
+  requireNotBanned,
   requireUser,
   stateForUser,
   validRequestId,
@@ -56,6 +57,8 @@ export async function onRequestPost({ request, env }) {
     await ensureSchema(env.DB);
     const { user, error } = await requireUser(env, request);
     if (error) return error;
+    const banError = requireNotBanned(user);
+    if (banError) return banError;
     const payload = await parseJsonBody(request);
     if (payload?.action !== "giftSupport58") {
       return apiError("BAD_ACTION", "请求类型不正确", 400);

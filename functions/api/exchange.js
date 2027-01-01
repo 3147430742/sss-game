@@ -9,6 +9,7 @@ import {
   parseJsonBody,
   publicExchangeRequest,
   requireCgBound,
+  requireNotBanned,
   requireSameOrigin,
   requireUser,
   stateForUser,
@@ -58,6 +59,8 @@ export async function onRequestPost({ request, env }) {
     await ensureSchema(env.DB);
     const { user, error } = await requireUser(env, request);
     if (error) return error;
+    const banError = requireNotBanned(user);
+    if (banError) return banError;
     const cgError = requireCgBound(user);
     if (cgError) return cgError;
 
