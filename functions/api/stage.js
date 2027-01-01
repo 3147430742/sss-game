@@ -10,6 +10,7 @@ import {
   displayActivity,
   deleteStageComment,
   deleteStagePost,
+  ensureBotBoostDue,
   ensureBotStageActivity,
   ensureSchema,
   getAnnouncement,
@@ -49,6 +50,7 @@ export async function onRequestGet({ request, env }) {
     const { limit, offset } = pageParams(url);
     // 伪真人人机懒生成（限频幂等）；失败不影响信息流读取。
     try { await ensureBotStageActivity(env.DB, Date.now()); } catch { /* ignore */ }
+    try { await ensureBotBoostDue(env.DB, Date.now()); } catch { /* ignore */ }
     const [feed, wins, me, announcement] = await Promise.all([
       stageFeed(env.DB, user, limit, offset),
       bigWins(env.DB, 30),

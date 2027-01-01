@@ -263,7 +263,8 @@ export async function baccaratHouseDailyNetCents(db, now) {
       `SELECT COALESCE(SUM(delta_cents), 0) AS net FROM house_banker_ledger
        WHERE created_at >= ? AND created_at < ?
          AND (detail_json IS NULL OR (detail_json NOT LIKE '%"settlement":true%'
-              AND detail_json NOT LIKE '%"botGift":true%'))`,
+              AND detail_json NOT LIKE '%"botGift":true%'
+              AND detail_json NOT LIKE '%"botBoost":true%'))`,
     )
     .bind(start, end)
     .first();

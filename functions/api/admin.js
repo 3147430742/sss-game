@@ -33,6 +33,13 @@ import {
   stageAdminList,
   avatarReviewQueue,
   reviewAvatar,
+  GIFTS,
+  BOT_BOOST_TIP_MAX_CENTS,
+  cancelBotBoostPlan,
+  createBotBoostPlan,
+  ensureBotBoostDue,
+  previewBotBoost,
+  setStagePostPinned,
   timingSafeEqual,
   validateSlotTuningPatch,
   validateUsername,
@@ -599,6 +606,11 @@ async function dashboardData(db) {
       botDeltaCents: Number(detail.botDeltaCents || 0),
       botGift: Boolean(detail.botGift),
       botGiftCents: Number(detail.botGiftCents || 0),
+      botBoost: Boolean(detail.botBoost),
+      botBoostCost: Boolean(detail.botBoostCost),
+      botBoostCostCents: Number(detail.botBoostCostCents || 0),
+      botBoostToHouse: Boolean(detail.botBoostToHouse),
+      botBoostCents: Number(detail.botBoostCents || 0),
       settlement: Boolean(detail.settlement),
       clearedCents: Number(detail.clearedCents || 0),
       note: String(detail.note || ""),
@@ -1705,7 +1717,7 @@ export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   try {
-    const payload = await parseJsonBody(request, 16384);
+    const payload = await parseJsonBody(request, 65536); // 人机运营自定义评论可达 20 条
     if (payload?.action === "login") return login(request, env, payload);
     if (payload?.action === "logout") return logout(request, env);
 
@@ -1748,9 +1760,62 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "houseOpsGet") return houseOpsGet(env, payload);
     if (payload?.action === "houseOpsSet") return houseOpsSet(env, payload);
     if (payload?.action === "stageList") {
+      try { await ensureBotBoostDue(env.DB, Date.now()); } catch { /* ignore */ }
       return json({
         ok: true, ...(await stageAdminList(env.DB, payload?.limit)),
         botStageEnabled: await getBotStageEnabled(env.DB),
+        gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+      });
+    }
+    if (payload?.action === "stagePinPost") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await setStagePostPinned(env.DB, payload?.postId, payload?.pinned === true, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true, pinned: result.pinned, duplicate: Boolean(result.duplicate),
+        ...(await stageAdminList(env.DB, payload?.limit)),
+        gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+        message: result.pinned ? "帖子已置顶（官方公告仍在最上）" : "已取消置顶",
+      });
+    }
+    if (payload?.action === "botBoostPreview") {
+      const result = await previewBotBoost(env.DB, payload);
+      if (result.error) return result.error;
+      return json({ ok: true, preview: result });
+    }
+    if (payload?.action === "botBoostCreate") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      if (!(await checkRateLimit(env.DB, request, "admin-bot-boost", 120, 10 * 60 * 1000))) {
+        return apiError("RATE_LIMIT", "人机运营操作过于频繁，请稍后再试", 429);
+      }
+      const result = await createBotBoostPlan(env.DB, payload);
+      if (result.error) return result.error;
+      const plan = result.plan;
+      return json({
+        ok: true, duplicate: Boolean(result.duplicate), plan,
+        ...(await stageAdminList(env.DB, payload?.limit)),
+        gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+        message: result.duplicate
+          ? "该运营计划已执行，未重复执行"
+          : `人机运营已执行：点赞 ${plan.likeCount}、评论 ${plan.commentCount}、打赏 ${plan.tipBotCount} 人共 ¥${(plan.tipTotalCents / 100).toFixed(2)}`
+            + (plan.pendingCount ? `，${plan.pendingCount} 项将在 ${plan.delayHours} 小时内陆续到达` : "，已全部到达"),
+      });
+    }
+    if (payload?.action === "botBoostCancel") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await cancelBotBoostPlan(env.DB, payload?.planId, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true, duplicate: Boolean(result.duplicate), plan: result.plan,
+        ...(await stageAdminList(env.DB, payload?.limit)),
+        gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+        message: result.duplicate ? "该计划已结束，无未到达项可撤销" : "未到达的人机运营已撤销（已到达的保留）",
       });
     }
     if (payload?.action === "botStageSet") {
