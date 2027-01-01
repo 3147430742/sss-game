@@ -3224,8 +3224,8 @@ function rtVersionDecision(current,latest,tried,busy){
  return busy?"defer":"apply";
 }
 function rtNextDelay(kind,hidden){
- if(kind==="version")return hidden?0:20000;
- if(kind==="balance")return hidden?30000:4000;
+ if(kind==="version")return hidden?0:60000;
+ if(kind==="balance")return hidden?60000:15000;
  return 1000;
 }
 /*RT-PURE-END*/
@@ -3334,16 +3334,19 @@ async function rtPollBalance(){
  var startedAt=Date.now();
  try{
   var data=await apiRequest("/api/state?lite=1",{method:"GET"});
+  RT.failCount=0;
   if(rtLastFullApplyAt>startedAt){RT.balanceInFlight=false;return;} /* 期间已有结算/完整状态，旧快照丢弃，下轮再查 */
   if(rtBalanceDecision(rtSnapshot())==="defer"){data._rtFetchedAt=startedAt;RT.pendingBalance=data;}
   else{RT.pendingBalance=null;rtApplyLite(data);}
- }catch(e){}
+ }catch(e){RT.failCount=Math.min(4,(RT.failCount||0)+1);}
  RT.balanceInFlight=false;
 }
 function rtScheduleBalance(){
  if(RT.balanceTimer)clearTimeout(RT.balanceTimer);
+ /* 失败指数退避：15s→30s→60s→120s 封顶，恢复后自动回正常节奏 */
+ var delay=rtNextDelay("balance",document.hidden)*Math.pow(2,RT.failCount||0);
  RT.balanceTimer=setTimeout(function(){rtPollBalance();rtScheduleBalance();},
-  rtNextDelay("balance",document.hidden));
+  Math.min(120000,delay));
 }
 function rtIdleTick(){
  var snap=rtSnapshot();
@@ -5345,12 +5348,14 @@ async function dtApi(payload){
 }
 async function dtPoll(){
  if(!DT.open)return;
- try{await dtApi({action:"state"});}catch(e){
+ try{await dtApi({action:"state"});DT.failCount=0;}catch(e){
+  DT.failCount=Math.min(4,(DT.failCount||0)+1);
   if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
  }
  if(DT.open){
   var off=dtOffset();
-  DT.pollTimer=setTimeout(dtPoll,off>=14500&&off<26000?250:900);
+  var base=document.hidden?5000:(off>=14500&&off<26000?500:1000);
+  DT.pollTimer=setTimeout(dtPoll,Math.min(30000,base*Math.pow(2,DT.failCount||0)));
  }
 }
 /* ---- 乐观下注队列：点击即时上屏，连点合并为一次 betBatch 请求 ---- */
@@ -5949,12 +5954,14 @@ async function bacApi(payload){
 }
 async function bacPoll(){
  if(!BAC.open)return;
- try{await bacApi({action:"state",requestId:newRequestId()});}catch(e){
+ try{await bacApi({action:"state",requestId:newRequestId()});BAC.failCount=0;}catch(e){
+  BAC.failCount=Math.min(4,(BAC.failCount||0)+1);
   if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
  }
  if(BAC.open){
   var off=bacOffset();
-  BAC.pollTimer=setTimeout(bacPoll,off>=14500&&off<26000?250:900);
+  var base=document.hidden?5000:(off>=14500&&off<26000?500:1000);
+  BAC.pollTimer=setTimeout(bacPoll,Math.min(30000,base*Math.pow(2,BAC.failCount||0)));
  }
 }
 function bacRoadHtml(road){
@@ -6412,10 +6419,10 @@ function enterRoom(data){
  startRoomPoll();
 }
 function roomPollDelay(){
- if(document.hidden)return 3000;
+ if(document.hidden)return 5000;
  var v=RoomUI.view;
  var myTurn=v&&(v.turnSeat===v.mySeat||(v.legal&&Array.isArray(v.legal.moves)&&v.legal.moves.length>0));
- return myTurn?350:1000; /* 自己回合加密轮询 */
+ return myTurn?500:1500; /* 自己回合加密轮询 */
 }
 function startRoomPoll(){
  stopRoomPoll();
@@ -7302,7 +7309,7 @@ async function loadStage(reset){
 }
 async function loadBigwinTicker(){
  try{
-  var data=await apiRequest("/api/stage?limit=1&offset=0",{method:"GET"});
+  var data=await apiRequest("/api/stage?ticker=1",{method:"GET"});
   StageState.bigWins=data.bigWins||[];
   StageState.displayActivity=data.displayActivity||[];
   if(data.me)StageState.me=data.me;
@@ -7366,8 +7373,13 @@ async function csLoad(scrollBottom){
  if(CsState.loading||!isLoggedIn()){csRender(false);csRenderHead();return;}
  CsState.loading=true;
  try{
-  var data=await apiRequest("/api/support",{method:"GET"});
-  CsState.messages=data.messages||[];
+  var since=CsState.messages.length?Date.parse(CsState.messages[CsState.messages.length-1].createdAt)||0:0;
+  var data=await apiRequest("/api/support"+(since?"?since="+since:""),{method:"GET"});
+  if(data.incremental){
+   (data.messages||[]).forEach(function(m){
+    if(!CsState.messages.some(function(x){return x.id===m.id;}))CsState.messages.push(m);
+   });
+  }else CsState.messages=data.messages||[];
   CsState.online=data.online!==false;
   CsState.status=data.status||"open";
   ServerState.supportUnread=0;syncOuter();
@@ -7385,7 +7397,7 @@ function csOpen(){
  CsState.pollTimer=setInterval(function(){
   if(document.hidden||$("tab-cs").hidden)return;
   csLoad(false);
- },3000);
+ },6000);
 }
 async function csSend(){
  if(!isLoggedIn()){toast("请先登录","登录后即可联系客服",2400);openRegister();return;}
@@ -7962,7 +7974,7 @@ var PL={open:false,data:null,latencyMs:null,pollTimer:null,polling:false,raf:0,a
 /* 时钟校准（纯函数）：offset = serverNow - (sentAt+recvAt)/2，即假设往返对称；
    只用于本地倍数插值显示，提现结算仍以服务器收到请求时刻为准，不回溯客户端时间。 */
 function plClockOffset(serverNow,sentAt,recvAt){return Number(serverNow)-(Number(sentAt)+Number(recvAt))/2;}
-function plNextPollDelay(phase){return phase==="flying"?250:phase==="betting"?400:600;}
+function plNextPollDelay(phase){return document.hidden?3000:phase==="flying"?500:phase==="betting"?800:1000;}
 function plNow(){return srvNow();}
 function plMult(){
  var d=PL.data;if(!d)return 1;
@@ -8153,11 +8165,13 @@ async function plPoll(){
  if(!PL.open)return;
  if(!PL.polling){
   PL.polling=true;
-  try{await plApi({action:"state"});}catch(e){
+  try{await plApi({action:"state"});PL.failCount=0;}catch(e){
+   PL.failCount=Math.min(4,(PL.failCount||0)+1);
    if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
   }finally{PL.polling=false;}
  }
- if(PL.open)PL.pollTimer=setTimeout(plPoll,plNextPollDelay(PL.data?PL.data.phase:"betting"));
+ if(PL.open)PL.pollTimer=setTimeout(plPoll,
+  Math.min(30000,plNextPollDelay(PL.data?PL.data.phase:"betting")*Math.pow(2,PL.failCount||0)));
 }
 /* 投注/取消连点合并：A/B 两注在 60ms 窗口内合并为一次 betBatch/cancelBatch，
    点击瞬间乐观上屏，失败逐笔回滚。跳伞不合并、立即发送（keepalive）。 */
@@ -8516,11 +8530,13 @@ async function sxPoll(){
  if(!SX.open)return;
  if(!SX.polling){
   SX.polling=true;
-  try{await sxApi({action:"state"});}catch(e){
+  try{await sxApi({action:"state"});SX.failCount=0;}catch(e){
+   SX.failCount=Math.min(4,(SX.failCount||0)+1);
    if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
   }finally{SX.polling=false;}
  }
- if(SX.open)SX.pollTimer=setTimeout(sxPoll,SX.data&&SX.data.closingSoon?450:900);
+ if(SX.open)SX.pollTimer=setTimeout(sxPoll,Math.min(30000,
+  (document.hidden?5000:(SX.data&&SX.data.closingSoon?700:1500))*Math.pow(2,SX.failCount||0)));
 }
 /* 连点合并：90ms 窗口内多区下注合并为一次 betBatch，乐观上屏、失败逐笔回滚；
    临近封盘立即发送。 */
@@ -8693,6 +8709,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-admin-fix2";</script>
+<script>window.SSS_BUILD="20270102-d1-lean";</script>
 </body>
 </html>

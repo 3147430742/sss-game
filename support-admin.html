@@ -186,7 +186,7 @@ function showMain(){
  S.listTimer=setInterval(function(){
   if(document.hidden)return;
   if($("chatView").classList.contains("hidden"))loadList(true);
- },5000);
+ },10000);
 }
 function showLogin(msg){
  $("main").classList.add("hidden");
@@ -242,7 +242,7 @@ async function openThread(threadId){
  S.chatTimer=setInterval(function(){
   if(document.hidden||$("chatView").classList.contains("hidden"))return;
   loadThread(false);
- },3000);
+ },6000);
 }
 async function loadThread(scrollBottom){
  if(!S.current||S.loadingChat)return;S.loadingChat=true;
