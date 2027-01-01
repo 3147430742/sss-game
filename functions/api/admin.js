@@ -31,6 +31,8 @@ import {
   setBotStageEnabled,
   stageAdminDelete,
   stageAdminList,
+  avatarReviewQueue,
+  reviewAvatar,
   timingSafeEqual,
   validateSlotTuningPatch,
   validateUsername,
@@ -181,6 +183,8 @@ const LEDGER_NAMES = {
   rebate_self: "每日返水0.9%",
   stage_tip: "大舞台打赏",
   stage_tip_received: "大舞台收到打赏",
+  gift_tip: "礼物打赏",
+  gift_tip_received: "收到礼物打赏",
   rebate_downline: "下级返水0.4%",
   venue_transfer_in: "转入场馆",
   venue_transfer_out: "场馆转回主余额",
@@ -593,6 +597,8 @@ async function dashboardData(db) {
       deltaCents: Number(row.delta_cents || 0),
       humanDeltaCents: Number(detail.humanDeltaCents ?? row.delta_cents ?? 0),
       botDeltaCents: Number(detail.botDeltaCents || 0),
+      botGift: Boolean(detail.botGift),
+      botGiftCents: Number(detail.botGiftCents || 0),
       settlement: Boolean(detail.settlement),
       clearedCents: Number(detail.clearedCents || 0),
       note: String(detail.note || ""),
@@ -1755,6 +1761,22 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true, botStageEnabled: result.enabled,
         message: result.enabled ? "大舞台人机已开启" : "大舞台人机已关闭（不再发帖点赞评论）",
+      });
+    }
+    if (payload?.action === "avatarReviewList") {
+      return json({ ok: true, ...(await avatarReviewQueue(env.DB, payload?.limit)) });
+    }
+    if (payload?.action === "avatarReview") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await reviewAvatar(env.DB, payload?.reviewId, payload?.decision, payload?.reason);
+      if (result.error) return result.error;
+      return json({
+        ok: true, status: result.status, duplicate: Boolean(result.duplicate),
+        ...(await avatarReviewQueue(env.DB, payload?.limit)),
+        message: result.duplicate ? "该头像已审核，未重复处理"
+          : result.status === "approved" ? "头像审核通过，已生效" : "头像已拒绝，玩家将看到原因",
       });
     }
     if (payload?.action === "stageDeletePost" || payload?.action === "stageDeleteComment") {

@@ -21,6 +21,7 @@ import {
   requireSameOrigin,
   requireNotBanned,
   requireUser,
+  sendGift,
   stageFeed,
   stageMe,
   tipStagePost,
@@ -71,7 +72,7 @@ export async function onRequestPost({ request, env }) {
     // 发帖带压缩截图，请求体上限放宽到约 512KB；服务端另有图片大小校验。
     const payload = await parseJsonBody(request, 512 * 1024);
     const action = String(payload?.action || "");
-    if (["createPost", "like", "comment", "tip"].includes(action)) {
+    if (["createPost", "like", "comment", "tip", "gift"].includes(action)) {
       const banError = requireNotBanned(user);
       if (banError) return banError;
     }
@@ -123,6 +124,26 @@ export async function onRequestPost({ request, env }) {
         message: result.duplicate
           ? "该打赏已处理，未重复扣款"
           : `打赏成功 ¥${(result.amountCents / 100).toFixed(0)}，已全额到作者余额`,
+      });
+    }
+    if (action === "gift") {
+      // 礼物打赏（与主页同一面板/同一逻辑）；人机帖可打赏，金额进庄家待结算。
+      const requestId = String(payload?.requestId || "").trim();
+      if (!validRequestId(requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await sendGift(env.DB, user, {
+        postId: payload?.postId, giftId: payload?.giftId,
+        customAmountCents: payload?.customAmountCents, qty: payload?.qty, requestId,
+      });
+      if (result.error) return result.error;
+      const fresh = (await getUserById(env.DB, user.id)) || user;
+      return json({
+        ok: true, duplicate: Boolean(result.duplicate),
+        amountCents: result.amountCents, giftName: result.giftName, qty: result.qty,
+        user: publicUser(fresh),
+        message: result.duplicate ? "该打赏已处理，未重复扣款"
+          : `已打赏${result.giftName}${result.qty > 1 ? ` x${result.qty}` : ""} ¥${(result.amountCents / 100).toFixed(2)}`,
       });
     }
     return apiError("BAD_ACTION", "请求类型不正确", 400);

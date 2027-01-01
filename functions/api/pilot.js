@@ -353,7 +353,7 @@ export async function settleDuePilotRounds(db, now, limit = 20) {
   return settled;
 }
 
-function publicBet(row, username) {
+function publicBet(row, username, extra) {
   return {
     id: row.id,
     roundNo: Number(row.round_no),
@@ -363,7 +363,9 @@ function publicBet(row, username) {
     status: row.status,
     cashoutX: row.cashout_x10000 ? Number(row.cashout_x10000) / 10000 : null,
     payoutCents: row.payout_cents === null || row.payout_cents === undefined ? null : Number(row.payout_cents),
-    player: username ? maskStageName(username) : undefined,
+    player: username ? (extra?.display_name || maskStageName(username)) : undefined,
+    avatar: extra?.avatar_data || undefined,
+    profileKey: extra?.uid || undefined,
     createdAt: Number(row.created_at),
   };
 }
@@ -420,7 +422,7 @@ async function buildState(db, user, now, row) {
   const [betsRes, myRes, myHistoryRes, freshUser] = await Promise.all([
     db
       .prepare(
-        `SELECT b.*, u.username FROM pilot_bets b JOIN users u ON u.id = b.user_id
+        `SELECT b.*, u.username, u.display_name, u.avatar_data, u.uid FROM pilot_bets b JOIN users u ON u.id = b.user_id
          WHERE b.round_no = ? AND b.status != 'cancelled' ORDER BY b.amount_cents DESC, b.created_at LIMIT 50`,
       )
       .bind(roundNo)
@@ -474,7 +476,7 @@ async function buildState(db, user, now, row) {
     crashX: crashed ? Number(row.crash_x10000) / 10000 : null,
     seed: crashed ? row.seed : null,
     // 真人注 + 人机展示注混排（人机不入账、不进限额/统计）
-    bets: [...(betsRes?.results || []).map((b) => publicBet(b, b.username)),
+    bets: [...(betsRes?.results || []).map((b) => publicBet(b, b.username, b)),
       ...pilotDisplayBets(row, now)]
       .sort((a, b) => b.amountCents - a.amountCents).slice(0, 60),
     myBets: (myRes?.results || []).map((b) => publicBet(b)),

@@ -59,6 +59,8 @@ const LEDGER_NAMES = {
   rebate_downline: "下级返水0.4%",
   stage_tip: "大舞台打赏",
   stage_tip_received: "大舞台收到打赏",
+  gift_tip: "礼物打赏",
+  gift_tip_received: "收到礼物打赏",
   venue_transfer_in: "转入场馆",
   venue_transfer_out: "场馆转回主余额",
 };
