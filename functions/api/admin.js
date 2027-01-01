@@ -33,6 +33,7 @@ import {
   validateUsername,
   validRequestId,
   validateAnnouncement,
+  vipLevelFor,
 } from "../_lib/shared.js";
 
 const ADMIN_COOKIE = "sss_admin_session";
@@ -652,6 +653,7 @@ function publicUserStats(row) {
     slotLossCompensationCents: Number(row.slot_loss_compensation_cents || 0),
     rounds: Number(row.rounds || 0),
     rechargeCents: Number(row.recharge_cents || 0),
+    vipLevel: vipLevelFor(row.vip_recharge_cents, row.vip_turnover_cents),
     exchangePointsCents: Number(row.exchange_points_cents || 0),
     exchangeCgAmount: Number(row.exchange_cg_amount || 0),
     roomBuyinCents: Number(row.room_buyin_cents || 0),
@@ -694,6 +696,8 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
             COALESCE(l.slot_room_prize_cents,0) AS slot_room_prize_cents,
             COALESCE(l.slot_loss_compensation_cents,0) AS slot_loss_compensation_cents,
             COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
+            COALESCE((SELECT SUM(amount_cents) FROM ledger WHERE user_id = u.id AND type = 'redeem'),0) AS vip_recharge_cents,
+            COALESCE((SELECT SUM(bet_cents) FROM game_rounds WHERE user_id = u.id AND applied = 1),0) AS vip_turnover_cents,
             COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
      FROM users u
      LEFT JOIN (
@@ -865,6 +869,8 @@ async function userDetail(env, payload) {
               COALESCE(l.slot_room_prize_cents,0) AS slot_room_prize_cents,
               COALESCE(l.slot_loss_compensation_cents,0) AS slot_loss_compensation_cents,
               COALESCE(e.exchange_points_cents,0) AS exchange_points_cents,
+            COALESCE((SELECT SUM(amount_cents) FROM ledger WHERE user_id = u.id AND type = 'redeem'),0) AS vip_recharge_cents,
+            COALESCE((SELECT SUM(bet_cents) FROM game_rounds WHERE user_id = u.id AND applied = 1),0) AS vip_turnover_cents,
               COALESCE(e.exchange_cg_amount,0) AS exchange_cg_amount
        FROM users u
        LEFT JOIN (
