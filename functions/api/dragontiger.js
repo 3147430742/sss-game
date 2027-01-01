@@ -14,6 +14,7 @@ import {
   displayBotRng,
   dtRiskTier,
   ensureSchema,
+  getBotControl,
   getUserById,
   json,
   parseJsonBody,
@@ -32,7 +33,7 @@ import {
   venueInsufficientMessage,
 } from "../_lib/shared.js";
 import { makeCard, shuffledDeck } from "../_lib/cardgames-engine.js";
-import { botPickZone, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
+import { botDisplayTop50, botPickZone, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 import { secureRandomInt } from "../_lib/slot-engine.js";
 
 // epoch = 2027-01-01 00:00 Asia/Shanghai = UTC 2026-12-31T16:00:00Z
@@ -389,9 +390,9 @@ export async function settleDueDtRounds(db, now, limit = DT_SETTLE_BATCH_LIMIT) 
 }
 
 /** 伪真人人机展示注（只展示不入账、不进敞口/限额）：固定档案、不规则时机金额、按真实结果结算展示。 */
-export function dtDisplayBets(roundNo, outcome = null, offsetMs = Infinity) {
+export function dtDisplayBets(roundNo, outcome = null, offsetMs = Infinity, opts = {}) {
   const startMs = dtRoundStartMs(roundNo);
-  const picked = pickRoundBots("dragonTiger", roundNo, startMs, 12, 24);
+  const picked = pickRoundBots("dragonTiger", roundNo, startMs, 80, 200, opts);
   const bets = [];
   picked.forEach(({ profile, stakeMult }, i) => {
     const rng = botRng(`dt-bot:${roundNo}:${profile.id}`);
@@ -422,8 +423,10 @@ export function dtDisplayBets(roundNo, outcome = null, offsetMs = Infinity) {
       });
     }
   });
-  return bets.filter((b) => b.placedOffsetMs <= offsetMs)
+  const full = bets.filter((b) => b.placedOffsetMs <= offsetMs)
     .sort((a, b) => b.placedOffsetMs - a.placedOffsetMs);
+  const top = botDisplayTop50(full); top.full = full; // 总注/人数按全量聚合，列表只下发Top50
+  return top;
 }
 
 async function buildState(db, user, now, roundRow) {
@@ -514,17 +517,21 @@ async function buildState(db, user, now, roundRow) {
     tiger: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.tiger ? makeCard(roundRow.tiger_rank, roundRow.tiger_suit) : null,
   } : null;
   const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
-  const displayBets = dtDisplayBets(roundNo, outcomeRevealed ? roundRow.outcome : null, info.offsetMs);
+  const botControl = await getBotControl(db);
+  const displayBets = dtDisplayBets(roundNo, outcomeRevealed ? roundRow.outcome : null, info.offsetMs,
+    { enabled: botControl.enabled && botControl.games.dragonTiger, countScale: botControl.countScale });
+  const displayFull = displayBets.full || displayBets;
   const displayTotals = { dragon: 0, tie: 0, tiger: 0 };
   const displayCounts = { dragon: 0, tie: 0, tiger: 0 };
   const displayPeople = {};
-  for (const b of displayBets) {
+  for (const b of displayFull) {
     displayTotals[b.zone] += b.amountCents;
     (displayPeople[b.zone] ||= new Set()).add(b.botId);
   }
   for (const z of Object.keys(displayCounts)) displayCounts[z] = displayPeople[z]?.size || 0;
   const displayRecent = lastResult
-    ? dtDisplayBets(Number(lastResult.round_no), lastResult.outcome)
+    ? (dtDisplayBets(Number(lastResult.round_no), lastResult.outcome, Infinity,
+        { enabled: botControl.enabled && botControl.games.dragonTiger, countScale: botControl.countScale }).full || [])
       .sort((a, b) => b.payoutCents - a.payoutCents).slice(0, 8)
     : [];
   return {
@@ -542,13 +549,14 @@ async function buildState(db, user, now, roundRow) {
     totals,
     counts,
     displayBets,
+    displayPeopleTotal: new Set(displayFull.map((b) => b.botId)).size,
     displayTotals,
     displayCounts,
     // 参与人数含人机展示人数；unlimited=true 表示人数无上限（金额/敞口限额仍生效）。
     participants: {
       real: Number(participantsResult?.people || 0),
-      display: new Set(displayBets.map((b) => b.botId)).size,
-      total: Number(participantsResult?.people || 0) + new Set(displayBets.map((b) => b.botId)).size,
+      display: new Set(displayFull.map((b) => b.botId)).size,
+      total: Number(participantsResult?.people || 0) + new Set(displayFull.map((b) => b.botId)).size,
       unlimited: true,
     },
     displayRecent,

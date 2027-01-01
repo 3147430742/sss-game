@@ -29,6 +29,9 @@ import {
   slotRoomAdminData,
   getBotStageEnabled,
   setBotStageEnabled,
+  getBotControl,
+  setBotControl,
+  botControlPreview,
   stageAdminDelete,
   stageAdminList,
   avatarReviewQueue,
@@ -1743,7 +1746,7 @@ export async function onRequestPost({ request, env }) {
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   try {
-    const payload = await parseJsonBody(request, 65536); // 人机运营自定义评论可达 20 条
+    const payload = await parseJsonBody(request, 65536); // 人机运营自定义评论可达 50 条
     if (payload?.action === "login") return login(request, env, payload);
     if (payload?.action === "logout") return logout(request, env);
 
@@ -1802,6 +1805,8 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true, ...(await stageAdminList(env.DB, payload?.limit)),
         botStageEnabled: await getBotStageEnabled(env.DB),
+        botControl: await getBotControl(env.DB),
+        botControlPreview: botControlPreview(await getBotControl(env.DB)),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
       });
     }
@@ -1864,6 +1869,24 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true, botStageEnabled: result.enabled,
         message: result.enabled ? "大舞台人机已开启" : "大舞台人机已关闭（不再发帖点赞评论）",
+      });
+    }
+    if (payload?.action === "botControlGet") {
+      const control = await getBotControl(env.DB);
+      return json({ ok: true, botControl: control, botControlPreview: botControlPreview(control) });
+    }
+    if (payload?.action === "botControlSet") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const control = await setBotControl(env.DB, {
+        enabled: payload?.enabled, countPct: payload?.countPct,
+        activityPct: payload?.activityPct, games: payload?.games,
+      }, payload.requestId);
+      return json({
+        ok: true, botControl: control, botControlPreview: botControlPreview(control),
+        botStageEnabled: control.enabled && control.games.stage,
+        message: "人机控制已保存，下一局/下次刷新生效",
       });
     }
     if (payload?.action === "avatarReviewList") {

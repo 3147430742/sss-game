@@ -16,6 +16,7 @@ import {
   displayBotRng,
   ensureSchema,
   getSessionUser,
+  getBotControl,
   getUserById,
   json,
   parseJsonBody,
@@ -33,7 +34,7 @@ import {
   venueBalance,
   venueInsufficientMessage,
 } from "../_lib/shared.js";
-import { botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
+import { botDisplayTop50, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 
 export const SX_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0); // 2027-01-01 00:00 上海
 export const SX_CYCLE_MS = 60000;
@@ -369,8 +370,8 @@ const SX_DISPLAY_ZONES = [
   "dragon","tiger","red","green","blue","extremeBig","extremeSmall","pair",
 ];
 /** 伪真人人机展示注（只展示不入账）：固定档案、选号有偏好、按真实开奖结算展示。 */
-export function sxDisplayBets(periodNo, attrs = null, offsetMs = Infinity) {
-  const picked = pickRoundBots("shannxi28", periodNo, sxPeriodStartMs(periodNo), 10, 20);
+export function sxDisplayBets(periodNo, attrs = null, offsetMs = Infinity, opts = {}) {
+  const picked = pickRoundBots("shannxi28", periodNo, sxPeriodStartMs(periodNo), 50, 120, opts);
   const bets = [];
   picked.forEach(({ profile, stakeMult }, i) => {
     const rng = botRng(`sx28-bot:${periodNo}:${profile.id}`);
@@ -395,8 +396,10 @@ export function sxDisplayBets(periodNo, attrs = null, offsetMs = Infinity) {
       ...botPublic(profile), display: true,
     });
   });
-  return bets.filter((b) => b.placedOffsetMs <= offsetMs)
+  const full = bets.filter((b) => b.placedOffsetMs <= offsetMs)
     .sort((a, b) => b.placedOffsetMs - a.placedOffsetMs);
+  const top = botDisplayTop50(full); top.full = full;
+  return top;
 }
 
 async function buildState(db, user, now, row) {
@@ -498,18 +501,21 @@ async function buildState(db, user, now, row) {
   const hotSums = sumFreq.map((count, sum) => ({ sum, count })).sort((a, b) => b.count - a.count).slice(0, 5);
   const coldSums = sumFreq.map((count, sum) => ({ sum, count })).sort((a, b) => a.count - b.count).slice(0, 5);
 
+  const botControl = await getBotControl(db);
+  const botOpts = { enabled: botControl.enabled && botControl.games.shannxi28, countScale: botControl.countScale };
   const displayBets = sxDisplayBets(periodNo,
     info.phase === "settling" ? sxAttrs([Number(row.d1), Number(row.d2), Number(row.d3)]) : null,
-    info.offsetMs);
+    info.offsetMs, botOpts);
+  const displayFull = displayBets.full || displayBets;
   const displayTotals = {};
   const displayCounts = {};
   const displayPeople = {};
-  for (const b of displayBets) {
+  for (const b of displayFull) {
     displayTotals[b.zone] = (displayTotals[b.zone] || 0) + b.amountCents;
     (displayPeople[b.zone] ||= new Set()).add(b.botId);
   }
   for (const z of Object.keys(displayPeople)) displayCounts[z] = displayPeople[z].size;
-  const displayRecent = last ? sxDisplayBets(last.periodNo, last.attrs)
+  const displayRecent = last ? (sxDisplayBets(last.periodNo, last.attrs, Infinity, botOpts).full || [])
     .sort((a, b) => b.payoutCents - a.payoutCents).slice(0, 8) : [];
   const digits = [Number(row.d1), Number(row.d2), Number(row.d3)];
   const revealedDigits = digits.map((d, i) => (i < info.revealedCount ? d : null));
@@ -533,7 +539,8 @@ async function buildState(db, user, now, row) {
     seedHash: row.seed_hash,
     seed: fullyRevealed ? row.seed : null,
     totals, counts, myBets, myTotals,
-    displayBets, displayTotals, displayCounts, displayRecent,
+    displayBets, displayPeopleTotal: new Set(displayFull.map((b) => b.botId)).size,
+    displayTotals, displayCounts, displayRecent,
     road, lastSettled, history20,
     stats: { hotSums, coldSums, omission, samplePeriods: past.length },
     authenticated: Boolean(user),

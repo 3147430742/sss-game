@@ -17,6 +17,7 @@ import {
   displayBotRng,
   checkRateLimit,
   ensureSchema,
+  getBotControl,
   getSessionUser,
   getUserById,
   json,
@@ -34,7 +35,7 @@ import {
   venueBalance,
   venueInsufficientMessage,
 } from "../_lib/shared.js";
-import { botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
+import { botDisplayTop50, botPlacedOffsetMs, botPublic, botRng, botStakeCents, pickRoundBots } from "../_lib/bots.js";
 
 export const PILOT_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0); // 2027-01-01 00:00 上海
 export const PILOT_BETTING_MS = 8000;
@@ -371,10 +372,10 @@ function publicBet(row, username, extra) {
 }
 
 /** 伪真人人机展示注（只展示不入账）：固定档案、提现目标按性格分布，偶尔爆仓。 */
-export function pilotDisplayBets(row, now) {
+export function pilotDisplayBets(row, now, opts = {}) {
   const roundNo = Number(row.round_no);
   const phase = phaseOf(row, now);
-  const picked = pickRoundBots("pilot", roundNo, Number(row.cycle_started_at), 8, 16);
+  const picked = pickRoundBots("pilot", roundNo, Number(row.cycle_started_at), 60, 150, opts);
   const currentX = phase === "flying"
     ? pilotMultiplierAt(now - Number(row.flight_started_at)) : null;
   const crashX = Number(row.crash_x10000) / 10000;
@@ -412,7 +413,10 @@ export function pilotDisplayBets(row, now) {
       display: true,
     });
   });
-  return bets;
+  const top = botDisplayTop50(bets.map((b) => ({ ...b, placedOffsetMs: b.createdAt })))
+    .map(({ placedOffsetMs, ...b }) => b);
+  top.full = bets;
+  return top;
 }
 
 async function buildState(db, user, now, row) {
@@ -458,6 +462,10 @@ async function buildState(db, user, now, row) {
     history.push({ roundNo: n, crashX: (rowCrash.get(n) ?? (await derivedCrashX10000(db, n))) / 10000 });
   }
   const wallets = freshUser ? await getWallets(db, freshUser) : null;
+  const botControl = await getBotControl(db);
+  const displayBets = pilotDisplayBets(row, now,
+    { enabled: botControl.enabled && botControl.games.pilot, countScale: botControl.countScale });
+  const displayFull = displayBets.full || displayBets;
   const currentMultiplier =
     phase === "betting" ? 1 : crashed ? Number(row.crash_x10000) / 10000
       : pilotMultiplierAt(now - Number(row.flight_started_at));
@@ -477,8 +485,10 @@ async function buildState(db, user, now, row) {
     seed: crashed ? row.seed : null,
     // 真人注 + 人机展示注混排（人机不入账、不进限额/统计）
     bets: [...(betsRes?.results || []).map((b) => publicBet(b, b.username, b)),
-      ...pilotDisplayBets(row, now)]
+      ...displayBets]
       .sort((a, b) => b.amountCents - a.amountCents).slice(0, 60),
+    displayPeopleTotal: new Set(displayFull.map((b) => b.botId)).size,
+    displayTotalCents: displayFull.reduce((sum, b) => sum + b.amountCents, 0),
     myBets: (myRes?.results || []).map((b) => publicBet(b)),
     myHistory: (myHistoryRes?.results || []).map((b) => ({
       ...publicBet(b),

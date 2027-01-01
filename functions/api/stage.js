@@ -12,6 +12,8 @@ import {
   deleteStagePost,
   ensureBotBoostDue,
   ensureBotStageActivity,
+  getBotControl,
+  botOnlineCounts,
   ensureSchema,
   getAnnouncement,
   getSessionUser,
@@ -57,7 +59,8 @@ export async function onRequestGet({ request, env }) {
       stageMe(env.DB, user),
       getAnnouncement(env.DB),
     ]);
-    return json({ ok: true, ...feed, bigWins: wins, displayActivity: displayActivity(Date.now(), 12), me, announcement });
+    return json({ ok: true, ...feed, bigWins: wins, displayActivity: displayActivity(Date.now(), 20, (await getBotControl(env.DB)).activityScale),
+      lively: botOnlineCounts(Date.now(), await getBotControl(env.DB)), me, announcement });
   } catch {
     return apiError("SERVER_ERROR", "大舞台读取失败，请稍后再试", 500);
   }
