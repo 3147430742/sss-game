@@ -726,6 +726,19 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_support_messages_thread_time ON support_messages(thread_id, created_at)"),
+        // VIP 奖励领取记录：id 确定性唯一键（晋级 user:up:等级 / 月礼 user:mo:期号），
+        // 天然防重复领；claim_token=requestId 区分本次新领与幂等重复。
+        db.prepare(`CREATE TABLE IF NOT EXISTS vip_claims (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('upgrade','monthly')),
+          level INTEGER NOT NULL,
+          period_key TEXT NOT NULL DEFAULT '',
+          amount_cents INTEGER NOT NULL,
+          claim_token TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_vip_claims_user_time ON vip_claims(user_id, created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -1036,6 +1049,7 @@ const HOUSE_COST_TYPES = {
   rebateCents: ["rebate_self", "rebate_downline"],
   support58Cents: ["support58"],
   autoRewardCents: ["referral_auto_reward"],
+  vipRewardCents: ["vip_reward"],
 };
 
 export function houseRangeBounds(rangeKey, now = Date.now()) {
@@ -1065,7 +1079,7 @@ async function houseAggregate(db, start, end) {
       `SELECT type, COALESCE(SUM(amount_cents),0) AS amount_cents
        FROM ledger
        WHERE created_at >= ? AND created_at < ?
-         AND type IN ('slot_room_prize','slot_loss_compensation','rebate_self','rebate_downline','support58','referral_auto_reward')
+         AND type IN ('slot_room_prize','slot_loss_compensation','rebate_self','rebate_downline','support58','referral_auto_reward','vip_reward')
        GROUP BY type`,
     ).bind(start, end),
   ]);
@@ -1537,6 +1551,7 @@ export function publicUser(user) {
     banned: Boolean(user.banned_at),
     bannedAt: user.banned_at ? new Date(Number(user.banned_at)).toISOString() : null,
     banReason: user.banned_at ? (user.ban_reason || "") : "",
+    createdAt: user.created_at ? new Date(Number(user.created_at)).toISOString() : null,
   };
 }
 
@@ -3530,6 +3545,7 @@ export async function liteStateForUser(db, user) {
     authenticated: true,
     user: publicUser(freshUser),
     supportUnread: await supportUnreadForUser(db, user.id),
+    vip: await vipSummary(db, freshUser),
     serverNow: Date.now(),
   };
 }
@@ -3644,6 +3660,7 @@ export async function stateForUser(db, user) {
     slotRoom,
     referral: await referralState(db, freshUser),
     supportUnread: await supportUnreadForUser(db, user.id),
+    vip: await vipSummary(db, freshUser),
   };
 }
 
@@ -4910,4 +4927,308 @@ export async function supportAdminSetStatus(db, threadId, status) {
     "UPDATE support_threads SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?",
   ).bind(status, status === "resolved" ? now : null, now, thread.id).run();
   return { threadId: thread.id, status };
+}
+
+/* ================= VIP 机制 =================
+   等级按累计充值（ledger type='redeem'，含自有卡密+手动上分）与
+   累计流水（game_rounds applied 投注，与返水口径一致）双达标判定。
+   晋级奖每级手动领一次；月礼仅每月 8 日、18 日当天可领（过期不补），
+   且领取前 7 天流水（上海自然日，含当天共 7 天）须 ≥ 本级 VIP
+   晋级流水门槛全额，金额按领取时等级。
+   ledger type='vip_reward'：不计充值（只认 redeem）、不计流水
+   （game_rounds 口径），庄家综合成本单列 VIP 奖励成本。 */
+// 门槛表 Xin 定版（2027-01-01 调高版）：改表只改这一处常量，
+// 前端等级表/后台等级判定自动跟随；金额单位分。
+export const VIP_LEVELS = [
+  { level: 1, rechargeCents: 30000, turnoverCents: 500000, rewardCents: 1800 },
+  { level: 2, rechargeCents: 100000, turnoverCents: 2000000, rewardCents: 2800 },
+  { level: 3, rechargeCents: 300000, turnoverCents: 5000000, rewardCents: 3800 },
+  { level: 4, rechargeCents: 500000, turnoverCents: 10000000, rewardCents: 5800 },
+  { level: 5, rechargeCents: 1000000, turnoverCents: 20000000, rewardCents: 8800 },
+  { level: 6, rechargeCents: 3000000, turnoverCents: 50000000, rewardCents: 12800 },
+  { level: 7, rechargeCents: 5000000, turnoverCents: 100000000, rewardCents: 18800 },
+  { level: 8, rechargeCents: 10000000, turnoverCents: 200000000, rewardCents: 28800 },
+  { level: 9, rechargeCents: 30000000, turnoverCents: 500000000, rewardCents: 38800 },
+  { level: 10, rechargeCents: 50000000, turnoverCents: 1000000000, rewardCents: 58800 },
+];
+
+export function vipLevelFor(rechargeCents, turnoverCents) {
+  let level = 0;
+  for (const def of VIP_LEVELS) {
+    if (Number(rechargeCents || 0) >= def.rechargeCents
+      && Number(turnoverCents || 0) >= def.turnoverCents) level = def.level;
+  }
+  return level;
+}
+
+function vipDef(level) {
+  return VIP_LEVELS.find((d) => d.level === level) || null;
+}
+
+/**
+ * 上海时间月礼期号与前 7 天流水窗口。
+ * 月礼仅每月 8 日、18 日当天可领；前 7 天 = 上海自然日含当天共 7 天
+ * （今天往前数 6 天 00:00 至明天 00:00，上海时间）。
+ */
+export function vipMonthlyPeriod(now = Date.now()) {
+  const key = shanghaiDateKey(now); // YYYY-MM-DD（上海）
+  const [y, m, d] = key.split("-").map(Number);
+  const isClaimDay = d === 8 || d === 18;
+  const periodKey = isClaimDay ? key : null;
+  const todayStart = shanghaiDateBounds(key).start;
+  const windowStart = todayStart - 6 * 24 * 60 * 60 * 1000;
+  const windowEnd = todayStart + 24 * 60 * 60 * 1000;
+  const pad = (v) => String(v).padStart(2, "0");
+  let nextClaimDateKey;
+  if (d < 8) nextClaimDateKey = `${y}-${pad(m)}-08`;
+  else if (d < 18) nextClaimDateKey = `${y}-${pad(m)}-18`;
+  else {
+    const ny = m === 12 ? y + 1 : y;
+    const nm = m === 12 ? 1 : m + 1;
+    nextClaimDateKey = `${ny}-${pad(nm)}-08`;
+  }
+  // 今天是领取日时，下个领取日就是今天（已领则由调用方改指下一期）
+  if (isClaimDay) nextClaimDateKey = key;
+  return { dateKey: key, day: d, isClaimDay, periodKey, windowStart, windowEnd, nextClaimDateKey };
+}
+
+async function vipTotals(db, userId, windowStart, windowEnd) {
+  const [rechargeRow, turnoverRow, windowRow, claimsRes] = await db.batch([
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents),0) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'",
+    ).bind(userId),
+    db.prepare(
+      "SELECT COALESCE(SUM(bet_cents),0) AS n FROM game_rounds WHERE user_id = ? AND applied = 1",
+    ).bind(userId),
+    db.prepare(
+      `SELECT COALESCE(SUM(bet_cents),0) AS n FROM game_rounds
+       WHERE user_id = ? AND applied = 1 AND created_at >= ? AND created_at < ?`,
+    ).bind(userId, windowStart, windowEnd),
+    db.prepare(
+      "SELECT * FROM vip_claims WHERE user_id = ? ORDER BY created_at DESC LIMIT 100",
+    ).bind(userId),
+  ]);
+  return {
+    rechargeCents: Number(rechargeRow?.results?.[0]?.n || 0),
+    turnoverCents: Number(turnoverRow?.results?.[0]?.n || 0),
+    last7TurnoverCents: Number(windowRow?.results?.[0]?.n || 0),
+    claims: claimsRes?.results || [],
+  };
+}
+
+export async function vipState(db, user, now = Date.now()) {
+  await ensureSchema(db);
+  const period = vipMonthlyPeriod(now);
+  const totals = await vipTotals(db, user.id, period.windowStart, period.windowEnd);
+  const level = vipLevelFor(totals.rechargeCents, totals.turnoverCents);
+  const claimedUpgrade = new Set(
+    totals.claims.filter((c) => c.kind === "upgrade").map((c) => Number(c.level)),
+  );
+  const claimableUpgrades = VIP_LEVELS
+    .filter((d) => d.level <= level && !claimedUpgrade.has(d.level))
+    .map((d) => ({ level: d.level, rewardCents: d.rewardCents }));
+  const def = vipDef(level);
+  const monthlyThresholdCents = def ? def.turnoverCents : 0; // 前7天流水须达本级晋级流水全额
+  const monthlyClaimed = period.periodKey
+    ? totals.claims.some((c) => c.kind === "monthly" && c.period_key === period.periodKey)
+    : false;
+  // 已领完今天这期时，下个领取日指向再下一期
+  let nextClaimDateKey = period.nextClaimDateKey;
+  if (period.isClaimDay && monthlyClaimed) {
+    const [y, m] = period.dateKey.split("-").map(Number);
+    const pad = (v) => String(v).padStart(2, "0");
+    if (period.day === 8) nextClaimDateKey = `${y}-${pad(m)}-18`;
+    else {
+      const ny = m === 12 ? y + 1 : y;
+      const nm = m === 12 ? 1 : m + 1;
+      nextClaimDateKey = `${ny}-${pad(nm)}-08`;
+    }
+  }
+  const monthly = {
+    periodKey: period.periodKey,
+    day: period.day,
+    isClaimDay: period.isClaimDay,
+    dateKey: period.dateKey,
+    nextClaimDateKey,
+    rewardCents: def ? def.rewardCents : 0,
+    last7TurnoverCents: totals.last7TurnoverCents,
+    thresholdCents: monthlyThresholdCents,
+    claimed: monthlyClaimed,
+    claimable: Boolean(def && period.isClaimDay && !monthlyClaimed
+      && totals.last7TurnoverCents >= monthlyThresholdCents && !isBanned(user)),
+    nextHint: !def
+      ? "达到 VIP1 后可领月礼（每月 8 日、18 日当天）"
+      : monthlyClaimed
+        ? `本期月礼已领取，下个领取日 ${nextClaimDateKey}`
+        : !period.isClaimDay
+          ? `月礼仅每月 8 日、18 日当天可领，下个领取日 ${nextClaimDateKey}`
+          : totals.last7TurnoverCents >= monthlyThresholdCents
+            ? "今天是领取日，前 7 天流水已达标，可领取"
+            : "今天是领取日，但前 7 天流水未达本级晋级流水门槛",
+  };
+  const next = vipDef(level + 1);
+  return {
+    level,
+    rechargeCents: totals.rechargeCents,
+    turnoverCents: totals.turnoverCents,
+    last7TurnoverCents: totals.last7TurnoverCents,
+    banned: isBanned(user),
+    levels: VIP_LEVELS.map((d) => ({
+      ...d,
+      reached: d.level <= level,
+      upgradeClaimed: claimedUpgrade.has(d.level),
+      upgradeClaimable: d.level <= level && !claimedUpgrade.has(d.level) && !isBanned(user),
+    })),
+    claimableUpgrades,
+    claimableUpgradeCents: claimableUpgrades.reduce((s, c) => s + c.rewardCents, 0),
+    monthly,
+    nextLevel: next ? {
+      level: next.level,
+      rechargeCents: next.rechargeCents,
+      turnoverCents: next.turnoverCents,
+      rechargeRemainingCents: Math.max(0, next.rechargeCents - totals.rechargeCents),
+      turnoverRemainingCents: Math.max(0, next.turnoverCents - totals.turnoverCents),
+      rewardCents: next.rewardCents,
+    } : null,
+    claims: totals.claims.map((c) => ({
+      kind: c.kind,
+      level: Number(c.level),
+      periodKey: c.period_key || "",
+      amountCents: Number(c.amount_cents || 0),
+      createdAt: new Date(Number(c.created_at)).toISOString(),
+    })),
+  };
+}
+
+/** 轻量摘要（state 用）：等级 + 可领总额，供「我的」徽章与红点。 */
+export async function vipSummary(db, user, now = Date.now()) {
+  const state = await vipState(db, user, now);
+  return {
+    level: state.level,
+    claimableCents: (state.banned ? 0 : state.claimableUpgradeCents)
+      + (state.monthly.claimable ? state.monthly.rewardCents : 0),
+  };
+}
+
+async function applyVipClaim(db, user, { claimId, kind, level, periodKey, amountCents, requestId, note }) {
+  const now = Date.now();
+  const ledgerId = `vip-reward:${claimId}`;
+  const metadata = JSON.stringify({ note, kind, level, periodKey: periodKey || null });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO vip_claims (id, user_id, kind, level, period_key, amount_cents, claim_token, created_at)
+       SELECT ?, id, ?, ?, ?, ?, ?, ? FROM users WHERE id = ? AND banned_at IS NULL
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(claimId, kind, level, periodKey || "", amountCents, requestId, now, user.id),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM vip_claims WHERE id = ? AND user_id = ? AND claim_token = ?
+       ) AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(amountCents, now, user.id, claimId, user.id, requestId, ledgerId),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, ?, 'vip_reward', ?, balance_cents, ?, ?, ? FROM users
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM vip_claims WHERE id = ? AND user_id = ? AND claim_token = ?
+       )
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(ledgerId, user.id, amountCents, claimId, metadata, now, user.id, claimId, user.id, requestId),
+  ]);
+  const claim = await db.prepare("SELECT * FROM vip_claims WHERE id = ?").bind(claimId).first();
+  return { claim, duplicate: !claim || claim.claim_token !== requestId };
+}
+
+/**
+ * 领取 VIP 奖励。kind: 'upgrade'（可带 level 逐级领，不带则一键全领）
+ * 或 'monthly'（当期月礼）。封禁不可领；重复领幂等返回 duplicate。
+ */
+export async function claimVipReward(db, user, payload = {}, now = Date.now()) {
+  await ensureSchema(db);
+  const bannedError = requireNotBanned(user);
+  if (bannedError) return { error: bannedError };
+  const requestId = String(payload?.requestId || "");
+  if (!validRequestId(requestId)) {
+    return { error: apiError("BAD_REQUEST_ID", "请求编号不正确，请重试", 400) };
+  }
+  const kind = String(payload?.kind || "");
+  const state = await vipState(db, user, now);
+  if (kind === "upgrade") {
+    const wanted = payload?.level == null ? null : Number(payload.level);
+    const targets = wanted == null
+      ? state.claimableUpgrades
+      : state.claimableUpgrades.filter((c) => c.level === wanted);
+    if (!targets.length) {
+      const already = wanted != null && state.levels.some((d) => d.level === wanted && d.upgradeClaimed);
+      return {
+        error: apiError(
+          already ? "ALREADY_CLAIMED" : "NOT_CLAIMABLE",
+          already ? `VIP${wanted} 晋级奖励已领取` : "暂无可领取的晋级奖励",
+          409,
+        ),
+      };
+    }
+    let totalCents = 0;
+    const claimed = [];
+    for (const target of targets) {
+      const { duplicate } = await applyVipClaim(db, user, {
+        claimId: `${user.id}:vip-up:${target.level}`,
+        kind: "upgrade",
+        level: target.level,
+        periodKey: "",
+        amountCents: target.rewardCents,
+        requestId: `${requestId}:${target.level}`,
+        note: `VIP${target.level} 晋级奖励`,
+      });
+      if (!duplicate) {
+        totalCents += target.rewardCents;
+        claimed.push(target.level);
+      }
+    }
+    const fresh = await getUserById(db, user.id);
+    return {
+      kind, claimedLevels: claimed, amountCents: totalCents,
+      duplicate: claimed.length === 0,
+      balanceCents: Number(fresh?.balance_cents || 0),
+      vip: await vipState(db, fresh || user, now),
+    };
+  }
+  if (kind === "monthly") {
+    const m = state.monthly;
+    if (!m.periodKey) {
+      return { error: apiError("NOT_CLAIMABLE", `月礼仅每月 8 日和 18 日当天可领，下个领取日 ${m.nextClaimDateKey}`, 409) };
+    }
+    if (m.claimed) {
+      return { error: apiError("ALREADY_CLAIMED", "本期月礼已领取", 409) };
+    }
+    if (state.level < 1) {
+      return { error: apiError("NOT_CLAIMABLE", "达到 VIP1 后可领月礼", 409) };
+    }
+    if (m.last7TurnoverCents < m.thresholdCents) {
+      return {
+        error: apiError(
+          "NOT_CLAIMABLE",
+          `领取前 7 天流水未达本级 VIP 晋级流水门槛（需 ¥${(m.thresholdCents / 100).toLocaleString("zh-CN")}，前 7 天 ¥${(m.last7TurnoverCents / 100).toLocaleString("zh-CN")}）`,
+          409,
+        ),
+      };
+    }
+    const { duplicate } = await applyVipClaim(db, user, {
+      claimId: `${user.id}:vip-mo:${m.periodKey}`,
+      kind: "monthly",
+      level: state.level,
+      periodKey: m.periodKey,
+      amountCents: m.rewardCents,
+      requestId,
+      note: `VIP${state.level} 月礼（${m.periodKey}）`,
+    });
+    const fresh = await getUserById(db, user.id);
+    return {
+      kind, periodKey: m.periodKey, level: state.level,
+      amountCents: duplicate ? 0 : m.rewardCents, duplicate,
+      balanceCents: Number(fresh?.balance_cents || 0),
+      vip: await vipState(db, fresh || user, now),
+    };
+  }
+  return { error: apiError("BAD_ACTION", "请求类型不正确", 400) };
 }
