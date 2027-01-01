@@ -342,7 +342,7 @@ section[data-zone].zone-off{display:none!important}
 
 <section class="card" id="promoCard">
 <h2>🎁 开业活动（2027-01-11 开业）</h2>
-<div class="muted" style="font-size:13px;line-height:1.7">新人首充：注册7天内首次充值每满¥100送¥18，封顶¥888，每账号一次；累计流水达赠送额5倍后才可兑换CG。签到：1月2-18日每日充值满¥50且流水满¥200随机领¥1.8-8.8，连签7天额外¥8.8。</div>
+<div class="muted" style="font-size:13px;line-height:1.7">新人首充：注册7天内首次充值每满¥100送¥18，封顶¥888，每账号一次；累计流水达赠送额5倍后才可兑换CG。签到：常驻无期限，每7天一周期，每日充值满¥50且流水满¥200可签，奖励逐天递增（1.8-3.8→6.8-8.8），第7天固定¥18.8，断签重置。</div>
 <div id="promoStats" style="margin-top:10px"><div class="empty">正在加载活动成本…</div></div>
 <div class="row" style="margin-top:12px">
 <button class="subbtn" id="promoFirstToggleBtn" type="button">首充活动：加载中…</button>
@@ -2301,7 +2301,10 @@ function renderPromoAdmin(promo){
   +'<div class="stat"><div class="k">签到发放总额</div><div class="v">'+money(sg.amountCents)+'</div></div>'
   +'<div class="stat"><div class="k">活动总成本</div><div class="v">'+money(promo.totalCostCents)+'</div></div></div>'
   +'<div class="muted" style="font-size:12.5px">首充判定 '+num(f.claims)+' 人（含不满100/过期/不赠）· 首充充值额 '+money(f.rechargeCents)
-  +' · 签到 '+num(sg.claims)+' 次 / '+num(sg.users)+' 人 · 连签奖励 '+num(sg.streakClaims)+' 次 '+money(sg.streakAmountCents)+'</div>';
+  +' · 签到 '+num(sg.claims)+' 次 / '+num(sg.users)+' 人</div>'
+  +'<div class="muted" style="font-size:12.5px;margin-top:4px">签到周期成本：'+(sg.byCycleDay||[]).map(function(d){return "第"+d.day+"天 "+num(d.claims)+"次 "+money(d.amountCents);}).join(" · ")
+  +((sg.legacyClaims||0)>0?" · 旧版未记周期 "+num(sg.legacyClaims)+"次 "+money(sg.legacyAmountCents):"")
+  +((sg.streakClaims||0)>0?" · 历史连签奖励 "+num(sg.streakClaims)+"次 "+money(sg.streakAmountCents):"")+'</div>';
  $("promoFirstToggleBtn").textContent="首充活动："+(promoAdminState.config.firstRechargeEnabled?"开启中（点击关闭）":"已关闭（点击开启）");
  $("promoSigninToggleBtn").textContent="签到活动："+(promoAdminState.config.signinEnabled?"开启中（点击关闭）":"已关闭（点击开启）");
 }

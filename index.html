@@ -1011,6 +1011,13 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .promo-card p{margin:0;font-size:12.5px;color:#6b5d87;line-height:1.75}
 .promo-prog{height:9px;background:#f1eaff;border-radius:99px;overflow:hidden;margin:9px 0 5px}
 .promo-prog i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#ef4444);border-radius:99px}
+.signin-cycle{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:10px 0 4px}
+.signin-day{border:1px solid #eadcff;background:#faf7ff;border-radius:10px;padding:7px 2px;text-align:center;font-size:10.5px;color:#6b5d87;line-height:1.45}
+.signin-day b{display:block;font-size:11.5px;color:#3b1d5e}
+.signin-day.signed{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+.signin-day.today{border:2px solid #f59e0b;background:#fffbeb;box-shadow:0 0 0 2px rgba(245,158,11,.18)}
+.signin-day.grand{background:linear-gradient(160deg,#fff7ed,#ffe4e6);border-color:#fda4af}
+.signin-day.grand b{color:#be123c;font-size:12.5px}
 .wallet-total{background:linear-gradient(135deg,#4c1d95,#7c3aed 60%,#db2777);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px}
 .wallet-total .v{font-size:29px;font-weight:950}
 .wallet-bar{display:flex;height:11px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.25);margin:11px 0 7px}
@@ -7517,7 +7524,7 @@ function openSecurity(){
 /* ================= 开业活动 + 我的钱包 ================= */
 var PromoWalletState={data:null,loading:false,busy:false};
 var WALLET_COLORS={main:"#fbbf24",cjb:"#f472b6",live:"#38bdf8",qipai:"#34d399",lottery:"#a78bfa",pilot:"#fb923c"};
-var LEDGER_LABELS={redeem:"卡密/手动充值",promo_first_recharge:"新人首充赠送",promo_signin:"签到奖励",promo_signin_streak:"连签7天奖励",
+var LEDGER_LABELS={redeem:"卡密/手动充值",promo_first_recharge:"新人首充赠送",promo_signin:"签到奖励",promo_signin_streak:"连签奖励（旧）",
  venue_transfer_in:"转入场馆",venue_transfer_out:"场馆转回主余额",exchange_request:"兑换CG扣款",
  gift_tip:"礼物打赏",gift_tip_received:"收到礼物打赏",admin_grant:"管理员下发",admin_deduct:"管理员扣减",
  vip_reward:"VIP奖励",rebate:"返水",support58:"58扶持"};
@@ -7572,22 +7579,28 @@ function renderPromo(){
  var signHtml="";
  var rpct=Math.min(100,Math.floor((sg.todayRechargeCents||0)*100/(sg.rechargeRequiredCents||5000)));
  var tpct=Math.min(100,Math.floor((sg.todayTurnoverCents||0)*100/(sg.turnoverRequiredCents||20000)));
- var signProg='<p>今日充值 '+esc(fmtCents(sg.todayRechargeCents||0))+' / ¥50.00'+((sg.todayRechargeCents||0)>=(sg.rechargeRequiredCents||5000)?" ✅":"，还差 "+esc(fmtCents((sg.rechargeRequiredCents||5000)-(sg.todayRechargeCents||0))))+'</p>'
+ var cycleCells=(sg.cycleDays||[]).map(function(cd){
+  var reward=cd.day===7?"¥18.8":("¥"+(cd.minCents/100).toFixed(1)+"-"+(cd.maxCents/100).toFixed(1));
+  var mark=cd.status==="signed"?"✅ 已签":cd.status==="today"?(sg.claimedToday?"✅ 今日":"今日"):"待签";
+  return '<div class="signin-day'+(cd.status==="signed"?" signed":"")+(cd.status==="today"?" today":"")+(cd.day===7?" grand":"")+'">第'+cd.day+'天<b>'+(cd.day===7?"🎁":"")+reward+'</b>'+mark+'</div>';
+ }).join("");
+ var signProg='<div class="signin-cycle">'+cycleCells+'</div>'
+  +'<p>当前周期第 <b>'+(sg.cycleDay||1)+' 天</b> · 本周期已签 '+(sg.signedInCycle||0)+'/7 · 连续签到 '+(sg.streakDays||0)+' 天，断签重置回第1天，第7天固定 ¥18.8</p>'
+  +'<p>今日充值 '+esc(fmtCents(sg.todayRechargeCents||0))+' / ¥50.00'+((sg.todayRechargeCents||0)>=(sg.rechargeRequiredCents||5000)?" ✅":"，还差 "+esc(fmtCents((sg.rechargeRequiredCents||5000)-(sg.todayRechargeCents||0))))+'</p>'
   +'<div class="promo-prog"><i style="width:'+rpct+'%"></i></div>'
   +'<p>今日流水 '+esc(fmtCents(sg.todayTurnoverCents||0))+' / ¥200.00'+((sg.todayTurnoverCents||0)>=(sg.turnoverRequiredCents||20000)?" ✅":"，还差 "+esc(fmtCents((sg.turnoverRequiredCents||20000)-(sg.todayTurnoverCents||0))))+'</p>'
-  +'<div class="promo-prog"><i style="width:'+tpct+'%"></i></div>'
-  +'<p>连续签到 <b>'+(sg.streakDays||0)+' 天</b> · 连签7天额外 ¥8.8'+(sg.streakBonusClaimed?"（已领取 ✅）":"")+' · 活动剩余 '+(sg.remainingDays||0)+' 天</p>';
- if(!sg.enabled)signHtml='<p>签到活动暂未开启。</p>';
- else if(sg.claimedToday)signHtml='<p>✅ 今日已签到，获得 <b>'+esc(fmtCents(sg.todayAmountCents))+'</b>。已累计签到 '+(sg.claimedDates||[]).length+' 天，共 '+esc(fmtCents(sg.totalCents))+'。</p>'+signProg;
- else if(sg.inPeriod){
-  signHtml='<p>🎉 签到进行中（1月2日-1月18日），每日充值满 ¥50 且流水满 ¥200，随机领 ¥1.8-8.8。</p>'+signProg
-   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" id="promoSigninBtn" style="flex:1"'+(sg.canClaim?"":" disabled")+'>'+(sg.canClaim?"立即签到":"双达标后可签")+'</button></div>';
- }else signHtml='<p>签到活动 1月2日-1月18日，每日充值满 ¥50 且流水满 ¥200 随机领 ¥1.8-8.8，连签7天额外 ¥8.8。</p>';
+  +'<div class="promo-prog"><i style="width:'+tpct+'%"></i></div>';
+ if(!sg.enabled)signHtml='<p>签到活动暂未开启。</p>'+signProg;
+ else if(sg.claimedToday)signHtml='<p>✅ 今日已签到（周期第'+(sg.cycleDay||1)+'天），获得 <b>'+esc(fmtCents(sg.todayAmountCents))+'</b>。已累计签到 '+(sg.claimedDates||[]).length+' 天，共 '+esc(fmtCents(sg.totalCents))+'。'+((sg.cycleDay||1)===7?"本周期完成，明天开启新周期第1天。":"明天继续签到推进周期。")+'</p>'+signProg;
+ else{
+  signHtml='<p>📅 每日签到长期开放，每7天一周期：每日充值满 ¥50 且流水满 ¥200 即可签到，奖励逐天递增，第7天固定 ¥18.8。</p>'+signProg
+   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" id="promoSigninBtn" style="flex:1"'+(sg.canClaim?"":" disabled")+'>'+(sg.canClaim?("立即签到 · 第"+(sg.cycleDay||1)+"天"):"双达标后可签")+'</button></div>';
+ }
  $("promoBody").innerHTML=
   '<div class="promo-hero"><h3>SSS娱乐 · 开业庆典</h3><div>真人龙虎百家乐 · 老虎机 · 飞行员 · 28 · 棋牌</div>'
   +'<span class="promo-count" id="promoCountdown">'+esc(promoCountdownText(p))+'</span></div>'
   +'<div class="promo-card"><h4>🎁 新人首充 · 每100送18</h4>'+firstHtml+'</div>'
-  +'<div class="promo-card"><h4>📅 每日签到 · 进行中</h4>'+signHtml+'</div>'
+  +'<div class="promo-card"><h4>📅 每日签到 · 7天周期</h4>'+signHtml+'</div>'
   +'<div class="promo-card"><h4>🤝 邀请好友 · 合营返水</h4><p>邀请好友注册绑定下级：自身流水返水0.9% + 下级流水返水0.4%，还有58扶持赠送名额。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'partner\')">合营模式</button><button class="btn sec" style="flex:1" onclick="showTab(\'support\')">58扶持</button></div></div>'
   +'<div class="promo-card"><h4>🎭 大舞台晒单</h4><p>晒出你的爆奖截图，赢打赏礼物（槟榔/芙蓉王/中华…），评论区置顶打赏榜等你上榜。</p>'
@@ -7604,7 +7617,7 @@ function renderPromo(){
     body:JSON.stringify({action:"signin"})});
    PromoWalletState.data={promo:data.promo,wallet:data.wallet};
    applyServerState(data);renderPromo();renderWalletPage();
-   toast("签到成功","+"+fmtCents(data.amountCents+(data.streakBonusCents||0))+" 已到账"+(data.streakBonusCents?"（含连签7天 ¥8.8）":""),3200);
+   toast("签到成功","周期第"+(data.cycleDay||1)+"天 +"+fmtCents(data.amountCents)+" 已到账"+((data.cycleDay||0)===7?" 🎁 第7天大奖":""),3200);
   }catch(e){toast("签到失败",e.message||"请稍后再试",3000);sb.disabled=false;}
   finally{PromoWalletState.busy=false;}
  };
@@ -8678,6 +8691,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-checkin-pool";</script>
+<script>window.SSS_BUILD="20270102-checkin-cycle";</script>
 </body>
 </html>
