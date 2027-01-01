@@ -327,7 +327,8 @@ details>div{padding-bottom:12px}
 <summary>🎭 大舞台管理 <span class="sum-meta">· 最近帖子 / 删帖删评论</span></summary>
 <div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
-<button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机：约每 3 小时发一帖（每日上限 8）、不规则点赞评论；人机帖/评论带「人机」标记，人机不入账、不可打赏。</div>
+<button class="subbtn" id="botStageToggleBtn" style="margin:10px 8px 10px 0">人机大舞台：加载中…</button><button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
 <div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
 </div>
 </details>
@@ -1286,11 +1287,11 @@ function renderStageAdmin(data){
   if(!posts.length){$("stageAdminList").innerHTML='<div class="empty">暂无大舞台帖子</div>';return;}
   $("stageAdminList").innerHTML=posts.map(function(post){
     var comments=(post.comments||[]).map(function(c){
-      return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>：'+esc(c.text)
+      return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>'+(c.isBot?' <span class="badge">🤖 人机</span>':'')+'：'+esc(c.text)
         +'<br><span class="muted">'+esc(fmtTime(c.createdAt))+'</span> '
         +'<button class="subbtn" data-stage-del-comment="'+esc(c.id)+'">删评论</button></div>';
     }).join("");
-    return '<div class="record"><b>'+esc(post.username)+'</b>（UID '+esc(post.uid||"—")+'）'
+    return '<div class="record"><b>'+esc(post.username)+'</b>'+(post.isBot?' <span class="badge">🤖 人机</span>':'（UID '+esc(post.uid||"—")+'）')
       +(post.status==="deleted"?' <span class="badge">已删除</span>':"")
       +(post.hasImage?' · 🖼️ 有截图':"")
       +'<br>'+esc(post.text||"（无文字）")
@@ -1320,10 +1321,25 @@ function renderStageAdmin(data){
     };
   });
 }
+var botStageEnabled=null;
+function paintBotStageToggle(){
+  var btn=$("botStageToggleBtn");if(!btn)return;
+  btn.textContent="人机大舞台："+(botStageEnabled===null?"加载中…":botStageEnabled?"开启中（点击关闭）":"已关闭（点击开启）");
+}
+$("botStageToggleBtn").onclick=async function(){
+  if(botStageEnabled===null){loadStageAdmin($("stageAdminRefreshBtn"));return;}
+  if(!confirm(botStageEnabled?"关闭大舞台人机？关闭后不再发帖/点赞/评论，已发内容保留。":"开启大舞台人机？"))return;
+  setLoading(this,true,"处理中…");
+  try{
+    var data=await api({action:"botStageSet",enabled:!botStageEnabled,requestId:requestId()});
+    botStageEnabled=data.botStageEnabled;paintBotStageToggle();showMsg(data.message||"已保存");
+  }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);paintBotStageToggle();}
+};
 async function loadStageAdmin(btn){
   setLoading(btn,true,"加载中…");
   try{
     var data=await api({action:"stageList",limit:30});
+    if(typeof data.botStageEnabled==="boolean"){botStageEnabled=data.botStageEnabled;paintBotStageToggle();}
     renderStageAdmin(data);
   }catch(e){
     $("stageAdminList").innerHTML='<div class="empty warn">大舞台帖子加载失败：'+esc(e.message)+'</div>';

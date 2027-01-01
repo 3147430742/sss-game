@@ -5239,7 +5239,7 @@ function dtPaint(){
   " 虎¥"+Math.floor((zr.tiger||0)/100).toLocaleString("zh-CN")+
   " 和¥"+Math.floor((zr.tie||0)/100).toLocaleString("zh-CN"));
  var dtDisp=(d.displayBets||[]).slice(0,8).map(function(b){
-  return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
    (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开牌</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?d.displayRecent.slice(0,4).map(function(b){
   return '<div class="pl-row"><span>上局 '+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span><span class="win">派彩 ¥'+(b.payoutCents/100).toFixed(2)+'</span></div>';
@@ -5782,6 +5782,7 @@ function bacRenderShell(){
  '<div class="box"><small>上局派彩</small><span id="bacLastPay">¥0</span></div></div>'+
  '<div class="dt-actions"><button id="bacRepeat">重复上局</button><button id="bacDouble">双倍 ×2</button>'+
  '<button id="bacUndo">撤销一注</button><button id="bacClear">清空本局</button></div>'+
+ '<div class="pl-list"><h4>本局投注动态</h4><div id="bacDisplayBets"><div class="pl-row"><span>加载中…</span></div></div></div>'+
  '<div class="dt-rules">24 小时全球同桌 · 每局 30 秒（下注 15 秒 / 发牌 10 秒 / 结算 5 秒）<br>'+
  '标准补牌规则 · 庄 ×1.95 / 闲 ×2.00 / 和 ×8.00 / 闲对庄对 ×11.00（含本金），开和庄/闲注退本金<br>'+
  '点「自定义」筹码可设任意整元金额；连点下注即时生效</div>';
@@ -5933,6 +5934,11 @@ function bacPaint(){
    btn.classList.toggle("win",!!win);
   }
  });
+ var bacDisp=(d.displayBets||[]).slice(0,10).map(function(b){
+  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+   (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开牌</span>')+"</div>";
+ }).join("");
+ if(BAC._dispKey!==bacDisp){BAC._dispKey=bacDisp;var bacDispEl=$("bacDisplayBets");if(bacDispEl)bacDispEl.innerHTML=bacDisp||'<div class="pl-row"><span>暂无动态</span></div>';}
  $("bacTableInfo").textContent="本局全桌总注 ¥"+(view.tableTotalCents/100).toLocaleString("zh-CN")+
   " · 我的下注 ¥"+(view.myTotalCents/100).toLocaleString("zh-CN")+" · 人数无上限"+
   (SrvClock.latencyMs===null?"":" · 延迟约 "+Math.round(SrvClock.latencyMs)+"ms");
@@ -6744,8 +6750,8 @@ function renderStageMe(){
  else{el.innerHTML="我的累计流水 <b>"+esc(stageMoney(me.turnoverCents))+"</b>，还差 <b>"+esc(stageMoney(me.remainingTurnoverCents))+"</b> 流水可发布（可先点赞、评论、打赏）。";}
 }
 function stagePostHtml(p){
- var avatar=esc(String(p.username||"?").slice(0,1));
- var img=(p.image&&/^data:image\/(jpeg|png|webp);base64,/.test(p.image))?'<img class="stage-img" src="'+p.image+'" alt="玩家晒图">':"";
+ var avatar=p.avatar?esc(p.avatar):esc(String(p.username||"?").slice(0,1));
+ var img=(p.image&&/^data:image\/(jpeg|png|webp|svg\+xml);base64,/.test(p.image))?'<img class="stage-img" src="'+p.image+'" alt="玩家晒图">':"";
  var tips="";
  if(p.tipCount>0){
   tips='<div class="stage-tips">🧧 已收到 '+p.tipCount+' 次打赏共 <b>'+esc(stageMoney(p.tipTotalCents))+'</b>'+
@@ -6753,11 +6759,11 @@ function stagePostHtml(p){
  }
  var comments=(p.comments||[]).map(function(c){
   var canDel=c.mine||p.mine;
-  return '<div class="stage-comment"><b>'+esc(c.username)+'</b>'+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
+  return '<div class="stage-comment">'+(c.avatar?esc(c.avatar)+' ':'')+'<b>'+esc(c.username)+'</b>'+(c.vip?' <span style="color:#b45309;font-weight:900">VIP'+c.vip+'</span>':'')+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
    (canDel?' <button class="del" data-stage-del-comment="'+esc(c.id)+'">删除</button>':"")+'</div>';
  }).join("");
  return '<div class="stage-post" data-stage-post="'+esc(p.id)+'">'+
-  '<div class="stage-head"><div class="stage-avatar">'+avatar+'</div><div style="flex:1;min-width:0"><div class="stage-name">'+esc(p.username)+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
+  '<div class="stage-head"><div class="stage-avatar"'+(p.avatarColor?' style="background:'+esc(p.avatarColor)+'"':'')+'>'+avatar+'</div><div style="flex:1;min-width:0"><div class="stage-name">'+esc(p.username)+(p.vip?' <span style="font-size:11px;color:#b45309;font-weight:900">VIP'+p.vip+'</span>':'')+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
   '<div class="stage-meta">'+esc(stageTime(p.createdAt))+'</div></div>'+
   (p.mine?'<button class="mini-btn ghost" data-stage-del-post="'+esc(p.id)+'">删帖</button>':"")+'</div>'+
   (p.text?'<div class="stage-text">'+esc(p.text)+'</div>':"")+img+tips+
@@ -7529,7 +7535,7 @@ function plPaint(){
  var bets=(d.bets||[]).map(function(b){
   var st=b.status==="cashed"?'<span class="win">已提现 '+Number(b.cashoutX).toFixed(2)+'x · ¥'+(b.payoutCents/100).toFixed(2)+'</span>'
    :b.status==="lost"?'<span class="lose">已爆</span>':'<span>飞行中'+(b.autoX?" · 自动"+Number(b.autoX).toFixed(2)+"x":"")+'</span>';
-  return '<div class="pl-row"><span>'+esc(b.player||"***")+' · '+b.slot+'注</span><span>¥'+(b.amountCents/100)+'</span>'+st+'</div>';
+  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player||"***")+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+b.slot+'注</span><span>¥'+(b.amountCents/100)+'</span>'+st+'</div>';
  }).join("");
  if(PL._betsKey!==bets){PL._betsKey=bets;$("plBets").innerHTML=bets||'<div class="pl-row"><span>暂无投注</span></div>';}
  var mh=(d.myHistory||[]).map(function(b){
@@ -7905,7 +7911,7 @@ function sxPaint(){
  }).join("");
  if(SX._myKey!==myHtml){SX._myKey=myHtml;$("sxMyBets").innerHTML=myHtml||'<div class="pl-row"><span>暂无投注</span></div>';}
  var dispHtml=(d.displayBets||[]).slice(0,12).map(function(b){
-  return '<div class="pl-row"><span>'+esc(b.player)+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
+  return '<div class="pl-row"><span>'+esc(b.avatar||"")+' '+esc(b.player)+(b.vip?' <small style="color:#ffd75e">VIP'+b.vip+'</small>':'')+' · '+esc(b.zoneName)+'</span><span>¥'+(b.amountCents/100)+'</span>'+
    (b.status==="paid"?'<span class="'+(b.payoutCents>0?"win":"lose")+'">'+(b.payoutCents>0?"派彩 ¥"+(b.payoutCents/100).toFixed(2):"未中")+'</span>':'<span class="pend">待开奖</span>')+"</div>";
  }).join("")+(d.displayRecent&&d.displayRecent.length?'<div class="pl-row"><span>上期获奖</span><span></span><span></span></div>'+
   d.displayRecent.slice(0,5).map(function(b){
@@ -8163,6 +8169,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-card-peek-fix";</script>
+<script>window.SSS_BUILD="20270102-pseudo-bots";</script>
 </body>
 </html>
