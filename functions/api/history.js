@@ -62,7 +62,7 @@ const LEDGER_NAMES = {
   gift_tip: "礼物打赏",
   gift_tip_received: "收到礼物打赏",
   promo_first_recharge: "新人首充赠送",
-  promo_signin: "开业签到奖励",
+  promo_signin: "每日签到奖励",
   venue_transfer_in: "转入场馆",
   venue_transfer_out: "场馆转回主余额",
 };
