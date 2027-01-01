@@ -32,6 +32,13 @@ import {
   getBotControl,
   setBotControl,
   botControlPreview,
+  botSpeechAdminData,
+  setBotSpeechSettings,
+  saveBotSpeechTemplates,
+  deleteBotSpeechTemplate,
+  restoreBotSpeechDefaults,
+  previewBotSpeech,
+  publishBotSpeechNow,
   stageAdminDelete,
   stageAdminList,
   avatarReviewQueue,
@@ -1807,7 +1814,80 @@ export async function onRequestPost({ request, env }) {
         botStageEnabled: await getBotStageEnabled(env.DB),
         botControl: await getBotControl(env.DB),
         botControlPreview: botControlPreview(await getBotControl(env.DB)),
+        botSpeech: await botSpeechAdminData(env.DB),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+      });
+    }
+    if (payload?.action === "botSpeechGet") {
+      return json({ ok: true, botSpeech: await botSpeechAdminData(env.DB) });
+    }
+    if (payload?.action === "botSpeechSettings") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await setBotSpeechSettings(env.DB, payload, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true, botSpeech: result.speech, autoDisabled: result.autoDisabled,
+        message: result.autoDisabled.length
+          ? `言论库设置已保存；${result.autoDisabled.length} 条模板命中禁词已自动停用`
+          : "言论库设置已保存，即时生效",
+      });
+    }
+    if (payload?.action === "botSpeechTemplateSave") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await saveBotSpeechTemplates(env.DB, payload, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true, botSpeech: result.speech, savedIds: result.savedIds, warnings: result.warnings,
+        message: `模板已保存（${result.savedIds.length} 条）`
+          + (result.warnings.length ? `；${result.warnings.join("；")}` : ""),
+      });
+    }
+    if (payload?.action === "botSpeechTemplateDelete") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await deleteBotSpeechTemplate(env.DB, payload?.templateId, payload.requestId);
+      if (result.error) return result.error;
+      return json({
+        ok: true, botSpeech: result.speech,
+        message: result.disabledBuiltin ? "内置模板已停用（可恢复默认）" : "模板已删除",
+      });
+    }
+    if (payload?.action === "botSpeechRestoreDefault") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      const result = await restoreBotSpeechDefaults(env.DB, payload?.templateId || null, payload.requestId);
+      if (result.error) return result.error;
+      return json({ ok: true, botSpeech: result.speech, message: "已恢复默认模板" });
+    }
+    if (payload?.action === "botSpeechPreview") {
+      const result = await previewBotSpeech(env.DB, payload);
+      if (result.error) return result.error;
+      return json({ ok: true, examples: result.examples });
+    }
+    if (payload?.action === "botSpeechPublish") {
+      if (!validRequestId(payload?.requestId)) {
+        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
+      }
+      if (!(await checkRateLimit(env.DB, request, "admin-bot-speech", 120, 10 * 60 * 1000))) {
+        return apiError("RATE_LIMIT", "人机发帖操作过于频繁，请稍后再试", 429);
+      }
+      const result = await publishBotSpeechNow(env.DB, payload);
+      if (result.error) return result.error;
+      return json({
+        ok: true, ...result,
+        ...(await stageAdminList(env.DB, payload?.limit)),
+        gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
+        message: result.duplicate
+          ? "该条已发布，未重复发布"
+          : result.commentId
+            ? `已以人机 ${result.botName} 身份评论到该帖`
+            : `已以人机 ${result.botName}（VIP${result.vip}）身份发到大舞台`,
       });
     }
     if (payload?.action === "stagePinPost") {
