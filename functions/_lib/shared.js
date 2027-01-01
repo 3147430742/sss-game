@@ -2,7 +2,7 @@
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
 import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
-  botById, botEngagementPlan, botRng, botStageSpec, isBotId, pickRoundBots,
+  botById, botCommentText, botEngagementPlan, botRng, botStageSpec, isBotId, pickRoundBots,
 } from "./bots.js";
 export { BOT_PROFILES, botById, isBotId };
 
@@ -805,6 +805,43 @@ export async function ensureSchema(db) {
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_gift_tips_to_time ON gift_tips(to_user_id, created_at DESC)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_gift_tips_post_time ON gift_tips(post_id, created_at DESC)"),
+        // 后台人机运营置顶帖（20270102-bot-boost）：计划 id 即 requestId 幂等，
+        // 明细逐条排期（立即或未来 N 小时不规则到达，懒生成到点生效，可撤销未到达）。
+        db.prepare(`CREATE TABLE IF NOT EXISTS bot_boost_plans (
+          id TEXT PRIMARY KEY,
+          post_id TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','cancelled')),
+          like_count INTEGER NOT NULL DEFAULT 0,
+          comment_count INTEGER NOT NULL DEFAULT 0,
+          tip_bot_count INTEGER NOT NULL DEFAULT 0,
+          tip_total_cents INTEGER NOT NULL DEFAULT 0,
+          delay_hours REAL NOT NULL DEFAULT 0,
+          detail_json TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          cancelled_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_bot_boost_plans_post_time ON bot_boost_plans(post_id, created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS bot_boost_items (
+          id TEXT PRIMARY KEY,
+          plan_id TEXT NOT NULL,
+          post_id TEXT NOT NULL,
+          bot_id TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('like','comment','tip')),
+          text TEXT,
+          gift_id TEXT,
+          gift_name TEXT,
+          unit_cents INTEGER NOT NULL DEFAULT 0,
+          qty INTEGER NOT NULL DEFAULT 0,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          scheduled_at INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','applied','skipped','cancelled')),
+          claim_id TEXT,
+          applied_at INTEGER,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_bot_boost_items_due ON bot_boost_items(status, scheduled_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_bot_boost_items_plan ON bot_boost_items(plan_id, status)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -856,6 +893,12 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "users", "avatar_review_reason", "TEXT");
       await addColumnIfMissing(db, "users", "display_name_changed_at", "INTEGER");
       await addColumnIfMissing(db, "users", "profile_public", "INTEGER NOT NULL DEFAULT 1");
+      // 大舞台置顶 + 人机运营标记（后台识别，玩家端与自然人机一致不下发 is_boost）。
+      await addColumnIfMissing(db, "stage_posts", "pinned_at", "INTEGER");
+      await addColumnIfMissing(db, "stage_likes", "is_boost", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "stage_comments", "is_boost", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "gift_tips", "is_boost", "INTEGER NOT NULL DEFAULT 0");
+      await db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)").run();
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -4649,6 +4692,8 @@ function publicStagePost(row, userId, comments, recentTips) {
     comments: comments || [],
     recentTips: recentTips || [],
     tipRecords: recentTips || [], // 评论区置顶打赏榜（金额降序，主页打赏 post_id 为空不进帖子）
+    pinned: Boolean(row.pinned_at),
+    pinnedAt: row.pinned_at ? new Date(Number(row.pinned_at)).toISOString() : null,
     createdAt: new Date(Number(row.created_at)).toISOString(),
   };
 }
@@ -4660,7 +4705,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
   const [rows, countRow] = await Promise.all([
     db
       .prepare(
-        `SELECT p.id, p.user_id, p.text, p.image_data, p.created_at, u.username, u.display_name, u.avatar_data, u.uid,
+        `SELECT p.id, p.user_id, p.text, p.image_data, p.created_at, p.pinned_at, u.username, u.display_name, u.avatar_data, u.uid,
            (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
            (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
            (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
@@ -4670,7 +4715,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
              + (SELECT COUNT(*) FROM gift_tips g WHERE g.post_id = p.id) AS tip_count
          FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
          WHERE p.status = 'active'
-         ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+         ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC, p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
       )
       .bind(userId, cappedLimit, cappedOffset)
       .all(),
@@ -4695,14 +4740,14 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
       db
         .prepare(
           `SELECT post_id, amount_cents, created_at, username, display_name, avatar_data, uid,
-                  gift_id, gift_name, qty FROM (
+                  gift_id, gift_name, qty, from_user_id FROM (
              SELECT t.post_id, t.amount_cents, t.created_at, u.username, u.display_name,
-                    u.avatar_data, u.uid, NULL AS gift_id, NULL AS gift_name, 1 AS qty
+                    u.avatar_data, u.uid, NULL AS gift_id, NULL AS gift_name, 1 AS qty, t.from_user_id
              FROM stage_tips t LEFT JOIN users u ON u.id = t.from_user_id
              WHERE t.post_id IN (${marks})
              UNION ALL
              SELECT g.post_id, g.amount_cents, g.created_at, u.username, u.display_name,
-                    u.avatar_data, u.uid, g.gift_id, g.gift_name, g.qty
+                    u.avatar_data, u.uid, g.gift_id, g.gift_name, g.qty, g.from_user_id
              FROM gift_tips g LEFT JOIN users u ON u.id = g.from_user_id
              WHERE g.post_id IN (${marks})
            ) ORDER BY amount_cents DESC, created_at DESC LIMIT 200`,
@@ -4726,10 +4771,13 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
     for (const t of tipRows?.results || []) {
       const list = tipsByPost.get(t.post_id) || [];
       if (list.length < 20) {
+        const tBot = isBotId(t.from_user_id) ? botById(t.from_user_id) : null;
         list.push({
-          username: t.display_name || t.username,
-          avatar: t.avatar_data || null,
-          authorKey: t.uid || null,
+          username: tBot ? tBot.name : (t.display_name || t.username),
+          avatar: tBot ? tBot.avatar : (t.avatar_data || null),
+          avatarColor: tBot ? tBot.color : null,
+          vip: tBot ? tBot.vip : null,
+          authorKey: tBot ? tBot.id : (t.uid || null),
           giftId: t.gift_id || null,
           giftIcon: GIFTS.find((g) => g.id === t.gift_id)?.icon || "🧧",
           giftName: t.gift_name || null,
@@ -4965,13 +5013,15 @@ export async function stageAdminList(db, limit = 30) {
   const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
   const rows = await db
     .prepare(
-      `SELECT p.id, p.text, p.status, p.created_at, p.user_id, p.is_bot, (p.image_data IS NOT NULL) AS has_image,
+      `SELECT p.id, p.text, p.status, p.created_at, p.pinned_at, p.user_id, p.is_bot, (p.image_data IS NOT NULL) AS has_image,
          u.username, u.uid,
          (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
+         (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id AND l.is_boost = 1) AS boost_like_count,
          (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
-         (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents
+         (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id)
+           + (SELECT COALESCE(SUM(amount_cents),0) FROM gift_tips g WHERE g.post_id = p.id) AS tip_total_cents
        FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
-       ORDER BY p.created_at DESC LIMIT ?`,
+       ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC, p.created_at DESC LIMIT ?`,
     )
     .bind(capped)
     .all();
@@ -4979,7 +5029,7 @@ export async function stageAdminList(db, limit = 30) {
   for (const row of rows?.results || []) {
     const comments = await db
       .prepare(
-        `SELECT c.id, c.text, c.created_at, c.user_id, c.is_bot, u.username
+        `SELECT c.id, c.text, c.created_at, c.user_id, c.is_bot, c.is_boost, u.username
          FROM stage_comments c LEFT JOIN users u ON u.id = c.user_id
          WHERE c.post_id = ? AND c.status = 'active'
          ORDER BY c.created_at DESC LIMIT 20`,
@@ -4987,9 +5037,18 @@ export async function stageAdminList(db, limit = 30) {
       .bind(row.id)
       .all();
     const rowBot = isBotId(row.user_id) ? botById(row.user_id) : null;
+    const planRows = await db.prepare(
+      "SELECT id FROM bot_boost_plans WHERE post_id = ? ORDER BY created_at DESC LIMIT 5",
+    ).bind(row.id).all();
+    const boostPlans = [];
+    for (const pr of planRows?.results || []) boostPlans.push(await botBoostPlanSummary(db, pr.id));
     posts.push({
       id: row.id, username: rowBot ? rowBot.name : row.username, uid: row.uid || null,
       isBot: Boolean(rowBot) || Number(row.is_bot || 0) === 1,
+      pinned: Boolean(row.pinned_at),
+      pinnedAt: row.pinned_at ? new Date(Number(row.pinned_at)).toISOString() : null,
+      boostLikeCount: Number(row.boost_like_count || 0),
+      boostPlans,
       text: String(row.text || "").slice(0, 200), hasImage: Boolean(Number(row.has_image || 0)),
       status: row.status, likeCount: Number(row.like_count || 0),
       commentCount: Number(row.comment_count || 0),
@@ -4999,6 +5058,7 @@ export async function stageAdminList(db, limit = 30) {
         id: c.id,
         username: isBotId(c.user_id) ? (botById(c.user_id)?.name || c.user_id) : c.username,
         isBot: isBotId(c.user_id) || Number(c.is_bot || 0) === 1,
+        isBoost: Number(c.is_boost || 0) === 1,
         text: String(c.text || "").slice(0, 200),
         createdAt: new Date(Number(c.created_at)).toISOString(),
       })),
@@ -6063,7 +6123,7 @@ async function giftWall(db, toUserId) {
        FROM gift_tips WHERE to_user_id = ? GROUP BY gift_id, gift_name ORDER BY amount DESC`,
     ).bind(toUserId),
     db.prepare(
-      `SELECT g.gift_name, g.qty, g.amount_cents, g.created_at, u.username, u.display_name
+      `SELECT g.gift_name, g.qty, g.amount_cents, g.created_at, g.from_user_id, u.username, u.display_name
        FROM gift_tips g LEFT JOIN users u ON u.id = g.from_user_id
        WHERE g.to_user_id = ? ORDER BY g.created_at DESC LIMIT 10`,
     ).bind(toUserId),
@@ -6076,7 +6136,8 @@ async function giftWall(db, toUserId) {
     })),
     totalCents: (agg?.results || []).reduce((s, r) => s + Number(r.amount || 0), 0),
     recent: (recent?.results || []).map((r) => ({
-      fromName: displayNameOf(r), giftName: r.gift_name, qty: Number(r.qty || 1),
+      fromName: isBotId(r.from_user_id) ? (botById(r.from_user_id)?.name || r.from_user_id) : displayNameOf(r),
+      giftName: r.gift_name, qty: Number(r.qty || 1),
       amountCents: Number(r.amount_cents || 0),
       createdAt: new Date(Number(r.created_at)).toISOString(),
     })),
@@ -6364,4 +6425,423 @@ export async function sendGift(db, fromUser, opts = {}) {
     duplicate: tip.claim_id !== claimId, amountCents: amount, giftId, giftName, qty,
     toName, toHouse: Boolean(toBot),
   };
+}
+
+/* ================= 后台人机运营置顶帖（20270102-bot-boost） =================
+   置顶：多帖可置顶、按置顶时间排序，官方公告仍在最上（前端独立区块）。
+   运营：后台指定帖子的人机点赞(0-48 不重复)/评论(0-20 模板或自定义)/打赏
+   （礼物种类+总数量或自定义总金额，拆分到多个人机不规则），立即或未来
+   N 小时内不规则陆续到达（懒生成到点生效，可撤销未到达计划）。
+   资金：人机打赏真人帖=庄家出资入作者主余额，house_banker 待结算扣减、
+   detail botBoostCost 单独标注「人机运营打赏成本」；打赏人机帖=进庄家
+   （左手倒右手，标注 botBoostToHouse）。不计流水/充值/VIP。
+   玩家端与自然人机一致（不下发 is_boost），后台标记 🤖运营。 */
+export const BOT_BOOST_TIP_MAX_CENTS = 500000; // 单次运营打赏总额上限 ¥5,000
+export const BOT_BOOST_MAX_LIKES = 48;
+export const BOT_BOOST_MAX_COMMENTS = 20;
+export const BOT_BOOST_MAX_TIP_BOTS = 48;
+export const BOT_BOOST_MAX_DELAY_HOURS = 72;
+
+export async function setStagePostPinned(db, postId, pinned, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const post = await stagePostRow(db, postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  const wasPinned = Boolean(post.pinned_at);
+  if (wasPinned === Boolean(pinned)) return { pinned: wasPinned, duplicate: true, postId: post.id };
+  await db.batch([
+    db.prepare("UPDATE stage_posts SET pinned_at = ?, updated_at = ? WHERE id = ?")
+      .bind(pinned ? now : null, now, post.id),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, ?, ?, ?, ?)`)
+      .bind(`stage-admin:${requestId}`, pinned ? "pin_post" : "unpin_post", post.id,
+        JSON.stringify({ authorId: post.user_id, pinned: Boolean(pinned) }), now),
+  ]);
+  return { pinned: Boolean(pinned), duplicate: false, postId: post.id };
+}
+
+function boostInt(value, min, max, label) {
+  const n = Number(value ?? 0);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    return { error: apiError("BAD_BOOST", `${label}需为 ${min}~${max} 的整数`, 400) };
+  }
+  return { value: n };
+}
+
+/** 校验并规范化运营参数（不写库）；返回规范化规格或 error。 */
+export function normalizeBotBoostOpts(opts = {}) {
+  const likes = boostInt(opts.likeCount, 0, BOT_BOOST_MAX_LIKES, "人机点赞数");
+  if (likes.error) return likes;
+  const comments = boostInt(opts.commentCount, 0, BOT_BOOST_MAX_COMMENTS, "人机评论数");
+  if (comments.error) return comments;
+  const tipBots = boostInt(opts.tipBotCount, 0, BOT_BOOST_MAX_TIP_BOTS, "打赏人机数");
+  if (tipBots.error) return tipBots;
+  const delayHours = Number(opts.delayHours ?? 0);
+  if (!Number.isFinite(delayHours) || delayHours < 0 || delayHours > BOT_BOOST_MAX_DELAY_HOURS) {
+    return { error: apiError("BAD_BOOST", `到达时限需为 0~${BOT_BOOST_MAX_DELAY_HOURS} 小时（0=立即）`, 400) };
+  }
+  // 自定义评论：数组或逐行文本；每条 ≤200 字，最多 20 条。
+  let customComments = [];
+  if (Array.isArray(opts.customComments)) customComments = opts.customComments.map((x) => String(x || "").trim()).filter(Boolean);
+  else if (typeof opts.customComments === "string") {
+    customComments = opts.customComments.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  }
+  if (customComments.length > BOT_BOOST_MAX_COMMENTS) {
+    return { error: apiError("BAD_BOOST", `自定义评论最多 ${BOT_BOOST_MAX_COMMENTS} 条`, 400) };
+  }
+  if (customComments.some((x) => [...x].length > 200)) {
+    return { error: apiError("BAD_BOOST", "每条自定义评论最多 200 字", 400) };
+  }
+  // 打赏：none / gift（种类+总数量）/ custom（自定义总金额，步进 ¥0.5）。
+  const tipMode = String(opts.tipMode || (tipBots.value > 0 ? "gift" : "none"));
+  let tip = { mode: "none", giftId: null, giftName: null, unitCents: 0, qty: 0, totalCents: 0, botCount: 0 };
+  if (tipMode === "gift" || tipMode === "custom") {
+    if (tipBots.value < 1) return { error: apiError("BAD_BOOST", "打赏人机数至少 1", 400) };
+    if (tipMode === "gift") {
+      const gift = GIFTS.find((g) => g.id === opts.giftId);
+      if (!gift) return { error: apiError("BAD_GIFT", "礼物不正确", 400) };
+      const qty = boostInt(opts.tipQty, 1, 999, "礼物总数量");
+      if (qty.error) return qty;
+      tip = {
+        mode: "gift", giftId: gift.id, giftName: gift.name,
+        unitCents: gift.priceCents, qty: qty.value,
+        totalCents: gift.priceCents * qty.value,
+        botCount: Math.min(tipBots.value, qty.value),
+      };
+    } else {
+      const total = Number(opts.tipCustomAmountCents);
+      if (!Number.isInteger(total) || total < 50 || total % 50 !== 0) {
+        return { error: apiError("BAD_AMOUNT", "自定义打赏总额需为 ¥0.5 的整数倍", 400) };
+      }
+      tip = {
+        mode: "custom", giftId: "custom", giftName: "自定义打赏",
+        unitCents: 50, qty: total / 50, totalCents: total,
+        botCount: Math.min(tipBots.value, total / 50),
+      };
+    }
+    if (tip.totalCents > BOT_BOOST_TIP_MAX_CENTS) {
+      return { error: apiError("BAD_AMOUNT",
+        `单次人机运营打赏总额不能超过 ¥${(BOT_BOOST_TIP_MAX_CENTS / 100).toFixed(0)}`, 400) };
+    }
+  } else if (tipMode !== "none") {
+    return { error: apiError("BAD_BOOST", "打赏方式不正确", 400) };
+  }
+  if (likes.value === 0 && comments.value === 0 && tip.mode === "none") {
+    return { error: apiError("BAD_BOOST", "点赞、评论、打赏至少设置一项", 400) };
+  }
+  return {
+    likeCount: likes.value, commentCount: comments.value, customComments,
+    delayHours, tip,
+  };
+}
+
+function shuffledBots(rng, excludeId) {
+  const pool = BOT_PROFILES.filter((p) => p.id !== excludeId);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+/** 把总单位数不规则拆到 n 个人机（每人至少 1 单位，总和精确）。 */
+export function splitBoostUnits(rng, totalUnits, n) {
+  if (n <= 1) return [totalUnits];
+  const weights = Array.from({ length: n }, () => 0.25 + Math.pow(rng(), 1.6) * 2.2);
+  const rest = totalUnits - n;
+  const sumW = weights.reduce((a, b) => a + b, 0);
+  const raw = weights.map((w) => (rest * w) / sumW);
+  const parts = raw.map((x) => 1 + Math.floor(x));
+  let left = totalUnits - parts.reduce((a, b) => a + b, 0);
+  const order = raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0; k += 1) { parts[order[k % n][1]] += 1; left -= 1; }
+  return parts;
+}
+
+async function boostAvailableLikers(db, post) {
+  const [liked, planned] = await db.batch([
+    db.prepare("SELECT user_id FROM stage_likes WHERE post_id = ?").bind(post.id),
+    db.prepare(`SELECT bot_id FROM bot_boost_items
+      WHERE post_id = ? AND kind = 'like' AND status = 'pending'`).bind(post.id),
+  ]);
+  const taken = new Set([
+    ...(liked?.results || []).map((r) => r.user_id),
+    ...(planned?.results || []).map((r) => r.bot_id),
+  ]);
+  return BOT_PROFILES.filter((p) => p.id !== post.user_id && !taken.has(p.id));
+}
+
+/** 预览（不写库）：实际可点赞人数、打赏总成本、收款口径。 */
+export async function previewBotBoost(db, opts = {}) {
+  await ensureSchema(db);
+  const post = await stagePostRow(db, opts.postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  const spec = normalizeBotBoostOpts(opts);
+  if (spec.error) return spec;
+  const available = await boostAvailableLikers(db, post);
+  const authorIsBot = isBotId(post.user_id) || Number(post.is_bot || 0) === 1;
+  return {
+    postId: post.id, authorIsBot,
+    likeCount: Math.min(spec.likeCount, available.length),
+    likeRequested: spec.likeCount, likeAvailable: available.length,
+    commentCount: spec.commentCount,
+    tipBotCount: spec.tip.botCount, tipTotalCents: spec.tip.totalCents,
+    tipGiftName: spec.tip.giftName, tipQty: spec.tip.mode === "gift" ? spec.tip.qty : 0,
+    delayHours: spec.delayHours,
+    costNote: spec.tip.totalCents === 0 ? "无打赏成本"
+      : authorIsBot ? "打赏人机帖：金额进庄家（左手倒右手）"
+        : "打赏真人帖：庄家出资，入作者主余额",
+  };
+}
+
+/**
+ * 执行人机运营计划：plan id=requestId 幂等（重复提交不重复执行）。
+ * 明细逐条排期；立即项当场应用，延迟项由 ensureBotBoostDue 懒生成。
+ */
+export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
+  await ensureSchema(db);
+  const requestId = String(opts.requestId || "").trim();
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const existing = await db.prepare("SELECT * FROM bot_boost_plans WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    await ensureBotBoostDue(db, now);
+    return { duplicate: true, plan: await botBoostPlanSummary(db, requestId) };
+  }
+  const post = await stagePostRow(db, opts.postId);
+  if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+  const spec = normalizeBotBoostOpts(opts);
+  if (spec.error) return spec;
+  const authorIsBot = isBotId(post.user_id) || Number(post.is_bot || 0) === 1;
+  if (spec.tip.mode !== "none" && !authorIsBot) {
+    const author = await getUserById(db, post.user_id);
+    if (!author) return { error: apiError("POST_NOT_FOUND", "帖子作者不存在", 404) };
+    if (isBanned(author)) return { error: apiError("BANNED", "帖子作者账号已被封禁，不能打赏", 403) };
+  }
+  const rng = botRng(`bot-boost:${requestId}:${post.id}`);
+  const windowMs = Math.round(spec.delayHours * 3600000);
+  const scheduledAt = () => (windowMs <= 0
+    ? now
+    : now + Math.min(windowMs, 60000 + Math.floor(Math.pow(rng(), 1.35) * windowMs)));
+  const items = [];
+  // 点赞：不同人机、排除已点赞与已计划未到达者（与自然人机不重复）。
+  const likers = shuffledBots(rng, post.user_id);
+  const available = new Set((await boostAvailableLikers(db, post)).map((p) => p.id));
+  const likeBots = likers.filter((p) => available.has(p.id)).slice(0, spec.likeCount);
+  likeBots.forEach((bot, i) => items.push({
+    id: `${requestId}:like:${i}`, botId: bot.id, kind: "like", scheduledAt: scheduledAt(),
+  }));
+  // 评论：人机随机分配；自定义逐条优先，不足用模板补。
+  const commentBots = shuffledBots(rng, post.user_id).slice(0, spec.commentCount);
+  commentBots.forEach((bot, i) => items.push({
+    id: `${requestId}:comment:${i}`, botId: bot.id, kind: "comment",
+    text: spec.customComments[i] || botCommentText(rng), scheduledAt: scheduledAt(),
+  }));
+  // 打赏：拆分到多个人机不规则（礼物按件拆、自定义按 ¥0.5 单位拆）。
+  if (spec.tip.mode !== "none") {
+    const tipBots = shuffledBots(rng, post.user_id).slice(0, spec.tip.botCount);
+    const parts = splitBoostUnits(rng, spec.tip.qty, tipBots.length);
+    tipBots.forEach((bot, i) => items.push({
+      id: `${requestId}:tip:${i}`, botId: bot.id, kind: "tip",
+      giftId: spec.tip.giftId, giftName: spec.tip.giftName,
+      // 礼物按件拆（qty=件数）；自定义按金额拆（每人一笔，qty=1）。
+      unitCents: spec.tip.mode === "custom" ? spec.tip.unitCents * parts[i] : spec.tip.unitCents,
+      qty: spec.tip.mode === "custom" ? 1 : parts[i],
+      amountCents: spec.tip.unitCents * parts[i], scheduledAt: scheduledAt(),
+    }));
+  }
+  const statements = [
+    db.prepare(`INSERT INTO bot_boost_plans
+      (id, post_id, status, like_count, comment_count, tip_bot_count, tip_total_cents,
+       delay_hours, detail_json, created_at, updated_at)
+      VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+      .bind(requestId, post.id, likeBots.length, commentBots.length,
+        spec.tip.botCount, spec.tip.totalCents, spec.delayHours,
+        JSON.stringify({
+          likeRequested: spec.likeCount, authorIsBot,
+          tipMode: spec.tip.mode, giftId: spec.tip.giftId, giftName: spec.tip.giftName,
+          tipQty: spec.tip.qty, customCommentCount: spec.customComments.length,
+        }), now, now),
+    ...items.map((it) => db.prepare(`INSERT OR IGNORE INTO bot_boost_items
+      (id, plan_id, post_id, bot_id, kind, text, gift_id, gift_name, unit_cents, qty,
+       amount_cents, scheduled_at, status, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?
+      WHERE EXISTS (SELECT 1 FROM bot_boost_plans WHERE id = ?)`)
+      .bind(it.id, requestId, post.id, it.botId, it.kind, it.text || null,
+        it.giftId || null, it.giftName || null, it.unitCents || 0, it.qty || 0,
+        it.amountCents || 0, it.scheduledAt, now, requestId)),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_boost', ?, ?, ?)`)
+      .bind(`stage-admin:${requestId}`, post.id, JSON.stringify({
+        planId: requestId, likeCount: likeBots.length, commentCount: commentBots.length,
+        tipBotCount: spec.tip.botCount, tipTotalCents: spec.tip.totalCents,
+        delayHours: spec.delayHours, authorIsBot,
+      }), now),
+  ];
+  await db.batch(statements);
+  const applied = await ensureBotBoostDue(db, now);
+  return { duplicate: false, applied, plan: await botBoostPlanSummary(db, requestId) };
+}
+
+export async function botBoostPlanSummary(db, planId) {
+  const plan = await db.prepare("SELECT * FROM bot_boost_plans WHERE id = ?").bind(String(planId || "")).first();
+  if (!plan) return null;
+  const counts = await db.prepare(
+    `SELECT kind, status, COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS amount
+     FROM bot_boost_items WHERE plan_id = ? GROUP BY kind, status`,
+  ).bind(plan.id).all();
+  const byKind = {};
+  for (const r of counts?.results || []) {
+    byKind[r.kind] = byKind[r.kind] || {};
+    byKind[r.kind][r.status] = { count: Number(r.n || 0), amountCents: Number(r.amount || 0) };
+  }
+  const detail = (() => { try { return JSON.parse(plan.detail_json || "{}"); } catch { return {}; } })();
+  return {
+    id: plan.id, postId: plan.post_id, status: plan.status,
+    likeCount: Number(plan.like_count || 0), commentCount: Number(plan.comment_count || 0),
+    tipBotCount: Number(plan.tip_bot_count || 0), tipTotalCents: Number(plan.tip_total_cents || 0),
+    delayHours: Number(plan.delay_hours || 0), detail, items: byKind,
+    pendingCount: Object.values(byKind).reduce((s, k) => s + (k.pending?.count || 0), 0),
+    appliedCount: Object.values(byKind).reduce((s, k) => s + (k.applied?.count || 0), 0),
+    createdAt: new Date(Number(plan.created_at)).toISOString(),
+    cancelledAt: plan.cancelled_at ? new Date(Number(plan.cancelled_at)).toISOString() : null,
+  };
+}
+
+async function applyBotBoostItem(db, item, now) {
+  const claimId = randomId("boost_");
+  const at = Math.min(Number(item.scheduled_at), now);
+  const guard = "EXISTS (SELECT 1 FROM bot_boost_items WHERE id = ? AND claim_id = ?)";
+  const statements = [
+    db.prepare(`UPDATE bot_boost_items SET status = 'applied', claim_id = ?, applied_at = ?
+      WHERE id = ? AND status = 'pending'`).bind(claimId, at, item.id),
+  ];
+  if (item.kind === "like") {
+    statements.push(db.prepare(
+      `INSERT OR IGNORE INTO stage_likes (post_id, user_id, created_at, is_boost)
+       SELECT ?, ?, ?, 1 WHERE ${guard}`,
+    ).bind(item.post_id, item.bot_id, at, item.id, claimId));
+  } else if (item.kind === "comment") {
+    statements.push(db.prepare(
+      `INSERT OR IGNORE INTO stage_comments (id, post_id, user_id, text, status, is_bot, is_boost, created_at)
+       SELECT ?, ?, ?, ?, 'active', 1, 1, ? WHERE ${guard}`,
+    ).bind(`boostcomment:${item.id}`, item.post_id, item.bot_id, item.text || "", at, item.id, claimId));
+  } else if (item.kind === "tip") {
+    const post = await stagePostRow(db, item.post_id);
+    if (!post) return false;
+    const amount = Number(item.amount_cents || 0);
+    const bot = botById(item.bot_id);
+    const authorIsBot = isBotId(post.user_id) || Number(post.is_bot || 0) === 1;
+    const giftTipId = `boosttip:${item.id}`;
+    statements.push(db.prepare(
+      `INSERT INTO gift_tips (id, from_user_id, to_user_id, post_id, gift_id, gift_name,
+         unit_cents, qty, amount_cents, claim_id, is_boost, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE ${guard}
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(giftTipId, item.bot_id, post.user_id, item.post_id, item.gift_id, item.gift_name,
+      item.unit_cents, item.qty, amount, claimId, at, item.id, claimId));
+    const houseLedgerId = `house:botboost:${item.id}`;
+    if (authorIsBot) {
+      // 打赏人机帖进庄家（左手倒右手，单独标注）。
+      statements.push(
+        db.prepare(`UPDATE house_banker
+          SET balance_cents = balance_cents + ?, total_income_cents = total_income_cents + ?, updated_at = ?
+          WHERE id = 1 AND ${guard}
+            AND NOT EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?)`)
+          .bind(amount, amount, at, item.id, claimId, houseLedgerId),
+        db.prepare(`INSERT INTO house_banker_ledger
+          (id, room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at)
+          SELECT ?, 'botboost', NULL, ?, balance_cents, ?, ? FROM house_banker
+          WHERE id = 1 AND ${guard} ON CONFLICT(id) DO NOTHING`)
+          .bind(houseLedgerId, amount, JSON.stringify({
+            botBoost: true, botBoostToHouse: true,
+            note: "人机运营打赏人机帖收入（左手倒右手）",
+            planId: item.plan_id, postId: item.post_id, botId: item.bot_id,
+            giftId: item.gift_id, giftName: item.gift_name, qty: item.qty,
+            humanDeltaCents: 0, botBoostCents: amount,
+          }), at, item.id, claimId),
+      );
+    } else {
+      // 庄家出资入作者主余额；house_banker 待结算扣减并标注运营成本。
+      statements.push(
+        db.prepare(`UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+          WHERE id = ? AND ${guard}
+            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`)
+          .bind(amount, at, post.user_id, item.id, claimId, `boost-in:${item.id}`),
+        db.prepare(`INSERT INTO ledger
+          (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+          SELECT ?, ?, 'gift_tip_received', ?, balance_cents, ?, ?, ? FROM users
+          WHERE id = ? AND ${guard} ON CONFLICT(id) DO NOTHING`)
+          .bind(`boost-in:${item.id}`, post.user_id, amount, item.post_id, JSON.stringify({
+            note: `收到打赏${item.gift_name}${item.qty > 1 ? ` x${item.qty}` : ""}`,
+            giftId: item.gift_id, giftName: item.gift_name, qty: item.qty,
+            fromName: bot?.name || item.bot_id, fromBot: true, botBoost: true, postId: item.post_id,
+          }), at, post.user_id, item.id, claimId),
+        db.prepare(`UPDATE house_banker
+          SET balance_cents = balance_cents - ?, total_payout_cents = total_payout_cents + ?, updated_at = ?
+          WHERE id = 1 AND ${guard}
+            AND NOT EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?)`)
+          .bind(amount, amount, at, item.id, claimId, houseLedgerId),
+        db.prepare(`INSERT INTO house_banker_ledger
+          (id, room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at)
+          SELECT ?, 'botboost', NULL, ?, balance_cents, ?, ? FROM house_banker
+          WHERE id = 1 AND ${guard} ON CONFLICT(id) DO NOTHING`)
+          .bind(houseLedgerId, -amount, JSON.stringify({
+            botBoost: true, botBoostCost: true, note: "人机运营打赏成本",
+            planId: item.plan_id, postId: item.post_id, botId: item.bot_id,
+            authorId: post.user_id, giftId: item.gift_id, giftName: item.gift_name, qty: item.qty,
+            humanDeltaCents: 0, botBoostCostCents: amount,
+          }), at, item.id, claimId),
+      );
+    }
+  }
+  await db.batch(statements);
+  const row = await db.prepare("SELECT status, claim_id FROM bot_boost_items WHERE id = ?").bind(item.id).first();
+  return row?.status === "applied" && row?.claim_id === claimId;
+}
+
+/** 懒生成：应用所有已到点的运营明细（打开大舞台/后台列表时触发）。 */
+export async function ensureBotBoostDue(db, now = Date.now()) {
+  await ensureSchema(db);
+  const due = await db.prepare(
+    `SELECT i.* FROM bot_boost_items i JOIN bot_boost_plans p ON p.id = i.plan_id
+     WHERE i.status = 'pending' AND i.scheduled_at <= ? AND p.status = 'pending'
+     ORDER BY i.scheduled_at ASC LIMIT 300`,
+  ).bind(now).all();
+  let applied = 0;
+  for (const item of due?.results || []) {
+    // 帖子已删除则跳过该明细（不打赏、不评论），计划照常收尾。
+    const post = await stagePostRow(db, item.post_id);
+    if (!post || post.status !== "active") {
+      await db.prepare("UPDATE bot_boost_items SET status = 'skipped' WHERE id = ? AND status = 'pending'")
+        .bind(item.id).run();
+      continue;
+    }
+    if (await applyBotBoostItem(db, item, now)) applied += 1;
+  }
+  await db.prepare(
+    `UPDATE bot_boost_plans SET status = 'done', updated_at = ?
+     WHERE status = 'pending'
+       AND NOT EXISTS (SELECT 1 FROM bot_boost_items WHERE plan_id = bot_boost_plans.id AND status = 'pending')`,
+  ).bind(now).run();
+  return { applied };
+}
+
+/** 撤销未到达计划：已到达的点赞/评论/打赏保留，未到达明细取消。 */
+export async function cancelBotBoostPlan(db, planId, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const plan = await db.prepare("SELECT * FROM bot_boost_plans WHERE id = ?").bind(String(planId || "")).first();
+  if (!plan) return { error: apiError("NOT_FOUND", "运营计划不存在", 404) };
+  if (plan.status !== "pending") {
+    return { duplicate: true, plan: await botBoostPlanSummary(db, plan.id) };
+  }
+  await db.batch([
+    db.prepare(`UPDATE bot_boost_items SET status = 'cancelled'
+      WHERE plan_id = ? AND status = 'pending'`).bind(plan.id),
+    db.prepare(`UPDATE bot_boost_plans SET status = 'cancelled', cancelled_at = ?, updated_at = ?
+      WHERE id = ? AND status = 'pending'`).bind(now, now, plan.id),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_boost_cancel', ?, ?, ?)`)
+      .bind(`stage-admin:${requestId}`, plan.post_id,
+        JSON.stringify({ planId: plan.id }), now),
+  ]);
+  return { duplicate: false, plan: await botBoostPlanSummary(db, plan.id) };
 }
