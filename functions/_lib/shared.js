@@ -4,7 +4,7 @@ import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
   BOT_SPEECH_BUILTIN, BOT_SPEECH_CATEGORY_NAMES, BOT_SPEECH_PLACEHOLDERS, BOT_SPEECH_POST_CATEGORIES,
   botBigWinSpec, botById, botCommentText, botCountRange, botEngagementPlan, botImpliedStats, botJoinedDays,
-  botOnlineCounts, botPoolSample, botRng, botShotImage, botSpeechBannedHit, botSpeechDefaultConfig,
+  botOnlineCounts, botPoolSample, botRng, botShotImage, botSlotPoolRate, botSpeechBannedHit, botSpeechDefaultConfig,
   botSpeechEffectiveTemplates, botSpeechPreview, botStakeCents, botStakeTierYuan, botStageSpec,
   isBotId, normalizeBotSpeechConfig, pickBotSpeechTemplate, pickRoundBots, renderBotSpeech,
   validateBotSpeechTemplate,
@@ -864,6 +864,12 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL,
           PRIMARY KEY (user_id, date_key)
         )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS promo_signin_streak_bonus (
+          user_id TEXT PRIMARY KEY,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          date_key TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS promo_audit (
           id TEXT PRIMARY KEY,
           action TEXT NOT NULL,
@@ -926,6 +932,13 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "stage_likes", "is_boost", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "stage_comments", "is_boost", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "gift_tips", "is_boost", "INTEGER NOT NULL DEFAULT 0");
+      // 共享奖池人机参与（checkin-pool）：人机模拟投注/派彩/人数与瓜分拆分。
+      await addColumnIfMissing(db, "slot_room_cycles", "bot_bet_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "slot_room_cycles", "bot_payout_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "slot_room_cycles", "bot_participants", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "slot_room_cycles", "bot_last_settled_at", "INTEGER");
+      await addColumnIfMissing(db, "slot_room_cycles", "bot_prize_cents", "INTEGER NOT NULL DEFAULT 0");
+      await addColumnIfMissing(db, "slot_room_cycles", "real_prize_cents", "INTEGER NOT NULL DEFAULT 0");
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)").run();
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
@@ -2414,12 +2427,57 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
   ]);
 }
 
-export async function processSlotRoomDistribution(db, triggerRequestId = null) {
+/**
+ * 共享奖池人机模拟懒结算（checkin-pool）：按小时桶确定性推进人机模拟投注，
+ * 净输率约5%；受人机总开关/数量倍率/奖池贡献倍率影响。只推进进度与瓜分占比，
+ * 不写 users/ledger/game_rounds，不产生真钱。并发靠 bot_last_settled_at 守卫。
+ */
+export async function accrueBotSlotPool(db, nowMs = Date.now()) {
   await ensureSchema(db);
+  const cycle = await ensureSlotRoomCycle(db);
+  if (!cycle || cycle.status !== "active") return { accrued: false, cycle };
+  const last = Number(cycle.bot_last_settled_at || 0);
+  if (!last) {
+    // 旧周期首次启用：从现在起算，不回溯补推进。
+    const rate = botSlotPoolRate(nowMs, await getBotControl(db));
+    await db.prepare(
+      `UPDATE slot_room_cycles SET bot_last_settled_at = ?,
+         bot_participants = MAX(bot_participants, ?) WHERE id = ? AND bot_last_settled_at IS NULL`,
+    ).bind(nowMs, rate.participants, cycle.id).run();
+    return { accrued: false, initialized: true, cycle };
+  }
+  const elapsedMs = nowMs - last;
+  if (elapsedMs < 60000) return { accrued: false, cycle };
+  const control = await getBotControl(db);
+  const cappedMs = Math.min(elapsedMs, 7 * 24 * 3600000);
+  let betCents = 0, payoutCents = 0, participants = 0;
+  const stepMs = 3600000;
+  for (let t = last; t < last + cappedMs; t += stepMs) {
+    const frac = Math.min(stepMs, last + cappedMs - t) / stepMs;
+    const rate = botSlotPoolRate(t + stepMs / 2, control);
+    betCents += Math.round(rate.betCentsPerHour * frac);
+    payoutCents += Math.round(rate.payoutCentsPerHour * frac);
+    participants = Math.max(participants, rate.participants);
+  }
+  // 周期内人机参与者随时间累积（新面孔），约每小时新增在线人数的 2%。
+  const newFaces = Math.round(participants * 0.02 * (cappedMs / stepMs));
+  const updated = await db.prepare(
+    `UPDATE slot_room_cycles
+     SET bot_bet_cents = bot_bet_cents + ?, bot_payout_cents = bot_payout_cents + ?,
+         bot_participants = MAX(bot_participants, ?) + ?, bot_last_settled_at = ?, updated_at = ?
+     WHERE id = ? AND status = 'active' AND bot_last_settled_at = ?`,
+  ).bind(betCents, payoutCents, participants, newFaces, last + cappedMs, nowMs, cycle.id, last).run();
+  return { accrued: changes(updated) === 1, betCents, payoutCents, participants };
+}
+
+export async function processSlotRoomDistribution(db, triggerRequestId = null, nowMs = Date.now()) {
+  await ensureSchema(db);
+  await accrueBotSlotPool(db, nowMs);
   for (let attempt = 0; attempt < 4; attempt += 1) {
     let cycle = await ensureSlotRoomCycle(db);
     if (!cycle) return null;
-    const playerNetLossCents = Number(cycle.total_bet_cents || 0) - Number(cycle.total_payout_cents || 0);
+    const playerNetLossCents = (Number(cycle.total_bet_cents || 0) - Number(cycle.total_payout_cents || 0))
+      + (Number(cycle.bot_bet_cents || 0) - Number(cycle.bot_payout_cents || 0));
     if (cycle.status === "active" && playerNetLossCents < Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS)) {
       return null;
     }
@@ -2431,7 +2489,8 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null) {
            SET status = 'distributing', distributing_at = COALESCE(distributing_at, ?),
                trigger_request_id = COALESCE(trigger_request_id, ?), updated_at = ?
            WHERE id = ? AND status = 'active'
-             AND total_bet_cents - total_payout_cents >= threshold_cents`,
+             AND (total_bet_cents - total_payout_cents)
+               + (bot_bet_cents - bot_payout_cents) >= threshold_cents`,
         )
         .bind(now, triggerRequestId || null, now, cycle.id)
         .run();
@@ -2449,11 +2508,23 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null) {
       .bind(cycle.id)
       .all();
     const entries = entriesResult?.results || [];
-    const totalBetCents = entries.reduce((sum, entry) => sum + Number(entry.bet_cents || 0), 0);
+    const realBetCents = entries.reduce((sum, entry) => sum + Number(entry.bet_cents || 0), 0);
+    const botBetCents = Number(cycle.bot_bet_cents || 0);
+    const totalBetCents = realBetCents + botBetCents;
     if (totalBetCents <= 0) {
       return { status: "blocked", cycleId: cycle.id, cycleNo: cycle.cycle_no, reason: "NO_BETS" };
     }
-    const allocations = allocateSlotRoomPrize(entries, totalBetCents, Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS));
+    // 人机也参与瓜分，人机份额不发放归庄家（Xin 定版）；真人按含人机总投注比例分。
+    const allAllocations = allocateSlotRoomPrize(
+      [...entries, ...(botBetCents > 0 ? [{ user_id: "__bot_pool__", bet_cents: botBetCents }] : [])],
+      totalBetCents, Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS));
+    const botPrizeCents = allAllocations.find((a) => a.userId === "__bot_pool__")?.amountCents || 0;
+    const allocations = allAllocations.filter((a) => a.userId !== "__bot_pool__");
+    const realPrizeCents = Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS) - botPrizeCents;
+    await db.prepare(
+      `UPDATE slot_room_cycles SET bot_prize_cents = ?, real_prize_cents = ?, updated_at = ?
+       WHERE id = ? AND status = 'distributing'`,
+    ).bind(botPrizeCents, realPrizeCents, Date.now(), cycle.id).run();
     for (const allocation of allocations) {
       await paySlotRoomPrize(db, cycle, allocation, totalBetCents);
     }
@@ -2464,7 +2535,7 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null) {
       )
       .bind(cycle.id)
       .first();
-    if (Number(paid?.n || 0) < allocations.length || Number(paid?.amount_cents || 0) !== Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS)) {
+    if (Number(paid?.n || 0) < allocations.length || Number(paid?.amount_cents || 0) !== realPrizeCents) {
       return {
         status: "distributing",
         cycleId: cycle.id,
@@ -2504,8 +2575,11 @@ export async function processSlotRoomDistribution(db, triggerRequestId = null) {
         cycleNo: completed.cycle_no,
         totalBetCents: Number(completed.total_bet_cents || 0),
         totalPayoutCents: Number(completed.total_payout_cents || 0),
-        playerNetLossCents: Number(completed.total_bet_cents || 0) - Number(completed.total_payout_cents || 0),
+        playerNetLossCents: (Number(completed.total_bet_cents || 0) - Number(completed.total_payout_cents || 0))
+          + (Number(completed.bot_bet_cents || 0) - Number(completed.bot_payout_cents || 0)),
         prizeCents: Number(completed.prize_cents || SLOT_ROOM_PRIZE_CENTS),
+        botPrizeCents: Number(completed.bot_prize_cents || 0),
+        realPrizeCents: Number(completed.real_prize_cents || 0),
         paidCount: allocations.length,
         completedAt: completed.completed_at ? new Date(Number(completed.completed_at)).toISOString() : null,
       };
@@ -2647,9 +2721,9 @@ export async function reconcileSlotRoomRounds(db, limit = 100) {
   return { checked: (rowsResult?.results || []).length, accounted, distributions };
 }
 
-export async function maintainSlotRoom(db) {
+export async function maintainSlotRoom(db, nowMs = Date.now()) {
   const reconciled = await reconcileSlotRoomRounds(db, 100);
-  const distribution = await processSlotRoomDistribution(db);
+  const distribution = await processSlotRoomDistribution(db, null, nowMs);
   const compensationQueues = await reconcileSlotLossCompensationQueues(db);
   return { ...reconciled, distribution, compensationQueues };
 }
@@ -2998,9 +3072,15 @@ async function slotLossCompensationState(db, userId, cycle, entry) {
 
 function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
   if (!cycle) return null;
-  const totalBetCents = Number(cycle.total_bet_cents || 0);
-  const totalPayoutCents = Number(cycle.total_payout_cents || 0);
-  const playerNetLossCents = totalBetCents - totalPayoutCents;
+  const realBetCents = Number(cycle.total_bet_cents || 0);
+  const realPayoutCents = Number(cycle.total_payout_cents || 0);
+  const botBetCents = Number(cycle.bot_bet_cents || 0);
+  const botPayoutCents = Number(cycle.bot_payout_cents || 0);
+  const totalBetCents = realBetCents + botBetCents;
+  const totalPayoutCents = realPayoutCents + botPayoutCents;
+  const realNetLossCents = realBetCents - realPayoutCents;
+  const botNetLossCents = botBetCents - botPayoutCents;
+  const playerNetLossCents = realNetLossCents + botNetLossCents;
   const thresholdCents = Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS);
   const prizeCents = Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS);
   const myBetCents = Number(entry?.bet_cents || 0);
@@ -3008,6 +3088,7 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
     totalBetCents > 0 && myBetCents > 0
       ? Number((BigInt(prizeCents) * BigInt(myBetCents)) / BigInt(totalBetCents))
       : 0;
+  const botPlayerCount = Number(cycle.bot_participants || 0);
   return {
     cycleId: cycle.id,
     cycleNo: cycle.cycle_no,
@@ -3016,11 +3097,21 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
     prizeCents,
     totalBetCents,
     totalPayoutCents,
+    realBetCents,
+    realPayoutCents,
+    botBetCents,
+    botPayoutCents,
+    realNetLossCents,
+    botNetLossCents,
     playerNetLossCents,
     remainingCents: Math.max(0, thresholdCents - playerNetLossCents),
     progressBps: Math.max(0, Math.min(10000, Math.floor((Math.max(0, playerNetLossCents) * 10000) / thresholdCents))),
     totalRounds: Number(cycle.total_rounds || 0),
-    playerCount: Number(playerCount || 0),
+    realPlayerCount: Number(playerCount || 0),
+    botPlayerCount,
+    playerCount: Number(playerCount || 0) + botPlayerCount,
+    botPrizeCents: Number(cycle.bot_prize_cents || 0),
+    realPrizeCents: Number(cycle.real_prize_cents || 0),
     myBetCents,
     myPayoutCents: Number(entry?.payout_cents || 0),
     myNetLossCents: myBetCents - Number(entry?.payout_cents || 0),
@@ -3033,7 +3124,7 @@ function publicSlotRoomCycle(cycle, entry = null, playerCount = 0) {
 
 export async function slotRoomState(db, userId = null, options = {}) {
   await ensureSchema(db);
-  if (options.maintain !== false) await maintainSlotRoom(db);
+  if (options.maintain !== false) await maintainSlotRoom(db, options.nowMs || Date.now());
   const cycle = await ensureSlotRoomCycle(db);
   const [entry, countRow, lastCycle] = await Promise.all([
     userId
@@ -3126,7 +3217,7 @@ export async function slotRoomAdminData(db) {
        LIMIT 100`,
     ),
   ]);
-  const totalBetCents = Number(cycle.total_bet_cents || 0);
+  const totalBetCents = Number(cycle.total_bet_cents || 0) + Number(cycle.bot_bet_cents || 0);
   const entries = (entriesResult?.results || []).map((row) => ({
     username: row.username,
     cgAddress: row.cg_address || null,
@@ -4080,6 +4171,7 @@ export async function liteStateForUser(db, user) {
     user: { ...publicUser(freshUser), wallets },
     wallets,
     supportUnread: await supportUnreadForUser(db, user.id),
+    signinCanClaim: Boolean((await promoState(db, freshUser)).signin?.canClaim),
     vip: await vipSummary(db, freshUser),
     lively: botOnlineCounts(Date.now(), await getBotControl(db)),
     serverNow: Date.now(),
@@ -4594,7 +4686,7 @@ export function displayActivity(nowMs, limit = 12, activityScale = 1) {
    玩家端不下发控制值（只下发在玩人数/展示注）。审计写 stage_admin_audit。 */
 export const BOT_CONTROL_GAMES = ["dragonTiger", "baccarat", "pilot", "shannxi28", "stage"];
 export const BOT_CONTROL_DEFAULT = {
-  enabled: true, countPct: 100, activityPct: 100,
+  enabled: true, countPct: 100, activityPct: 100, poolPct: 100,
   games: { dragonTiger: true, baccarat: true, pilot: true, shannxi28: true, stage: true },
 };
 export function normalizeBotControl(input = {}) {
@@ -4607,9 +4699,10 @@ export function normalizeBotControl(input = {}) {
   for (const g of BOT_CONTROL_GAMES) games[g] = input.games?.[g] !== false;
   const countPct = pct(input.countPct, 100);
   const activityPct = pct(input.activityPct, 100);
+  const poolPct = pct(input.poolPct, 100);
   return {
-    enabled: input.enabled !== false, countPct, activityPct, games,
-    countScale: countPct / 100, activityScale: activityPct / 100,
+    enabled: input.enabled !== false, countPct, activityPct, poolPct, games,
+    countScale: countPct / 100, activityScale: activityPct / 100, poolScale: poolPct / 100,
   };
 }
 let botControlCache = { value: null, expiresAt: 0 };
@@ -4635,13 +4728,13 @@ export async function setBotControl(db, input, requestId, now = Date.now()) {
   await ensureSchema(db);
   const before = await getBotControl(db);
   const next = normalizeBotControl({ ...before, ...input, games: { ...before.games, ...(input?.games || {}) } });
-  const stored = { enabled: next.enabled, countPct: next.countPct, activityPct: next.activityPct, games: next.games };
+  const stored = { enabled: next.enabled, countPct: next.countPct, activityPct: next.activityPct, poolPct: next.poolPct, games: next.games };
   await db.batch([
     db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bot_control_v1', ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(stored)),
     db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
       VALUES (?, 'bot_control', 'bot_control', ?, ?)`)
-      .bind(`stage-admin:${requestId}`, JSON.stringify({ before: { enabled: before.enabled, countPct: before.countPct, activityPct: before.activityPct, games: before.games }, after: stored }), now),
+      .bind(`stage-admin:${requestId}`, JSON.stringify({ before: { enabled: before.enabled, countPct: before.countPct, activityPct: before.activityPct, poolPct: before.poolPct, games: before.games }, after: stored }), now),
   ]);
   botControlCache = { value: next, expiresAt: now + 3000 };
   return next;
@@ -4657,6 +4750,9 @@ export function botControlPreview(control) {
       night: on ? botCountRange(g, 3, c.countScale) : [0, 0],
     };
   }
+  const poolRate = botSlotPoolRate(Date.UTC(2027, 0, 2, 13), c); // 晚间21点样本
+  out.slotPool = { eveningParticipants: poolRate.participants,
+    netLossPerDayCents: poolRate.netLossCentsPerHour * 14 };
   const slotMin = c.activityPct > 0 ? Math.round(20 / c.activityScale) : null;
   out.stage = { postEveryMin: slotMin, dailyCap: Math.round(BOT_STAGE_DAILY_CAP * c.activityScale) };
   return out;
@@ -7236,18 +7332,23 @@ export async function cancelBotBoostPlan(db, planId, requestId, now = Date.now()
    新人首充：注册 7 天内首次充值每满 ¥100 送 ¥18，封顶 ¥888，每账号一次；
    赠送入主余额 ledger promo_first_recharge（不计充值/VIP 充值口径，只认 redeem）；
    累计流水达到赠送额 x5 前锁定 CG 兑换，防多开套现。
-   开业签到：2027-01-11..17 每日签到随机 ¥1.8-8.8，当日流水 >= ¥100 才可签。
+   签到（Xin 提前开启）：2027-01-02..18 每日签到随机 ¥1.8-8.8，
+   双达标才可签：当日充值 >= ¥50（ledger redeem，卡密+手动上分）且当日流水 >= ¥200；
+   连续签到 7 天额外 ¥8.8（每账号一次）。
    活动开关存 app_settings.promo_config_v1，后台可控并写 promo_audit。 */
 export const OPENING_AT_MS = Date.UTC(2027, 0, 11) - 8 * 3600000; // 2027-01-11 00:00 上海
-export const OPENING_END_MS = Date.UTC(2027, 0, 18) - 8 * 3600000; // 庆典至 1.18 00:00
+export const OPENING_END_MS = Date.UTC(2027, 0, 19) - 8 * 3600000; // 庆典至 1.18 全天
 export const PROMO_FIRST_WINDOW_MS = 7 * 24 * 3600000;
 export const PROMO_FIRST_UNIT_CENTS = 10000; // 每满 ¥100
 export const PROMO_FIRST_BONUS_PER_UNIT_CENTS = 1800; // 送 ¥18
 export const PROMO_FIRST_BONUS_CAP_CENTS = 88800; // 封顶 ¥888
 export const PROMO_FIRST_TURNOVER_MULT = 5; // 流水达赠送额 x5 解锁兑换
-export const PROMO_SIGNIN_START_KEY = "2027-01-11";
-export const PROMO_SIGNIN_END_KEY = "2027-01-17";
-export const PROMO_SIGNIN_TURNOVER_CENTS = 10000; // 当日流水 >= ¥100
+export const PROMO_SIGNIN_START_KEY = "2027-01-02";
+export const PROMO_SIGNIN_END_KEY = "2027-01-18";
+export const PROMO_SIGNIN_TURNOVER_CENTS = 20000; // 当日流水 >= ¥200
+export const PROMO_SIGNIN_RECHARGE_CENTS = 5000; // 当日充值 >= ¥50
+export const PROMO_SIGNIN_STREAK_DAYS = 7;
+export const PROMO_SIGNIN_STREAK_BONUS_CENTS = 880; // 连签7天额外 ¥8.8
 export const PROMO_SIGNIN_MIN_CENTS = 180;
 export const PROMO_SIGNIN_MAX_CENTS = 880;
 
@@ -7371,6 +7472,28 @@ export async function promoExchangeGate(db, userId) {
   };
 }
 
+function promoSigninStreak(dateKeys, todayKey) {
+  const set = new Set(dateKeys);
+  let cursor = set.has(todayKey) ? todayKey : null;
+  if (!cursor) {
+    const prev = new Date(Date.parse(todayKey + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+    if (set.has(prev)) cursor = prev; else return 0;
+  }
+  let streak = 0;
+  while (set.has(cursor)) {
+    streak += 1;
+    cursor = new Date(Date.parse(cursor + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  }
+  return streak;
+}
+async function userRechargeCentsBetween(db, userId, start, end) {
+  const row = await db.prepare(
+    `SELECT COALESCE(SUM(amount_cents),0) AS n FROM ledger
+     WHERE user_id = ? AND type = 'redeem' AND created_at >= ? AND created_at < ?`,
+  ).bind(userId, start, end).first();
+  return Number(row?.n || 0);
+}
+
 export async function promoState(db, user, now = Date.now()) {
   await ensureSchema(db);
   const config = await getPromoConfig(db);
@@ -7380,11 +7503,13 @@ export async function promoState(db, user, now = Date.now()) {
   let first = null;
   let signin = null;
   if (fresh) {
-    const [claim, priorRedeem, todayTurnover, signinRows] = await Promise.all([
+    const [claim, priorRedeem, todayTurnover, todayRecharge, signinRows, streakRow] = await Promise.all([
       db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(fresh.id).first(),
       db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'").bind(fresh.id).first(),
       userTurnoverCents(db, fresh.id, today.start, today.end),
+      userRechargeCentsBetween(db, fresh.id, today.start, today.end),
       db.prepare("SELECT date_key, amount_cents FROM promo_signins WHERE user_id = ? ORDER BY date_key").bind(fresh.id).all(),
+      db.prepare("SELECT * FROM promo_signin_streak_bonus WHERE user_id = ?").bind(fresh.id).first(),
     ]);
     const deadlineMs = Number(fresh.created_at || 0) + PROMO_FIRST_WINDOW_MS;
     const gate = await promoExchangeGate(db, fresh.id);
@@ -7409,18 +7534,32 @@ export async function promoState(db, user, now = Date.now()) {
     const claimedDates = (signinRows?.results || []).map((r) => ({
       dateKey: r.date_key, amountCents: Number(r.amount_cents || 0),
     }));
+    const inPeriod = todayKey >= PROMO_SIGNIN_START_KEY && todayKey <= PROMO_SIGNIN_END_KEY;
+    const claimedToday = claimedDates.some((r) => r.dateKey === todayKey);
     signin = {
       enabled: config.signinEnabled,
       startKey: PROMO_SIGNIN_START_KEY,
       endKey: PROMO_SIGNIN_END_KEY,
       todayKey,
-      inPeriod: todayKey >= PROMO_SIGNIN_START_KEY && todayKey <= PROMO_SIGNIN_END_KEY,
+      inPeriod,
+      remainingDays: inPeriod
+        ? Math.round((Date.parse(PROMO_SIGNIN_END_KEY + "T00:00:00Z") - Date.parse(todayKey + "T00:00:00Z")) / 86400000) + 1
+        : 0,
       todayTurnoverCents: todayTurnover,
       turnoverRequiredCents: PROMO_SIGNIN_TURNOVER_CENTS,
-      claimedToday: claimedDates.some((r) => r.dateKey === todayKey),
+      todayRechargeCents: todayRecharge,
+      rechargeRequiredCents: PROMO_SIGNIN_RECHARGE_CENTS,
+      canClaim: config.signinEnabled && inPeriod && !claimedToday && !isBanned(fresh)
+        && todayRecharge >= PROMO_SIGNIN_RECHARGE_CENTS
+        && todayTurnover >= PROMO_SIGNIN_TURNOVER_CENTS,
+      claimedToday,
       todayAmountCents: claimedDates.find((r) => r.dateKey === todayKey)?.amountCents || 0,
       claimedDates,
       totalCents: claimedDates.reduce((n, r) => n + r.amountCents, 0),
+      streakDays: promoSigninStreak(claimedDates.map((r) => r.dateKey), todayKey),
+      streakBonusCents: PROMO_SIGNIN_STREAK_BONUS_CENTS,
+      streakBonusClaimed: Boolean(streakRow),
+      streakBonusAmountCents: Number(streakRow?.amount_cents || 0),
     };
   }
   return {
@@ -7442,22 +7581,27 @@ export async function claimPromoSignin(db, user, now = Date.now(), rollCents = n
   if (!config.signinEnabled) return { error: apiError("PROMO_DISABLED", "签到活动暂未开启", 403) };
   const dateKey = shanghaiDateKey(now);
   if (dateKey < PROMO_SIGNIN_START_KEY || dateKey > PROMO_SIGNIN_END_KEY) {
-    return { error: apiError("PROMO_NOT_IN_PERIOD", "开业签到为 1月11日-1月17日，活动期间再来", 403) };
+    return { error: apiError("PROMO_NOT_IN_PERIOD", "签到活动为 1月2日-1月18日，活动期间再来", 403) };
   }
   const existing = await db
     .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
     .bind(fresh.id, dateKey).first();
-  if (existing) return { duplicate: true, amountCents: Number(existing.amount_cents || 0), dateKey };
+  if (existing) {
+    const streakBonusCents = await maybeSigninStreakBonus(db, fresh, dateKey, now);
+    return { duplicate: true, amountCents: Number(existing.amount_cents || 0), dateKey, streakBonusCents };
+  }
   const bounds = shanghaiDateBounds(dateKey);
-  const turnoverCents = await userTurnoverCents(db, fresh.id, bounds.start, bounds.end);
-  if (turnoverCents < PROMO_SIGNIN_TURNOVER_CENTS) {
-    return {
-      error: apiError(
-        "PROMO_TURNOVER_REQUIRED",
-        `今日流水满 ¥100 才能签到，还差 ¥${((PROMO_SIGNIN_TURNOVER_CENTS - turnoverCents) / 100).toFixed(2)}`,
-        403,
-      ),
-    };
+  const [turnoverCents, rechargeCents] = await Promise.all([
+    userTurnoverCents(db, fresh.id, bounds.start, bounds.end),
+    userRechargeCentsBetween(db, fresh.id, bounds.start, bounds.end),
+  ]);
+  if (rechargeCents < PROMO_SIGNIN_RECHARGE_CENTS || turnoverCents < PROMO_SIGNIN_TURNOVER_CENTS) {
+    const parts = [];
+    if (rechargeCents < PROMO_SIGNIN_RECHARGE_CENTS)
+      parts.push(`今日充值还差 ¥${((PROMO_SIGNIN_RECHARGE_CENTS - rechargeCents) / 100).toFixed(2)}（需满 ¥50）`);
+    if (turnoverCents < PROMO_SIGNIN_TURNOVER_CENTS)
+      parts.push(`今日流水还差 ¥${((PROMO_SIGNIN_TURNOVER_CENTS - turnoverCents) / 100).toFixed(2)}（需满 ¥200）`);
+    return { error: apiError("PROMO_SIGNIN_GATE", `签到需双达标：${parts.join("；")}`, 403) };
   }
   const amountCents = rollCents === null || rollCents === undefined
     ? PROMO_SIGNIN_MIN_CENTS + Math.floor(cryptoUnit() * (PROMO_SIGNIN_MAX_CENTS - PROMO_SIGNIN_MIN_CENTS + 1))
@@ -7484,16 +7628,47 @@ export async function claimPromoSignin(db, user, now = Date.now(), rollCents = n
   const claim = await db
     .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
     .bind(fresh.id, dateKey).first();
+  const streakBonusCents = await maybeSigninStreakBonus(db, fresh, dateKey, now);
   return {
     duplicate: Number(claim?.amount_cents || 0) !== amountCents,
     amountCents: Number(claim?.amount_cents || 0),
     dateKey,
+    streakBonusCents,
   };
+}
+
+/** 连签7天额外 ¥8.8，每账号一次（主键占位幂等，ledger promo_signin_streak）。 */
+async function maybeSigninStreakBonus(db, user, dateKey, now) {
+  const rows = await db.prepare("SELECT date_key FROM promo_signins WHERE user_id = ?").bind(user.id).all();
+  const streak = promoSigninStreak((rows?.results || []).map((r) => r.date_key), dateKey);
+  if (streak < PROMO_SIGNIN_STREAK_DAYS) return 0;
+  const amount = PROMO_SIGNIN_STREAK_BONUS_CENTS;
+  const metadata = JSON.stringify({ note: "连续签到7天奖励", dateKey, streakDays: streak });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO promo_signin_streak_bonus (user_id, amount_cents, date_key, created_at)
+       VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+    ).bind(user.id, amount, dateKey, now),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM promo_signin_streak_bonus WHERE user_id = ? AND date_key = ? AND amount_cents = ?)`,
+    ).bind(amount, now, user.id, user.id, dateKey, amount),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, id, 'promo_signin_streak', ?, balance_cents, ?, ?, ? FROM users
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM promo_signin_streak_bonus WHERE user_id = ? AND date_key = ? AND amount_cents = ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`promo-signin-streak:${user.id}`, amount, dateKey, metadata, now, user.id, user.id, dateKey, amount),
+  ]);
+  const row = await db.prepare("SELECT * FROM promo_signin_streak_bonus WHERE user_id = ?").bind(user.id).first();
+  return row?.date_key === dateKey ? Number(row.amount_cents || 0) : 0;
 }
 
 export async function promoAdminData(db) {
   await ensureSchema(db);
-  const [config, first, signin] = await Promise.all([
+  const [config, first, signin, streak] = await Promise.all([
     getPromoConfig(db),
     db.prepare(
       `SELECT COUNT(*) AS claims,
@@ -7504,6 +7679,9 @@ export async function promoAdminData(db) {
     ).first(),
     db.prepare(
       "SELECT COUNT(*) AS claims, COALESCE(SUM(amount_cents),0) AS amount_cents, COUNT(DISTINCT user_id) AS users FROM promo_signins",
+    ).first(),
+    db.prepare(
+      "SELECT COUNT(*) AS claims, COALESCE(SUM(amount_cents),0) AS amount_cents FROM promo_signin_streak_bonus",
     ).first(),
   ]);
   return {
@@ -7519,8 +7697,11 @@ export async function promoAdminData(db) {
       claims: Number(signin?.claims || 0),
       users: Number(signin?.users || 0),
       amountCents: Number(signin?.amount_cents || 0),
+      streakClaims: Number(streak?.claims || 0),
+      streakAmountCents: Number(streak?.amount_cents || 0),
     },
-    totalCostCents: Number(first?.bonus_cents || 0) + Number(signin?.amount_cents || 0),
+    totalCostCents: Number(first?.bonus_cents || 0) + Number(signin?.amount_cents || 0)
+      + Number(streak?.amount_cents || 0),
   };
 }
 

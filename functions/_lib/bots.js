@@ -390,6 +390,29 @@ export function botDisplayTop50(bets) {
   return picked.slice(0, 50).sort((a, b) => (b.placedOffsetMs || b.createdAt || 0) - (a.placedOffsetMs || a.createdAt || 0));
 }
 
+/* 共享奖池人机模拟（checkin-pool）：老虎机人机活跃人数昼夜浮动（随数量控制），
+   模拟投注按 VIP 分层均注聚合，净输率约 5%（RTP 约 95%）。
+   校准：100% 时日均人机净输约 ¥3-4 万，单独推进约 7 天满一周期；
+   只推进奖池进度与瓜分占比，永不产生真钱。poolScale=后台奖池贡献倍率。 */
+export const BOT_SLOT_AVG_STAKE_CENTS = 21500; // VIP 分布加权层均注约 ¥215
+export const BOT_SLOT_SPINS_PER_HOUR = 0.7;
+export const BOT_SLOT_NET_LOSS_BPS = 500; // 净输率 5%
+export function botSlotPoolRate(nowMs, control = {}) {
+  const enabled = control.enabled !== false;
+  const countScale = enabled ? Math.max(0, Number(control.countScale ?? 1)) : 0;
+  const poolScale = enabled ? Math.max(0, Number(control.poolScale ?? 1)) : 0;
+  const hour = shanghaiHour(nowMs);
+  const bucket = Math.floor(Number(nowMs) / 3600000);
+  const rng = botRng(`bot-slot-pool:${bucket}`);
+  const participants = Math.round((120 + rng() * 260) * botHourFactor(hour) * countScale);
+  const jitter = 0.85 + rng() * 0.3;
+  const betCentsPerHour = Math.round(
+    participants * BOT_SLOT_AVG_STAKE_CENTS * BOT_SLOT_SPINS_PER_HOUR * jitter * poolScale);
+  const netLossCentsPerHour = Math.round(betCentsPerHour * BOT_SLOT_NET_LOSS_BPS / 10000);
+  return { participants, betCentsPerHour, netLossCentsPerHour,
+    payoutCentsPerHour: betCentsPerHour - netLossCentsPerHour };
+}
+
 const ODD_STAKES_YUAN = [66, 88, 128, 168, 188, 288, 388, 666, 888, 1288, 1688, 2888];
 /**
  * 不规则注额（VIP 分层）：层内对数分布，性格决定层内位置
