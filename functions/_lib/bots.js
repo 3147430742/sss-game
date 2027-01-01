@@ -1,5 +1,6 @@
-// SSS娱乐伪真人人机（只展示，永不入账）。
-// 统一档案池：同一人机跨龙虎/百家乐/飞行员/shannxi28/大舞台同名同头像；
+// SSS娱乐伪真人人机（只展示，永不入账）。20270102-bot-lively：数量不设上限。
+// 档案池=原固定48人（老帖/主页不变）+ 种子确定性虚拟无限池 bot:v<index>；
+// 同一人机跨龙虎/百家乐/飞行员/shannxi28/大舞台同名同头像；
 // 行为确定性生成（所有玩家看到一致），投注时机/金额/选边不规则，有休息与状态起伏。
 // 铁律：人机不写 users/ledger/game_rounds，不进流水/返水/庄家统计/敞口/限额，
 // 不影响真人派彩与开奖；展示结算一律按真实结果与真实赔率计算，禁止为展示改牌。
@@ -126,6 +127,91 @@ export const BOT_PROFILES = (() => {
   return profiles;
 })();
 
+
+/* ---------- 虚拟无限人机池（bot-lively） ----------
+   botProfileByIndex(i)：i<48 原固定档案；其余确定性生成（同 i 永远同一人，
+   id=bot:v<i-48>，主页可访问）。名字用双射编码保证唯一（字母+字母数字+数字+
+   4位字母数字），VIP 分布与原48同口径（多数0-3、少数4-7），加入天数随 VIP
+   递增下限，保证隐含充值/流水与单注分层一一对应（botImpliedStats 钳制）。 */
+const BOT_VIP_WEIGHTS = [31, 23, 19, 13, 6, 4, 2, 2]; // VIP0..7，合计100
+const BOT_VIP_MIN_JOINED_DAYS = [1, 3, 6, 10, 16, 20, 24, 26];
+const BOT_NAME_SPACE = 26 * 36 * 10 * 36 ** 4;
+const BOT_ORIGINAL_NAMES = new Set(BOT_PROFILES.map((x) => x.name));
+function virtualBotName(index) {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let v = (Math.imul(index + 1, 1234567) + 987654321) % BOT_NAME_SPACE;
+  if (v < 0) v += BOT_NAME_SPACE;
+  const tail = [];
+  for (let k = 0; k < 4; k += 1) { tail.unshift(chars[v % 36]); v = Math.floor(v / 36); }
+  const digit = String(v % 10); v = Math.floor(v / 10);
+  const second = chars[v % 36]; v = Math.floor(v / 36);
+  let name = "abcdefghijklmnopqrstuvwxyz"[v % 26] + second + digit + tail.join("");
+  if (BOT_ORIGINAL_NAMES.has(name)) name = name.slice(0, 6) + (name[6] === "9" ? "8" : "9");
+  return name;
+}
+const virtualCache = new Map();
+export function botProfileByIndex(index) {
+  const i = Math.max(0, Math.floor(Number(index) || 0));
+  if (i < BOT_PROFILES.length) return BOT_PROFILES[i];
+  const cached = virtualCache.get(i);
+  if (cached) return cached;
+  const rng = botRng(`sss-virtual-bot:${i}`);
+  const roll = rng() * 100;
+  let vip = 0; let acc = 0;
+  for (let v = 0; v < 8; v += 1) { acc += BOT_VIP_WEIGHTS[v]; if (roll < acc) { vip = v; break; } vip = v; }
+  const persona = PERSONAS[Math.floor(rng() * PERSONAS.length)];
+  const favCount = 1 + Math.floor(rng() * 3);
+  const games = [];
+  while (games.length < favCount) {
+    const g = GAME_KEYS[Math.floor(rng() * GAME_KEYS.length)];
+    if (!games.includes(g)) games.push(g);
+  }
+  let activeStart; let activeEnd;
+  if (persona === "nightowl") { activeStart = 21; activeEnd = 4; }
+  else if (persona === "cautious") { activeStart = 9; activeEnd = 22; }
+  else { activeStart = 12 + Math.floor(rng() * 6); activeEnd = 23 + Math.floor(rng() * 2); }
+  const minDays = BOT_VIP_MIN_JOINED_DAYS[vip];
+  const joinedDaysAtRef = minDays + Math.floor(rng() * (30 - minDays));
+  const [lo, hi] = BOT_STAKE_TIERS_YUAN[vip];
+  const profile = {
+    id: `bot:v${i - BOT_PROFILES.length}`,
+    name: virtualBotName(i),
+    avatar: AVATARS[Math.floor(rng() * AVATARS.length)],
+    color: COLORS[Math.floor(rng() * COLORS.length)],
+    vip,
+    joinedAtMs: Date.UTC(2027, 0, 2) - 8 * 3600000 - joinedDaysAtRef * 86400000,
+    joinedDays: 0,
+    games,
+    persona,
+    activeStart,
+    activeEnd: activeEnd % 24,
+    baseStakeYuan: Math.round(Math.sqrt(lo * hi)),
+    sideBias: Math.round((rng() * 2 - 1) * 100) / 100,
+    luckyNumbers: [Math.floor(rng() * 28), Math.floor(rng() * 28)],
+  };
+  if (virtualCache.size > 8000) virtualCache.clear();
+  virtualCache.set(i, profile);
+  return profile;
+}
+/** 从无限池不重复抽 n 个人机（原48与虚拟混合），excludeId 排除一人。 */
+export function botPoolSample(rng, count, excludeId = null) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  const out = []; const seen = new Set();
+  let guard = 0;
+  while (out.length < n && guard < n * 30 + 100) {
+    guard += 1;
+    const idx = rng() < 0.12
+      ? Math.floor(rng() * BOT_PROFILES.length)
+      : BOT_PROFILES.length + Math.floor(rng() * 6000);
+    if (seen.has(idx)) continue;
+    seen.add(idx);
+    const profile = botProfileByIndex(idx);
+    if (profile.id === excludeId) continue;
+    out.push(profile);
+  }
+  return out;
+}
+
 /**
  * 人机隐含累计充值/流水/净盈亏（展示口径，与 VIP 区间严格对应）：
  * 流水按单注层均值×日均注数×加入天数增长，并钳制在本级区间内
@@ -171,7 +257,14 @@ export function botImpliedStats(profile, nowMs = Date.now()) {
 }
 
 const BOT_BY_ID = new Map(BOT_PROFILES.map((p) => [p.id, p]));
-export function botById(id) { return BOT_BY_ID.get(String(id || "")) || null; }
+export function botById(id) {
+  const key = String(id || "");
+  const hit = BOT_BY_ID.get(key);
+  if (hit) return hit;
+  const m = /^bot:v(\d{1,9})$/.exec(key);
+  if (m) return botProfileByIndex(BOT_PROFILES.length + Number(m[1]));
+  return null;
+}
 export function isBotId(id) { return String(id || "").startsWith("bot:"); }
 export function botJoinedDays(p, nowMs = Date.now()) {
   return Math.max(0, Math.floor((Number(nowMs) - Number(p.joinedAtMs || nowMs)) / 86400000));
@@ -191,34 +284,110 @@ function inActiveWindow(p, hour) {
   return hour >= p.activeStart || hour < p.activeEnd; // 跨午夜
 }
 
-/**
- * 某局参战人机：按活跃时段/常玩游戏/休息周期加权确定性挑选。
- * 状态记忆感：以约 12 局为一个状态段，连赢段注码渐涨、连输段渐减并可能提前休息。
- * 返回 [{profile, stakeMult, mood}]，mood: hot/cold/steady。
- */
-export function pickRoundBots(game, roundNo, nowMs, min, max) {
+/** 各游戏晚间（峰值）每局人机人数区间；凌晨按时段曲线回落，无硬上限。 */
+export const BOT_GAME_RANGES = {
+  dragonTiger: [80, 200], baccarat: [80, 200], pilot: [60, 150], shannxi28: [50, 120],
+};
+/** 时段曲线（上海时间）：晚间峰值=1，凌晨约0.25（龙虎凌晨约20-50人）。 */
+export function botHourFactor(hour) {
+  if (hour >= 20) return 1;
+  if (hour >= 18) return 0.85;
+  if (hour >= 12) return 0.65;
+  if (hour >= 9) return 0.5;
+  if (hour >= 6) return 0.35;
+  if (hour >= 2) return 0.25;
+  if (hour === 1) return 0.38;
+  return 0.55; // 0点
+}
+/** 预览某游戏人数区间（后台控制面板/测试）：scale=数量倍率（1=100%）。 */
+export function botCountRange(game, hour, scale = 1) {
+  const [lo, hi] = BOT_GAME_RANGES[game] || [40, 100];
+  const f = botHourFactor(hour) * Math.max(0, Number(scale) || 0);
+  return [Math.round(lo * f), Math.round(hi * f)];
+}
+/** 大厅在玩人数（确定性、5分钟桶抖动）：含各游戏与总在线。 */
+export function botOnlineCounts(nowMs, control = {}) {
   const hour = shanghaiHour(nowMs);
-  const rng = botRng(`bot-pick:${game}:${roundNo}`);
-  // 凌晨人少、晚间人多：人数随时间不规则浮动。
-  const hourFactor = hour >= 20 || hour < 1 ? 1 : hour >= 12 ? 0.82 : hour >= 7 ? 0.62 : 0.45;
-  const target = Math.max(3, Math.round((min + rng() * (max - min)) * hourFactor));
-  const scored = BOT_PROFILES.map((p) => {
+  const bucket = Math.floor(Number(nowMs) / 300000);
+  const enabled = control.enabled !== false;
+  const scale = enabled ? Math.max(0, Number(control.countScale ?? 1)) : 0;
+  const games = {};
+  let total = 0;
+  for (const game of Object.keys(BOT_GAME_RANGES)) {
+    const on = enabled && control.games?.[game] !== false;
+    const rng = botRng(`bot-online:${game}:${bucket}`);
+    const [lo, hi] = BOT_GAME_RANGES[game];
+    const n = on ? Math.round((lo + rng() * (hi - lo)) * botHourFactor(hour) * scale * 1.35) : 0;
+    games[game] = n; total += n;
+  }
+  const rng = botRng(`bot-online:slots:${bucket}`);
+  games.slots = enabled ? Math.round((120 + rng() * 260) * botHourFactor(hour) * scale) : 0;
+  games.stage = enabled && control.games?.stage !== false
+    ? Math.round((30 + rng() * 90) * botHourFactor(hour) * scale) : 0;
+  games.qipai = enabled ? Math.round((40 + rng() * 110) * botHourFactor(hour) * scale) : 0;
+  games.g28 = enabled ? Math.round((25 + rng() * 70) * botHourFactor(hour) * scale) : 0;
+  total += games.slots + games.stage + games.qipai + games.g28;
+  return { total, games };
+}
+
+/**
+ * 某局参战人机（无限池抽样）：人数=游戏区间×时段曲线×数量倍率（后台可调，
+ * opts.countScale，0=无人机；opts.enabled=false 直接空）。下注期内渐进进场
+ * 由各游戏 placedOffsetMs 过滤实现。状态记忆感：约12局一段，连赢加注/连输减注。
+ * 返回 [{profile, stakeMult, mood}]，同局不重复。
+ */
+export function pickRoundBots(game, roundNo, nowMs, min, max, opts = {}) {
+  if (opts.enabled === false) return [];
+  const scale = Math.max(0, Number(opts.countScale ?? 1));
+  if (scale <= 0) return [];
+  const hour = shanghaiHour(nowMs);
+  const rng = botRng(`bot-pick:${game}:${roundNo}:${Math.round(scale * 100)}`);
+  const [lo, hi] = BOT_GAME_RANGES[game] || [min || 40, max || 100];
+  const target = Math.round((lo + rng() * (hi - lo)) * botHourFactor(hour) * scale);
+  if (target <= 0) return [];
+  const out = []; const seen = new Set();
+  let attempts = 0;
+  while (out.length < target && attempts < target * 14 + 200) {
+    attempts += 1;
+    const idx = rng() < 0.1
+      ? Math.floor(rng() * BOT_PROFILES.length)
+      : BOT_PROFILES.length + Math.floor(rng() * 4000);
+    if (seen.has(idx)) continue;
+    seen.add(idx);
+    const p = botProfileByIndex(idx);
     const block = Math.floor(Number(roundNo) / 12);
     const moodRng = botRng(`bot-mood:${p.id}:${game}:${block}`);
     const moodRoll = moodRng();
     const mood = moodRoll < 0.3 ? "hot" : moodRoll < 0.58 ? "cold" : "steady";
-    const resting = moodRng() < (mood === "cold" ? 0.34 : 0.16); // 连输更容易停手休息几段
-    let score = rng();
-    if (p.games.includes(game)) score += 0.55;
-    if (inActiveWindow(p, hour)) score += 0.6; else score -= 0.75;
-    if (resting) score -= 1.35;
+    const resting = moodRng() < (mood === "cold" ? 0.3 : 0.14);
+    // 活跃时段/常玩游戏/休息影响入选概率（不设硬上限，靠抽样概率塑造）。
+    let accept = 0.55;
+    if (p.games.includes(game)) accept += 0.3;
+    if (inActiveWindow(p, hour)) accept += 0.25; else accept -= 0.3;
+    if (resting) accept -= 0.45;
+    if (rng() > Math.max(0.18, Math.min(0.98, accept))) continue;
     const pos = Number(roundNo) % 12;
     let stakeMult = 1;
-    if (mood === "hot") stakeMult = Math.min(2.2, 1 + pos * 0.11); // 连赢加注
-    else if (mood === "cold") stakeMult = Math.max(0.35, 1 - pos * 0.07); // 连输减注
-    return { profile: p, score, mood, stakeMult };
-  }).sort((a, b) => b.score - a.score);
-  return scored.slice(0, Math.min(target, scored.length)).filter((x) => x.score > -0.85);
+    if (mood === "hot") stakeMult = Math.min(2.2, 1 + pos * 0.11);
+    else if (mood === "cold") stakeMult = Math.max(0.35, 1 - pos * 0.07);
+    out.push({ profile: p, score: rng(), mood, stakeMult });
+  }
+  return out;
+}
+
+/**
+ * 展示列表裁剪：最近25 + 大额25 去重补齐 Top50，防响应/渲染卡顿；
+ * 总注/人数由调用方对全量聚合（不随裁剪丢失）。
+ */
+export function botDisplayTop50(bets) {
+  if (bets.length <= 50) return bets;
+  const recent = [...bets].sort((a, b) => (b.placedOffsetMs || b.createdAt || 0) - (a.placedOffsetMs || a.createdAt || 0));
+  const picked = []; const seen = new Set();
+  const take = (b) => { if (!seen.has(b.id)) { seen.add(b.id); picked.push(b); } };
+  recent.slice(0, 25).forEach(take);
+  [...bets].sort((a, b) => b.amountCents - a.amountCents).slice(0, 25).forEach(take);
+  for (const b of recent) { if (picked.length >= 50) break; take(b); }
+  return picked.slice(0, 50).sort((a, b) => (b.placedOffsetMs || b.createdAt || 0) - (a.placedOffsetMs || a.createdAt || 0));
 }
 
 const ODD_STAKES_YUAN = [66, 88, 128, 168, 188, 288, 388, 666, 888, 1288, 1688, 2888];
@@ -245,8 +414,12 @@ export function botStakeCents(rng, profile, stakeMult = 1) {
 
 /** 爆奖展示规格：只选 VIP>=2 人机，注额在层内、派彩>=1000 且倍数合理。 */
 export function botBigWinSpec(rng) {
-  const pool = BOT_PROFILES.filter((p) => p.vip >= 2);
-  const profile = pool[Math.floor(rng() * pool.length)];
+  let profile = null;
+  for (let k = 0; k < 60 && !profile; k += 1) {
+    const cand = botProfileByIndex(BOT_PROFILES.length + Math.floor(rng() * 6000));
+    if (cand.vip >= 2) profile = cand;
+  }
+  if (!profile) profile = BOT_PROFILES.find((p) => p.vip >= 2);
   const [lo, hi] = botStakeTierYuan(profile);
   const mults = [3.6, 4.2, 8, 11, 19, 25].filter((m) => Math.ceil(1000 / m) <= hi);
   const mult = mults[Math.floor(rng() * mults.length)];
@@ -286,9 +459,10 @@ export function botPickZone(rng, profile, zones) {
 }
 
 /* ---------------- 大舞台人机内容 ---------------- */
-// 节奏：约每 3 小时一槽（槽内随机时刻），每日上限 8 条，后台可开关。
-export const BOT_STAGE_SLOT_MS = 3 * 3600000;
-export const BOT_STAGE_DAILY_CAP = 8;
+// 节奏（bot-lively）：约每 20 分钟一槽（10-30分钟/帖，晚间更密，槽内随机时刻），
+// 每日上限 72 条；活跃度倍率缩放间隔与上限，后台可开关。
+export const BOT_STAGE_SLOT_MS = 20 * 60000;
+export const BOT_STAGE_DAILY_CAP = 72;
 
 const STAGE_POST_TEMPLATES = [
   { game: "baccarat", text: (a, b) => `百家乐这把庄${a}点压闲${b}点，差点没敢看🙈 运气不错`, shot: true },
@@ -307,6 +481,32 @@ const STAGE_POST_TEMPLATES = [
   { game: "pilot", text: (a) => `自动提现设${a}倍真香，不用手抖了`, shot: false },
   { game: "baccarat", text: () => `天牌9点！庄闲都9点和局，注退回来了，虚惊一场`, shot: false },
   { game: "shannxi28", text: (a) => `豹子！！！${a}，守株待兔成功，今晚加鸡腿🍗`, shot: true },
+  { game: "baccarat", text: (a) => `庄闲都开对子这局我只押了对子，${a}，今晚手气在对子上`, shot: true },
+  { game: "dragonTiger", text: () => `龙虎路子看不懂了，有没有大佬带带，跟着小注玩玩`, shot: false },
+  { game: "pilot", text: (a) => `飞行员刚爆了个大的，我在${a}就跳了，怂但落袋为安`, shot: true },
+  { game: "slots", text: () => `首充到账了，送的也到了，今晚电子走起🎰`, shot: false },
+  { game: "baccarat", text: () => `百家乐长闲之后一般接啥？在线等，急`, shot: false },
+  { game: "shannxi28", text: (a) => `28守小双守了八期终于来了，${a}，守号还是有用的`, shot: true },
+  { game: "dragonTiger", text: (a) => `和局赔8倍我中了！！${a}，小注怡情大注伤身啊`, shot: true },
+  { game: "slots", text: (a) => `NEON免费旋转连追加，${a}，这波不亏`, shot: true },
+  { game: "pilot", text: () => `谁跟我一样自动提现设2倍的，手抖星人福音`, shot: false },
+  { game: "baccarat", text: (a, b) => `闲${a}点补牌补成${b}点反杀庄，这牌看得我心脏疼`, shot: true },
+  { game: "shannxi28", text: () => `极大极小好久没出了，今晚蹲一波，有一起守的吗`, shot: false },
+  { game: "dragonTiger", text: () => `刚被虎连吃三把，换龙试试，玄学换边`, shot: false },
+  { game: "slots", text: () => `麻将夺宝金牌连变百搭那一下太爽了，可惜没截图`, shot: false },
+  { game: "baccarat", text: (a) => `跟庄跟了十把，${a}，长庄就是香`, shot: true },
+  { game: "pilot", text: (a, b) => `${a}倍跳伞，${b}，再贪就爆，见好就收`, shot: true },
+  { game: "shannxi28", text: (a) => `色波红波连开，${a}，波色这东西真有规律？`, shot: true },
+  { game: "dragonTiger", text: () => `晚间场人真多，总注都堆起来了，跟着大部队走`, shot: false },
+  { game: "slots", text: (a) => `黑帮风云倍数球叠到${a}，截图纪念一下`, shot: true },
+  { game: "baccarat", text: () => `输了就想翻本，赢了就想再赢，说的是不是你😂`, shot: false },
+  { game: "pilot", text: () => `连爆三把1.0x我先撤了，明天再战`, shot: false },
+  { game: "shannxi28", text: () => `28开奖刮开那一下最刺激，刮一半就知道中没中`, shot: false },
+  { game: "dragonTiger", text: (a) => `龙K虎Q，险胜！${a}，差一点就没了`, shot: true },
+  { game: "slots", text: () => `返水到账了，每天都有，积少成多`, shot: false },
+  { game: "baccarat", text: () => `求带！百家乐新手，只会押庄闲，路单怎么看啊`, shot: false },
+  { game: "pilot", text: (a) => `小注滚雪球滚到${a}，飞行员还是稳扎稳打好`, shot: true },
+  { game: "shannxi28", text: (a, b) => `开${a}大单，我押对了，${b}到手，今晚收工`, shot: true },
 ];
 
 const SHOT_TITLES = {
@@ -343,11 +543,14 @@ export function botShotImage(game, amountYuan, rng) {
 }
 
 /** 某时间槽的人机帖规格（确定性）：作者/文案/截图/计划时刻。 */
-export function botStageSpec(slot) {
-  const rng = botRng(`bot-stage:${slot}`);
-  const hour = shanghaiHour(slot * BOT_STAGE_SLOT_MS);
-  const pool = BOT_PROFILES.filter((p) => inActiveWindow(p, hour));
-  const author = (pool.length ? pool : BOT_PROFILES)[Math.floor(rng() * (pool.length || BOT_PROFILES.length))];
+export function botStageSpec(slot, slotMs = BOT_STAGE_SLOT_MS) {
+  const rng = botRng(`bot-stage:${slotMs}:${slot}`);
+  const hour = shanghaiHour(slot * slotMs);
+  let author = null;
+  for (let k = 0; k < 40 && !author; k += 1) {
+    const cand = botPoolSample(rng, 1)[0];
+    if (inActiveWindow(cand, hour) || k > 24) author = cand;
+  }
   const tpl = STAGE_POST_TEMPLATES[Math.floor(rng() * STAGE_POST_TEMPLATES.length)];
   // 晒单金额与作者 VIP 单注层对应（约 2-7 倍单注，VIP0 不晒五位数）。
   const [tierLo, tierHi] = botStakeTierYuan(author);
@@ -364,14 +567,14 @@ export function botStageSpec(slot) {
         : tpl.text(`¥${amountYuan}`);
   return {
     slot,
-    postId: `botpost:${slot}`,
+    postId: `botpost:${slotMs}:${slot}`,
     author,
     game: tpl.game,
     text,
     image: tpl.shot ? botShotImage(tpl.game, amountYuan, rng) : null,
     amountYuan,
     // 槽内不规则时刻（避开整点）
-    scheduledAt: slot * BOT_STAGE_SLOT_MS + 7 * 60000 + Math.floor(rng() * (BOT_STAGE_SLOT_MS - 20 * 60000)),
+    scheduledAt: slot * slotMs + Math.floor(slotMs * 0.08) + Math.floor(rng() * slotMs * 0.8),
   };
 }
 
@@ -387,20 +590,30 @@ export function botCommentText(rng) {
   return BOT_COMMENTS[Math.floor(rng() * BOT_COMMENTS.length)];
 }
 
-/** 某帖的人机互动计划（确定性）：点赞/评论的人选与延迟，数量克制。 */
-export function botEngagementPlan(postId, authorId) {
-  const rng = botRng(`bot-engage:${postId}`);
-  const likeCount = Math.floor(Math.pow(rng(), 1.5) * 7); // 0-6
-  const commentCount = rng() < 0.45 ? 0 : 1 + Math.floor(rng() * 3); // 0 或 1-3
-  const shuffled = [...BOT_PROFILES].sort(() => rng() - 0.5)
-    .filter((p) => p.id !== authorId);
-  const likes = shuffled.slice(0, likeCount).map((p) => ({
-    bot: p, delayMs: 4 * 60000 + Math.floor(Math.pow(rng(), 1.6) * 6 * 3600000),
+/** 某帖的人机互动计划（确定性，无限池）：点赞5-60、评论2-15，
+ *  activityScale=活跃度倍率（1=100%，0=无互动），延迟不规则。 */
+export function botEngagementPlan(postId, authorId, activityScale = 1) {
+  const scale = Math.max(0, Number(activityScale ?? 1));
+  const rng = botRng(`bot-engage:${postId}:${Math.round(scale * 100)}`);
+  if (scale <= 0) return { likes: [], comments: [] };
+  const likeCount = Math.min(500, Math.round((5 + Math.pow(rng(), 1.4) * 55) * scale));
+  const commentCount = Math.min(100, Math.round((2 + Math.pow(rng(), 1.3) * 13) * scale));
+  const pool = botPoolSample(rng, likeCount + commentCount, authorId);
+  const likes = pool.slice(0, likeCount).map((p) => ({
+    bot: p, delayMs: 2 * 60000 + Math.floor(Math.pow(rng(), 1.6) * 4 * 3600000),
   }));
-  const comments = shuffled.slice(likeCount, likeCount + commentCount).map((p) => ({
-    bot: p,
-    delayMs: 11 * 60000 + Math.floor(Math.pow(rng(), 1.4) * 8 * 3600000),
-    text: botCommentText(rng),
-  }));
+  const commenters = pool.slice(likeCount, likeCount + commentCount);
+  const comments = commenters.map((p, idx) => {
+    let delayMs = 5 * 60000 + Math.floor(Math.pow(rng(), 1.4) * 6 * 3600000);
+    let text = botCommentText(rng);
+    // 互相回复成串：约45%回复前面某条评论（@对方），延迟排在其后。
+    if (idx > 0 && rng() < 0.45) {
+      const targetIdx = Math.floor(rng() * idx);
+      const target = commenters[targetIdx];
+      text = `@${target.name} ` + ["说得对，我也这么觉得", "哈哈同感", "+1，刚我也跟了", "别上头啊兄弟", "这把我站你这边", "学到了，下把试试"][Math.floor(rng() * 6)];
+      delayMs = Math.max(delayMs, 12 * 60000 + targetIdx * 7 * 60000 + Math.floor(rng() * 50 * 60000));
+    }
+    return { bot: p, delayMs, text };
+  });
   return { likes, comments };
 }

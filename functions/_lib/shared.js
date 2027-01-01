@@ -2,9 +2,9 @@
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
 import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
-  botBigWinSpec, botById, botCommentText, botEngagementPlan, botImpliedStats, botJoinedDays, botRng, botStakeCents, botStageSpec, isBotId, pickRoundBots,
+  botBigWinSpec, botById, botCommentText, botCountRange, botEngagementPlan, botImpliedStats, botJoinedDays, botOnlineCounts, botPoolSample, botRng, botStakeCents, botStageSpec, isBotId, pickRoundBots,
 } from "./bots.js";
-export { BOT_PROFILES, botById, isBotId };
+export { BOT_PROFILES, botById, botOnlineCounts, isBotId };
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -4058,7 +4058,8 @@ export async function partnerState(db, user, opts = {}) {
 // 懒结算（均幂等），保证外部到账能被轮询及时发现。
 export async function liteStateForUser(db, user) {
   if (!user) {
-    return { ok: true, lite: true, authenticated: false, user: null, serverNow: Date.now() };
+    return { ok: true, lite: true, authenticated: false, user: null, serverNow: Date.now(),
+      lively: botOnlineCounts(Date.now(), await getBotControl(db)) };
   }
   await ensureSchema(db);
   await maintainSlotRoom(db);
@@ -4075,6 +4076,7 @@ export async function liteStateForUser(db, user) {
     wallets,
     supportUnread: await supportUnreadForUser(db, user.id),
     vip: await vipSummary(db, freshUser),
+    lively: botOnlineCounts(Date.now(), await getBotControl(db)),
     serverNow: Date.now(),
   };
 }
@@ -4093,6 +4095,7 @@ export async function stateForUser(db, user) {
       slotRoom,
       referral: null,
       wallets: null,
+      lively: botOnlineCounts(Date.now(), await getBotControl(db)),
     };
   }
   // 懒结算返水与自动奖励（幂等），确保打开游戏/结算后最终发放。
@@ -4193,6 +4196,7 @@ export async function stateForUser(db, user) {
     referral: await referralState(db, freshUser),
     supportUnread: await supportUnreadForUser(db, user.id),
     vip: await vipSummary(db, freshUser),
+    lively: botOnlineCounts(Date.now(), await getBotControl(db)),
   };
 }
 
@@ -4553,8 +4557,9 @@ export function displayBotCount(rng, min, max) {
   return min + Math.floor(rng() * (max - min + 1));
 }
 /** 主页/大舞台近期获奖动态（展示数据）：按小时桶确定性生成，时间分布在近 2 小时。 */
-export function displayActivity(nowMs, limit = 12) {
-  const bucket = Math.floor(Number(nowMs) / 3600000);
+export function displayActivity(nowMs, limit = 12, activityScale = 1) {
+  limit = Math.max(0, Math.min(40, Math.round(limit * Math.max(0, Number(activityScale ?? 1)))));
+  const bucket = Math.floor(Number(nowMs) / 900000);
   const rng = displayBotRng(`display-activity:${bucket}`);
   const games = [
     ["pilot", "CG飞行员"], ["shannxi28", "shannxi28"], ["dragonTiger", "龙虎斗"],
@@ -4570,7 +4575,7 @@ export function displayActivity(nowMs, limit = 12) {
       player: profile.name.slice(0, 2) + "***" + profile.name.slice(-2),
       avatar: profile.avatar, vip: profile.vip,
       game, gameName, betCents, payoutCents,
-      createdAt: new Date(Number(nowMs) - Math.floor(rng() * 7200000)).toISOString(),
+      createdAt: new Date(Number(nowMs) - Math.floor(rng() * 1800000)).toISOString(),
       display: true,
     });
   }
@@ -4578,41 +4583,109 @@ export function displayActivity(nowMs, limit = 12) {
 }
 
 
-/* ---------- 大舞台伪真人人机（懒生成、限频、后台可关） ----------
-   约每 3 小时一帖（槽内随机时刻、每日上限 8），对真人/人机帖不规则点赞评论。
-   人机帖 user_id=bot:xx、is_bot=1，不入 users/ledger；不可被打赏。 */
+/* ---------- 人机控制（bot-lively 后台面板） ----------
+   总开关/数量倍率0-500%/活跃度0-500%/分游戏开关，存 app_settings.bot_control_v1，
+   内存缓存3秒避免每请求查库（保存时本实例立即更新，其他实例≤3秒生效）；
+   玩家端不下发控制值（只下发在玩人数/展示注）。审计写 stage_admin_audit。 */
+export const BOT_CONTROL_GAMES = ["dragonTiger", "baccarat", "pilot", "shannxi28", "stage"];
+export const BOT_CONTROL_DEFAULT = {
+  enabled: true, countPct: 100, activityPct: 100,
+  games: { dragonTiger: true, baccarat: true, pilot: true, shannxi28: true, stage: true },
+};
+export function normalizeBotControl(input = {}) {
+  const pct = (v, dflt) => {
+    const n = Number(v ?? dflt);
+    if (!Number.isFinite(n)) return dflt;
+    return Math.max(0, Math.min(500, Math.round(n)));
+  };
+  const games = {};
+  for (const g of BOT_CONTROL_GAMES) games[g] = input.games?.[g] !== false;
+  const countPct = pct(input.countPct, 100);
+  const activityPct = pct(input.activityPct, 100);
+  return {
+    enabled: input.enabled !== false, countPct, activityPct, games,
+    countScale: countPct / 100, activityScale: activityPct / 100,
+  };
+}
+let botControlCache = { value: null, expiresAt: 0 };
+export async function getBotControl(db) {
+  const now = Date.now();
+  if (botControlCache.value && botControlCache.expiresAt > now) return botControlCache.value;
+  let value = normalizeBotControl(BOT_CONTROL_DEFAULT);
+  try {
+    const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_control_v1'").first();
+    if (row?.value) value = normalizeBotControl(JSON.parse(row.value));
+    else {
+      // 兼容旧大舞台开关：曾关闭则大舞台人机默认关。
+      const legacy = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_stage_v1'").first();
+      if (legacy?.value && JSON.parse(legacy.value).enabled === false) {
+        value = normalizeBotControl({ ...BOT_CONTROL_DEFAULT, games: { ...BOT_CONTROL_DEFAULT.games, stage: false } });
+      }
+    }
+  } catch { /* 表未建时用默认 */ }
+  botControlCache = { value, expiresAt: now + 3000 };
+  return value;
+}
+export async function setBotControl(db, input, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const before = await getBotControl(db);
+  const next = normalizeBotControl({ ...before, ...input, games: { ...before.games, ...(input?.games || {}) } });
+  const stored = { enabled: next.enabled, countPct: next.countPct, activityPct: next.activityPct, games: next.games };
+  await db.batch([
+    db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bot_control_v1', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(stored)),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_control', 'bot_control', ?, ?)`)
+      .bind(`stage-admin:${requestId}`, JSON.stringify({ before: { enabled: before.enabled, countPct: before.countPct, activityPct: before.activityPct, games: before.games }, after: stored }), now),
+  ]);
+  botControlCache = { value: next, expiresAt: now + 3000 };
+  return next;
+}
+/** 后台预览：各游戏晚间/凌晨人数区间（随数量倍率）。 */
+export function botControlPreview(control) {
+  const c = normalizeBotControl(control);
+  const out = {};
+  for (const g of ["dragonTiger", "baccarat", "pilot", "shannxi28"]) {
+    const on = c.enabled && c.games[g];
+    out[g] = {
+      evening: on ? botCountRange(g, 21, c.countScale) : [0, 0],
+      night: on ? botCountRange(g, 3, c.countScale) : [0, 0],
+    };
+  }
+  const slotMin = c.activityPct > 0 ? Math.round(20 / c.activityScale) : null;
+  out.stage = { postEveryMin: slotMin, dailyCap: Math.round(BOT_STAGE_DAILY_CAP * c.activityScale) };
+  return out;
+}
+
 export async function getBotStageEnabled(db) {
-  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_stage_v1'").first();
-  if (!row?.value) return true;
-  try { return JSON.parse(row.value).enabled !== false; } catch { return true; }
+  const c = await getBotControl(db);
+  return c.enabled && c.games.stage;
 }
 export async function setBotStageEnabled(db, enabled, requestId, now = Date.now()) {
-  const before = await getBotStageEnabled(db);
-  await db.batch([
-    db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bot_stage_v1', ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
-      .bind(JSON.stringify({ enabled: Boolean(enabled), updatedAt: now })),
-    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
-      VALUES (?, 'bot_stage_toggle', 'bot_stage', ?, ?)`)
-      .bind(`stage-admin:${requestId}`, JSON.stringify({ before, after: Boolean(enabled) }), now),
-  ]);
-  return { enabled: Boolean(enabled) };
+  const next = await setBotControl(db, enabled
+    ? { enabled: true, games: { stage: true } } : { games: { stage: false } }, requestId, now);
+  return { enabled: next.enabled && next.games.stage };
 }
 
 export async function ensureBotStageActivity(db, now = Date.now()) {
-  if (!(await getBotStageEnabled(db))) return { skipped: "disabled" };
+  const control = await getBotControl(db);
+  if (!control.enabled || !control.games.stage || control.activityScale <= 0) return { skipped: "disabled" };
   const statements = [];
   let postsAdded = 0;
-  // 发帖：当前槽到点未发则发（确定性 id 幂等）；每日上限。
-  const slot = Math.floor(now / BOT_STAGE_SLOT_MS);
-  const spec = botStageSpec(slot);
+  // 发帖间隔随活跃度：100%=30分钟一槽，200%=15分钟，30%=100分钟。
+  const hour = new Date(now + 8 * 3600000).getUTCHours();
+  const eveningFactor = hour >= 18 || hour < 1 ? 0.7 : hour >= 2 && hour < 7 ? 1.5 : 1;
+  const slotMs = Math.max(4 * 60000, Math.round(BOT_STAGE_SLOT_MS * eveningFactor / control.activityScale));
+  const slot = Math.floor(now / slotMs);
+  const spec = botStageSpec(slot, slotMs);
   const day = shanghaiDateBounds(shanghaiDateKey(now));
+  const dailyCap = Math.max(1, Math.round(BOT_STAGE_DAILY_CAP * control.activityScale));
   const todayBot = await db.prepare(
     "SELECT COUNT(*) AS n FROM stage_posts WHERE is_bot = 1 AND created_at >= ? AND created_at < ?",
   ).bind(day.start, day.end).first();
   const anyBot = await db.prepare("SELECT COUNT(*) AS n FROM stage_posts WHERE is_bot = 1").first();
   const firstSeed = Number(anyBot?.n || 0) === 0;
-  if ((now >= spec.scheduledAt || firstSeed) && Number(todayBot?.n || 0) < BOT_STAGE_DAILY_CAP) {
+  if ((now >= spec.scheduledAt || firstSeed) && Number(todayBot?.n || 0) < dailyCap) {
     const createdAt = firstSeed && now < spec.scheduledAt ? now - 37 * 60000 : spec.scheduledAt;
     statements.push(db.prepare(
       `INSERT OR IGNORE INTO stage_posts (id, user_id, text, image_data, status, is_bot, created_at, updated_at)
@@ -4620,33 +4693,41 @@ export async function ensureBotStageActivity(db, now = Date.now()) {
     ).bind(spec.postId, spec.author.id, spec.text, spec.image, createdAt, createdAt));
     postsAdded = 1;
   }
-  // 点赞/评论：近 48 小时帖子按确定性计划补齐已到点的互动（幂等）。
+  // 点赞/评论：近48小时帖子按计划补齐已到点互动（幂等；已有数达标则跳过，
+  // 单次语句上限防拖慢信息流，剩余下次补）。
   const recent = await db.prepare(
-    `SELECT id, user_id, created_at FROM stage_posts
-     WHERE status = 'active' AND created_at >= ? ORDER BY created_at DESC LIMIT 20`,
+    `SELECT id, user_id, created_at,
+       (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = stage_posts.id AND l.user_id LIKE 'bot:%') AS bot_likes,
+       (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = stage_posts.id AND c.id LIKE 'botcomment:%') AS bot_comments
+     FROM stage_posts
+     WHERE status = 'active' AND created_at >= ? ORDER BY created_at DESC LIMIT 12`,
   ).bind(now - 48 * 3600000).all();
   let likesAdded = 0; let commentsAdded = 0;
   for (const post of recent?.results || []) {
-    const plan = botEngagementPlan(post.id, post.user_id);
-    for (const like of plan.likes) {
-      const at = Number(post.created_at) + like.delayMs;
-      if (at <= now) {
+    if (statements.length > 500) break;
+    const plan = botEngagementPlan(post.id, post.user_id, control.activityScale);
+    const dueLikes = plan.likes.filter((l) => Number(post.created_at) + l.delayMs <= now);
+    if (Number(post.bot_likes || 0) < dueLikes.length) {
+      for (const like of dueLikes) {
         statements.push(db.prepare(
           "INSERT OR IGNORE INTO stage_likes (post_id, user_id, created_at) VALUES (?, ?, ?)",
-        ).bind(post.id, like.bot.id, at));
+        ).bind(post.id, like.bot.id, Number(post.created_at) + like.delayMs));
         likesAdded += 1;
       }
     }
-    plan.comments.forEach((comment, idx) => {
-      const at = Number(post.created_at) + comment.delayMs;
-      if (at <= now) {
+    const dueComments = plan.comments
+      .map((c, idx) => ({ ...c, idx }))
+      .filter((c) => Number(post.created_at) + c.delayMs <= now);
+    if (Number(post.bot_comments || 0) < dueComments.length) {
+      for (const comment of dueComments) {
         statements.push(db.prepare(
           `INSERT OR IGNORE INTO stage_comments (id, post_id, user_id, text, status, is_bot, created_at)
            VALUES (?, ?, ?, ?, 'active', 1, ?)`,
-        ).bind(`botcomment:${post.id}:${idx}`, post.id, comment.bot.id, comment.text, at));
+        ).bind(`botcomment:${post.id}:${comment.idx}`, post.id, comment.bot.id, comment.text,
+          Number(post.created_at) + comment.delayMs));
         commentsAdded += 1;
       }
-    });
+    }
   }
   if (statements.length) await db.batch(statements);
   return { postsAdded, likesAdded, commentsAdded };
@@ -4729,6 +4810,7 @@ function publicStagePost(row, userId, comments, recentTips) {
     recentTips: recentTips || [],
     tipRecords: recentTips || [], // 评论区置顶打赏榜（金额降序，主页打赏 post_id 为空不进帖子）
     pinned: Boolean(row.pinned_at),
+    hot: Number(row.like_count || 0) + Number(row.comment_count || 0) * 3 >= 30,
     pinnedAt: row.pinned_at ? new Date(Number(row.pinned_at)).toISOString() : null,
     createdAt: new Date(Number(row.created_at)).toISOString(),
   };
@@ -4751,9 +4833,10 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
              + (SELECT COUNT(*) FROM gift_tips g WHERE g.post_id = p.id) AS tip_count
          FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
          WHERE p.status = 'active'
-         ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC, p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+         ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC,
+           (p.is_bot = 0 AND p.created_at >= ?) DESC, p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
       )
-      .bind(userId, cappedLimit, cappedOffset)
+      .bind(userId, Date.now() - 24 * 3600000, cappedLimit, cappedOffset)
       .all(),
     db.prepare("SELECT COUNT(*) AS n FROM stage_posts WHERE status = 'active'").first(),
   ]);
@@ -5082,6 +5165,7 @@ export async function stageAdminList(db, limit = 30) {
       id: row.id, username: rowBot ? rowBot.name : row.username, uid: row.uid || null,
       isBot: Boolean(rowBot) || Number(row.is_bot || 0) === 1,
       pinned: Boolean(row.pinned_at),
+    hot: Number(row.like_count || 0) + Number(row.comment_count || 0) * 3 >= 30,
       pinnedAt: row.pinned_at ? new Date(Number(row.pinned_at)).toISOString() : null,
       boostLikeCount: Number(row.boost_like_count || 0),
       boostPlans,
@@ -6467,7 +6551,7 @@ export async function sendGift(db, fromUser, opts = {}) {
 
 /* ================= 后台人机运营置顶帖（20270102-bot-boost） =================
    置顶：多帖可置顶、按置顶时间排序，官方公告仍在最上（前端独立区块）。
-   运营：后台指定帖子的人机点赞(0-48 不重复)/评论(0-20 模板或自定义)/打赏
+   运营：后台指定帖子的人机点赞(0-500 不重复，无限池)/评论(0-50 模板或自定义)/打赏
    （礼物种类+总数量或自定义总金额，拆分到多个人机不规则），立即或未来
    N 小时内不规则陆续到达（懒生成到点生效，可撤销未到达计划）。
    资金：人机打赏真人帖=庄家出资入作者主余额，house_banker 待结算扣减、
@@ -6475,9 +6559,9 @@ export async function sendGift(db, fromUser, opts = {}) {
    （左手倒右手，标注 botBoostToHouse）。不计流水/充值/VIP。
    玩家端与自然人机一致（不下发 is_boost），后台标记 🤖运营。 */
 export const BOT_BOOST_TIP_MAX_CENTS = 500000; // 单次运营打赏总额上限 ¥5,000
-export const BOT_BOOST_MAX_LIKES = 48;
-export const BOT_BOOST_MAX_COMMENTS = 20;
-export const BOT_BOOST_MAX_TIP_BOTS = 48;
+export const BOT_BOOST_MAX_LIKES = 500;
+export const BOT_BOOST_MAX_COMMENTS = 50;
+export const BOT_BOOST_MAX_TIP_BOTS = 200;
 export const BOT_BOOST_MAX_DELAY_HOURS = 72;
 
 export async function setStagePostPinned(db, postId, pinned, requestId, now = Date.now()) {
@@ -6517,7 +6601,7 @@ export function normalizeBotBoostOpts(opts = {}) {
   if (!Number.isFinite(delayHours) || delayHours < 0 || delayHours > BOT_BOOST_MAX_DELAY_HOURS) {
     return { error: apiError("BAD_BOOST", `到达时限需为 0~${BOT_BOOST_MAX_DELAY_HOURS} 小时（0=立即）`, 400) };
   }
-  // 自定义评论：数组或逐行文本；每条 ≤200 字，最多 20 条。
+  // 自定义评论：数组或逐行文本；每条 ≤200 字，最多 50 条。
   let customComments = [];
   if (Array.isArray(opts.customComments)) customComments = opts.customComments.map((x) => String(x || "").trim()).filter(Boolean);
   else if (typeof opts.customComments === "string") {
@@ -6572,13 +6656,8 @@ export function normalizeBotBoostOpts(opts = {}) {
   };
 }
 
-function shuffledBots(rng, excludeId) {
-  const pool = BOT_PROFILES.filter((p) => p.id !== excludeId);
-  for (let i = pool.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return pool;
+function shuffledBots(rng, excludeId, count = 600) {
+  return botPoolSample(rng, count, excludeId);
 }
 
 /** 把总单位数不规则拆到 n 个人机（每人至少 1 单位，总和精确）。 */
@@ -6595,17 +6674,17 @@ export function splitBoostUnits(rng, totalUnits, n) {
   return parts;
 }
 
-async function boostAvailableLikers(db, post) {
+async function boostTakenLikers(db, post) {
   const [liked, planned] = await db.batch([
     db.prepare("SELECT user_id FROM stage_likes WHERE post_id = ?").bind(post.id),
     db.prepare(`SELECT bot_id FROM bot_boost_items
       WHERE post_id = ? AND kind = 'like' AND status = 'pending'`).bind(post.id),
   ]);
-  const taken = new Set([
+  return new Set([
     ...(liked?.results || []).map((r) => r.user_id),
     ...(planned?.results || []).map((r) => r.bot_id),
+    post.user_id,
   ]);
-  return BOT_PROFILES.filter((p) => p.id !== post.user_id && !taken.has(p.id));
 }
 
 /** 预览（不写库）：实际可点赞人数、打赏总成本、收款口径。 */
@@ -6615,12 +6694,12 @@ export async function previewBotBoost(db, opts = {}) {
   if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
   const spec = normalizeBotBoostOpts(opts);
   if (spec.error) return spec;
-  const available = await boostAvailableLikers(db, post);
+  await boostTakenLikers(db, post); // 无限池：可点赞人数不设上限
   const authorIsBot = isBotId(post.user_id) || Number(post.is_bot || 0) === 1;
   return {
     postId: post.id, authorIsBot,
-    likeCount: Math.min(spec.likeCount, available.length),
-    likeRequested: spec.likeCount, likeAvailable: available.length,
+    likeCount: spec.likeCount,
+    likeRequested: spec.likeCount, likeAvailable: null,
     commentCount: spec.commentCount,
     tipBotCount: spec.tip.botCount, tipTotalCents: spec.tip.totalCents,
     tipGiftName: spec.tip.giftName, tipQty: spec.tip.mode === "gift" ? spec.tip.qty : 0,
@@ -6661,21 +6740,21 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
     : now + Math.min(windowMs, 60000 + Math.floor(Math.pow(rng(), 1.35) * windowMs)));
   const items = [];
   // 点赞：不同人机、排除已点赞与已计划未到达者（与自然人机不重复）。
-  const likers = shuffledBots(rng, post.user_id);
-  const available = new Set((await boostAvailableLikers(db, post)).map((p) => p.id));
-  const likeBots = likers.filter((p) => available.has(p.id)).slice(0, spec.likeCount);
+  const taken = await boostTakenLikers(db, post);
+  const likeBots = botPoolSample(rng, spec.likeCount + taken.size + 20, post.user_id)
+    .filter((p) => !taken.has(p.id)).slice(0, spec.likeCount);
   likeBots.forEach((bot, i) => items.push({
     id: `${requestId}:like:${i}`, botId: bot.id, kind: "like", scheduledAt: scheduledAt(),
   }));
   // 评论：人机随机分配；自定义逐条优先，不足用模板补。
-  const commentBots = shuffledBots(rng, post.user_id).slice(0, spec.commentCount);
+  const commentBots = shuffledBots(rng, post.user_id, Math.max(1, spec.commentCount));
   commentBots.forEach((bot, i) => items.push({
     id: `${requestId}:comment:${i}`, botId: bot.id, kind: "comment",
     text: spec.customComments[i] || botCommentText(rng), scheduledAt: scheduledAt(),
   }));
   // 打赏：拆分到多个人机不规则（礼物按件拆、自定义按 ¥0.5 单位拆）。
   if (spec.tip.mode !== "none") {
-    const tipBots = shuffledBots(rng, post.user_id).slice(0, spec.tip.botCount);
+    const tipBots = shuffledBots(rng, post.user_id, Math.max(1, spec.tip.botCount));
     const parts = splitBoostUnits(rng, spec.tip.qty, tipBots.length);
     tipBots.forEach((bot, i) => items.push({
       id: `${requestId}:tip:${i}`, botId: bot.id, kind: "tip",
