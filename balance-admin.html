@@ -98,6 +98,12 @@ details>div{padding-bottom:12px}
 .tune-presets button{flex:1 1 70px;width:auto;padding:10px 6px;font-size:14px}
 .tune-warn{color:#ffd0c7;font-size:13px;line-height:1.7;background:rgba(217,75,61,.16);border:1px solid rgba(255,154,138,.55);border-radius:12px;padding:11px 12px}
 @media(max-width:480px){.tune-row{grid-template-columns:74px 1fr 68px;gap:7px}}
+.zone-nav{position:sticky;top:0;z-index:50;display:flex;gap:7px;overflow-x:auto;padding:10px 2px;background:rgba(11,16,38,.94);backdrop-filter:blur(8px);scrollbar-width:none}
+.zone-nav::-webkit-scrollbar{display:none}
+.zone-nav button{flex:0 0 auto;width:auto;padding:10px 15px;border-radius:99px;background:rgba(255,255,255,.09);color:#dbe4ff;border:1px solid rgba(255,255,255,.22);font-size:14px;position:relative}
+.zone-nav button.on{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404;border-color:#ffd873}
+.zone-badge{display:inline-block;min-width:19px;padding:0 5px;margin-left:5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:950;line-height:19px;vertical-align:2px}
+section[data-zone].zone-off{display:none!important}
 </style>
 </head>
 <body>
@@ -113,6 +119,17 @@ details>div{padding-bottom:12px}
 </section>
 
 <main id="adminMain" class="hidden">
+<nav class="zone-nav" id="zoneNav" aria-label="后台分区">
+<button type="button" data-zone-btn="overview">📊 总览</button>
+<button type="button" data-zone-btn="users">👥 用户</button>
+<button type="button" data-zone-btn="funds">💰 资金<span class="zone-badge" id="zoneBadgeFunds" hidden>0</span></button>
+<button type="button" data-zone-btn="house">🐉 庄家运营</button>
+<button type="button" data-zone-btn="promo">🎁 活动</button>
+<button type="button" data-zone-btn="stage">🎭 大舞台/人机</button>
+<button type="button" data-zone-btn="avatar">🖼️ 头像审核<span class="zone-badge" id="zoneBadgeAvatar" hidden>0</span></button>
+<button type="button" data-zone-btn="support">💬 客服<span class="zone-badge" id="zoneBadgeSupport" hidden>0</span></button>
+<button type="button" data-zone-btn="system">⚙️ 系统</button>
+</nav>
 <section class="card">
 <div class="toolbar">
 <button class="subbtn" id="refreshBtn">刷新数据</button>
@@ -185,6 +202,7 @@ details>div{padding-bottom:12px}
 <div><label for="topupRef">转账单号（可选）</label><input id="topupRef" maxlength="60" placeholder="可选，便于对账"></div>
 <div><label for="topupNote">备注（可选）</label><input id="topupNote" maxlength="120" placeholder="可选"></div>
 </div>
+<label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" id="topupPromoSkip" style="width:auto">本次手动上分不触发新人首充赠送（默认触发，勾选后资格用掉不补发）</label>
 <button class="main" id="topupBtn" style="margin-top:16px">确认手动上分</button>
 <div class="muted" style="font-size:12px;margin-top:8px">手动上分计入充值统计（累计充值、合营存款与卡密充值同口径），有审计记录、不会重复到账。</div>
 </section>
@@ -320,6 +338,17 @@ details>div{padding-bottom:12px}
 </div>
 </div>
 </details>
+</section>
+
+<section class="card" id="promoCard">
+<h2>🎁 开业活动（2027-01-11 开业）</h2>
+<div class="muted" style="font-size:13px;line-height:1.7">新人首充：注册7天内首次充值每满¥100送¥18，封顶¥888，每账号一次；累计流水达赠送额5倍后才可兑换CG。开业签到：1月11-17日每日流水满¥100随机领¥1.8-8.8。</div>
+<div id="promoStats" style="margin-top:10px"><div class="empty">正在加载活动成本…</div></div>
+<div class="row" style="margin-top:12px">
+<button class="subbtn" id="promoFirstToggleBtn" type="button">首充活动：加载中…</button>
+<button class="subbtn" id="promoSigninToggleBtn" type="button">签到活动：加载中…</button>
+<button class="subbtn" id="promoRefreshBtn" type="button">刷新活动数据</button>
+</div>
 </section>
 
 <section class="card" id="stageAdminCard">
@@ -1108,6 +1137,7 @@ function renderRecordsLedgerUsers(data){
 
 function render(data){
   if(!data)return;
+  updateZoneBadges(data);
   renderTodosBrief(data);
   renderOverview(data);
   renderSlotRoom(data);
@@ -1130,6 +1160,7 @@ function showAdmin(data){
   loadHouseOps(null);
   loadStageAdmin(null);
   loadAnnouncement(null);
+  loadPromoAdmin();
 }
 async function check(){
   try{
@@ -1785,13 +1816,13 @@ $("topupBtn").onclick=async function(){
   var target=$("topupTarget").value.trim(),amount=$("topupAmount").value.trim(),
       channel=$("topupChannel").value.trim(),refNo=$("topupRef").value.trim(),note=$("topupNote").value.trim();
   if(!target||!amount){showMsg("请填写玩家和上分金额",true);return}
-  var key=JSON.stringify([target,amount,channel,refNo,note]);
+  var key=JSON.stringify([target,amount,channel,refNo,note,$("topupPromoSkip").checked]);
   if(!pendingTopup||pendingTopup.key!==key)pendingTopup={key:key,requestId:requestId()};
   if(!confirm("确认给 "+target+" 手动上分 ¥"+amount+"？\n计入充值统计，请核对转账已到账。"))return;
   var btn=this;setLoading(btn,true,"上分中…");
   try{
     var data=await api({action:"adjust",mode:"topup",username:target,amountYuan:amount,
-      channel:channel,refNo:refNo,note:note,requestId:pendingTopup.requestId});
+      channel:channel,refNo:refNo,note:note,promoSkip:$("topupPromoSkip").checked,requestId:pendingTopup.requestId});
     pendingTopup=null;render(data);
     showMsg((data.message||"上分成功")+(data.user?"："+data.user.username+" 当前余额 "+money(data.user.balanceCents):""));
     refreshListsAfterMutation();
@@ -1889,6 +1920,98 @@ $("cardCsvBtn").onclick=function(){
   a.download="sss-cards-"+(cardState.genBatch||"batch")+".csv";a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
 };
+
+
+/* ---------- 后台分区导航：只显示当前区，hash 记忆，待办红点 ---------- */
+var ADMIN_ZONES={
+ overview:["todoCard","overviewCard"],
+ users:["usersCard","userDetailCard","quotaCard"],
+ funds:["adjustCard","topupCard","cardsCard"],
+ house:["houseOpsCard","slotRoomCard","slotTuningCard","houseBankerCard"],
+ promo:["promoCard"],
+ stage:["announcementCard","stageAdminCard"],
+ avatar:["avatarReviewCard"],
+ support:[],
+ system:[]
+};
+function assignAdminZones(){
+ var byId={};
+ Object.keys(ADMIN_ZONES).forEach(function(zone){
+  ADMIN_ZONES[zone].forEach(function(id){byId[id]=zone;});
+ });
+ document.querySelectorAll("#adminMain > section.card").forEach(function(sec){
+  if(sec.id&&byId[sec.id]){sec.setAttribute("data-zone",byId[sec.id]);return;}
+  var text=(sec.querySelector("h2")||{}).textContent||"";
+  var zone="system";
+  if(text.indexOf("兑换申请")>=0)zone="funds";
+  else if(text.indexOf("管理员操作记录")>=0||text.indexOf("最近资金明细")>=0||text.indexOf("最近注册用户")>=0)zone="system";
+  else if(!text)zone="all"; /* 顶部工具栏/消息常显 */
+  sec.setAttribute("data-zone",zone);
+ });
+}
+function showAdminZone(zone){
+ if(zone==="support"){location.href="support-admin.html";return;}
+ if(!ADMIN_ZONES.hasOwnProperty(zone))zone="overview";
+ document.querySelectorAll("#adminMain > section.card[data-zone]").forEach(function(sec){
+  var z=sec.getAttribute("data-zone");sec.classList.toggle("zone-off",z!=="all"&&z!==zone);
+ });
+ document.querySelectorAll("[data-zone-btn]").forEach(function(b){
+  b.classList.toggle("on",b.getAttribute("data-zone-btn")===zone);
+ });
+ try{history.replaceState(null,"","#"+zone);}catch(e){}
+ window.scrollTo(0,0);
+}
+function setZoneBadge(id,n){
+ var el=$(id);if(!el)return;
+ el.hidden=!(Number(n)>0);el.textContent=Number(n||0);
+}
+function updateZoneBadges(data){
+ if(!data)return;
+ setZoneBadge("zoneBadgeFunds",data.pendingExchangeCount!==undefined?data.pendingExchangeCount:(data.overview||{}).pendingExchangeCount);
+ setZoneBadge("zoneBadgeAvatar",data.avatarPendingCount);
+ setZoneBadge("zoneBadgeSupport",data.supportUnreadCount);
+ if(data.promo)renderPromoAdmin(data.promo);
+}
+(function initAdminZones(){
+ assignAdminZones();
+ document.querySelectorAll("[data-zone-btn]").forEach(function(b){
+  b.onclick=function(){showAdminZone(b.getAttribute("data-zone-btn"));};
+ });
+ var initial=(location.hash||"").replace("#","");
+ showAdminZone(ADMIN_ZONES.hasOwnProperty(initial)?initial:"overview");
+})();
+
+/* ---------- 开业活动后台：开关 + 成本 ---------- */
+var promoAdminState={config:null};
+function renderPromoAdmin(promo){
+ if(!promo)return;
+ promoAdminState.config=promo.config||{};
+ var f=promo.firstRecharge||{},sg=promo.signin||{};
+ $("promoStats").innerHTML='<div class="stat-grid">'
+  +'<div class="stat"><div class="k">首充赠送总额</div><div class="v">'+money(f.bonusCents)+'</div></div>'
+  +'<div class="stat"><div class="k">首充赠送人数</div><div class="v">'+num(f.grantedUsers)+' 人</div></div>'
+  +'<div class="stat"><div class="k">签到发放总额</div><div class="v">'+money(sg.amountCents)+'</div></div>'
+  +'<div class="stat"><div class="k">活动总成本</div><div class="v">'+money(promo.totalCostCents)+'</div></div></div>'
+  +'<div class="muted" style="font-size:12.5px">首充判定 '+num(f.claims)+' 人（含不满100/过期/不赠）· 首充充值额 '+money(f.rechargeCents)
+  +' · 签到 '+num(sg.claims)+' 次 / '+num(sg.users)+' 人</div>';
+ $("promoFirstToggleBtn").textContent="首充活动："+(promoAdminState.config.firstRechargeEnabled?"开启中（点击关闭）":"已关闭（点击开启）");
+ $("promoSigninToggleBtn").textContent="签到活动："+(promoAdminState.config.signinEnabled?"开启中（点击关闭）":"已关闭（点击开启）");
+}
+async function loadPromoAdmin(){
+ try{var data=await api({action:"promoGet"});renderPromoAdmin(data.promo);}catch(e){}
+}
+async function togglePromoAdmin(key){
+ if(!promoAdminState.config)await loadPromoAdmin();
+ var patch={requestId:requestId()};
+ patch[key]=!(promoAdminState.config||{})[key];
+ try{
+  var data=await api(Object.assign({action:"promoSet"},patch));
+  renderPromoAdmin(data.promo);showMsg(data.message||"活动开关已保存");
+ }catch(e){showMsg(e.message,true);}
+}
+$("promoFirstToggleBtn").onclick=function(){togglePromoAdmin("firstRechargeEnabled");};
+$("promoSigninToggleBtn").onclick=function(){togglePromoAdmin("signinEnabled");};
+$("promoRefreshBtn").onclick=function(){loadPromoAdmin();};
 
 check();
 

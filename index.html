@@ -1002,6 +1002,26 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .slot-room-card{grid-column:1/-1}
 .wallet-split{margin-top:8px;font-size:11px;line-height:1.7;opacity:.95;font-variant-numeric:tabular-nums;word-break:break-all}
 .mine-wallet-split{margin:2px 0 12px;padding:10px 12px;border-radius:14px;background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.18);font-size:12px;line-height:1.8;color:#4c1d95;font-variant-numeric:tabular-nums;word-break:break-all}
+.promo-hero{background:linear-gradient(135deg,#7c1d3f,#b91c1c 55%,#d97706);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px;box-shadow:0 10px 24px rgba(185,28,28,.3)}
+.promo-hero h3{margin:0 0 6px;font-size:21px}
+.promo-count{font-size:15px;font-weight:900;background:rgba(0,0,0,.25);display:inline-block;padding:5px 12px;border-radius:99px;margin-top:6px}
+.promo-card{background:#fff;border:1px solid #f0e6ff;border-radius:16px;padding:15px;margin-bottom:11px;box-shadow:0 4px 14px rgba(80,40,140,.07)}
+.promo-card h4{margin:0 0 7px;font-size:16px;color:#3b1d5e}
+.promo-card p{margin:0;font-size:12.5px;color:#6b5d87;line-height:1.75}
+.promo-prog{height:9px;background:#f1eaff;border-radius:99px;overflow:hidden;margin:9px 0 5px}
+.promo-prog i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#ef4444);border-radius:99px}
+.wallet-total{background:linear-gradient(135deg,#4c1d95,#7c3aed 60%,#db2777);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px}
+.wallet-total .v{font-size:29px;font-weight:950}
+.wallet-bar{display:flex;height:11px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.25);margin:11px 0 7px}
+.wallet-bar i{display:block;height:100%}
+.venue-wallet{background:#fff;border:1px solid #f0e6ff;border-radius:16px;padding:14px;margin-bottom:10px}
+.venue-wallet .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.venue-wallet .bal{font-size:19px;font-weight:950;color:#3b1d5e}
+.venue-wallet .acts{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
+.venue-wallet .acts button{flex:1 1 62px;padding:9px 4px;border-radius:11px;border:1px solid #e4d7ff;background:#faf7ff;font-weight:850;font-size:12.5px;color:#5b21b6}
+.wallet-row{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f4effc;font-size:12.5px;color:#5a4a7a}
+.wallet-quick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:12px}
+.wallet-quick button{padding:11px 2px;border-radius:13px;border:1px solid #e4d7ff;background:#fff;font-weight:850;font-size:12px;color:#5b21b6}
 #venueBall{position:fixed;right:8px;bottom:92px;z-index:950;width:60px;height:60px;border-radius:50%;border:2px solid rgba(255,209,92,.85);background:radial-gradient(circle at 35% 28%,#8b5cf6,#4c1d95 68%,#2e1065);color:#fff;box-shadow:0 10px 24px rgba(30,10,60,.5);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px;box-sizing:border-box;font-family:inherit}
 #venueBall[hidden]{display:none}
 #venueBall .vb-name{font-size:11px;font-weight:900;line-height:1.1;white-space:nowrap}
@@ -1165,7 +1185,8 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
 </div>
-<div class="grid-menu" style="grid-template-columns:repeat(3,1fr);margin-top:8px">
+<div class="grid-menu" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
+<button class="gm" id="gmPromo"><i>🎁</i>优惠活动</button>
 <button class="gm" id="gmPartner"><i>🤝</i>合营模式</button>
 <button class="gm" id="gmSupport"><i>🎁</i>58扶持</button>
 <button class="gm" id="gmCs"><i>💬</i>客服<span class="cs-badge" id="csBadgeHome" hidden>0</span></button>
@@ -1423,6 +1444,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button id="mySecurity"><span class="ic">🛡</span>安全设置</button>
 </div>
 <div class="my-list">
+<button class="my-row" id="myPromo"><span class="ic">🎁</span>优惠活动<span class="tag">首充送18</span><span class="arr">›</span></button>
 <button class="my-row" id="myProfile"><span class="ic">👤</span>个人资料 / 我的主页<span class="tag">昵称·头像</span><span class="arr">›</span></button>
 <button class="my-row" id="mySupport"><span class="ic">🎁</span>扶持计划<span class="arr">›</span></button>
 <button class="my-row" id="myRebate"><span class="ic">💸</span>自身返点<span class="arr">›</span></button>
@@ -1474,6 +1496,14 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div id="historyList" style="font-size:12.5px;color:#6b5d87">登录后查看记录</div>
 <button class="btn sec" id="historyMore" style="margin-top:12px" hidden>加载更多</button>
 </div>
+</section>
+<section id="tab-promo" hidden>
+<div class="pp-head"><button class="pp-back" id="promoBack">← 返回</button><div class="pp-title">🎁 优惠活动</div></div>
+<div id="promoBody"><div class="pp-empty">加载中…</div></div>
+</section>
+<section id="tab-wallet" hidden>
+<div class="pp-head"><button class="pp-back" id="walletBack">← 返回</button><div class="pp-title">👛 我的钱包</div></div>
+<div id="walletBody"><div class="pp-empty">加载中…</div></div>
 </section>
 <section id="tab-vip" hidden>
 <div class="pp-page">
@@ -3079,9 +3109,9 @@ function renderOrders(){
  }).join("");
 }
 function showTab(name){
- ["home","game","stage","recharge","mine","support","partner","cs","vip"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ ["home","game","stage","recharge","mine","support","partner","cs","vip","promo","wallet"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
- var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式",cs:"客服",vip:"VIP特权"};
+ var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式",cs:"客服",vip:"VIP特权",promo:"优惠活动",wallet:"我的钱包"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
  if(name==="game"){renderSlotRoom();refreshServerState(false);}
  if(name==="stage"){loadStage(true);}
@@ -3090,6 +3120,7 @@ function showTab(name){
  if(name==="partner"){loadPartner(true);}
  if(name==="cs"){csOpen();}else{csStopPoll();}
  if(name==="vip"){loadVip();}
+ if(name==="promo"||name==="wallet"){loadPromoWallet();}
 }
 function savedInviteCode(){
  try{
@@ -7462,13 +7493,186 @@ function openSecurity(){
  var b=$("secBindCg");if(b)b.onclick=function(){$("mask").hidden=true;openBindCg();};
  var c=$("secCs");if(c)c.onclick=function(){$("mask").hidden=true;showTab("cs");};
 }
+
+/* ================= 开业活动 + 我的钱包 ================= */
+var PromoWalletState={data:null,loading:false,busy:false};
+var WALLET_COLORS={main:"#fbbf24",cjb:"#f472b6",live:"#38bdf8",qipai:"#34d399",lottery:"#a78bfa",pilot:"#fb923c"};
+var LEDGER_LABELS={redeem:"卡密/手动充值",promo_first_recharge:"新人首充赠送",promo_signin:"开业签到奖励",
+ venue_transfer_in:"转入场馆",venue_transfer_out:"场馆转回主余额",exchange_request:"兑换CG扣款",
+ gift_tip:"礼物打赏",gift_tip_received:"收到礼物打赏",admin_grant:"管理员下发",admin_deduct:"管理员扣减",
+ vip_reward:"VIP奖励",rebate:"返水",support58:"58扶持"};
+async function loadPromoWallet(){
+ if(PromoWalletState.loading)return;
+ if(!isLoggedIn()){
+  $("promoBody").innerHTML='<div class="pp-empty">登录后查看活动资格与签到<br><br><button class="btn" onclick="openRegister()">注册 / 登录</button></div>';
+  $("walletBody").innerHTML='<div class="pp-empty">登录后查看钱包</div>';
+  return;
+ }
+ PromoWalletState.loading=true;
+ try{
+  var data=await apiRequest("/api/promo",{method:"GET"});
+  PromoWalletState.data=data;
+  if(data.wallet&&data.wallet.wallets){ServerState.wallets=normalizeWallets(data.wallet.wallets);renderWalletBreakdown();}
+  renderPromo();renderWalletPage();
+ }catch(e){
+  $("promoBody").innerHTML='<div class="pp-empty">活动加载失败：'+esc(e.message||"请稍后再试")+'</div>';
+  $("walletBody").innerHTML='<div class="pp-empty">钱包加载失败：'+esc(e.message||"请稍后再试")+'</div>';
+ }finally{PromoWalletState.loading=false;}
+}
+function promoCountdownText(p){
+ if(!p)return "";
+ if(p.phase==="countdown"){
+  var ms=Math.max(0,p.openingAtMs-Date.now());
+  var d=Math.floor(ms/86400000),h=Math.floor(ms%86400000/3600000),m=Math.floor(ms%3600000/60000);
+  return "🎉 2027年1月11日盛大开业 · 倒计时 "+d+"天"+h+"小时"+m+"分";
+ }
+ if(p.phase==="celebration")return "🎉 开业庆典进行中 · 活动至1月18日";
+ return "开业活动已结束 · 更多优惠敬请期待";
+}
+function renderPromo(){
+ var d=PromoWalletState.data;if(!d)return;
+ var p=d.promo||{},f=p.firstRecharge||{},sg=p.signin||{};
+ var firstHtml="";
+ if(f.claimed&&f.bonusCents>0){
+  var pct=f.turnoverRequiredCents?Math.min(100,Math.floor(f.turnoverCents*100/f.turnoverRequiredCents)):100;
+  firstHtml='<p>✅ 首充赠送 <b>'+esc(fmtCents(f.bonusCents))+'</b> 已到账（首充 '+esc(fmtCents(f.rechargeCents))+'）。</p>'
+   +(f.exchangeLocked
+     ?'<div class="promo-prog"><i style="width:'+pct+'%"></i></div><p>兑换解锁流水 '+esc(fmtCents(f.turnoverCents))+' / '+esc(fmtCents(f.turnoverRequiredCents))+'，还差 '+esc(fmtCents(f.turnoverRemainingCents))+'（累计流水达赠送额5倍后可兑换CG）</p>'
+     :'<p>🎉 流水已达标，赠送金额可正常兑换 CG。</p>');
+ }else if(f.eligible){
+  var days=Math.floor(f.remainingMs/86400000),hours=Math.floor(f.remainingMs%86400000/3600000);
+  firstHtml='<p>注册7天内<b>首次充值</b>，每满 ¥100 多送 ¥18，最高送 ¥888！<br>资格剩余：<b>'+days+'天'+hours+'小时</b>（充100送18 · 充500送90 · 充1000送180）</p>'
+   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" style="flex:1" onclick="showTab(\'recharge\')">立即首充</button></div>'
+   +'<p style="margin-top:8px">赠送需累计流水达赠送额5倍后才可兑换CG，每账号限一次。</p>';
+ }else if(!f.enabled){
+  firstHtml='<p>首充活动暂未开启，敬请期待。</p>';
+ }else{
+  firstHtml='<p>该账号已不符合新人首充资格（已充值过或超过注册7天）。</p>';
+ }
+ var signHtml="";
+ if(!sg.enabled)signHtml='<p>签到活动暂未开启。</p>';
+ else if(sg.claimedToday)signHtml='<p>✅ 今日已签到，获得 <b>'+esc(fmtCents(sg.todayAmountCents))+'</b>。已累计签到 '+(sg.claimedDates||[]).length+' 天，共 '+esc(fmtCents(sg.totalCents))+'。</p>';
+ else if(sg.inPeriod){
+  signHtml='<p>开业签到 1月11日-1月17日，每日随机 ¥1.8-8.8。<br>今日流水 '+esc(fmtCents(sg.todayTurnoverCents))+' / ¥100.00'+(sg.todayTurnoverCents>=sg.turnoverRequiredCents?"，已达标！":"，还差 "+esc(fmtCents(sg.turnoverRequiredCents-sg.todayTurnoverCents)))+'</p>'
+   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" id="promoSigninBtn" style="flex:1">立即签到</button></div>';
+ }else signHtml='<p>1月11日-1月17日开业签到，每日流水满 ¥100 随机领 ¥1.8-8.8，记得开业来签！</p>';
+ $("promoBody").innerHTML=
+  '<div class="promo-hero"><h3>SSS娱乐 · 开业庆典</h3><div>真人龙虎百家乐 · 老虎机 · 飞行员 · 28 · 棋牌</div>'
+  +'<span class="promo-count" id="promoCountdown">'+esc(promoCountdownText(p))+'</span></div>'
+  +'<div class="promo-card"><h4>🎁 新人首充 · 每100送18</h4>'+firstHtml+'</div>'
+  +'<div class="promo-card"><h4>📅 开业7天签到</h4>'+signHtml+'</div>'
+  +'<div class="promo-card"><h4>🤝 邀请好友 · 合营返水</h4><p>邀请好友注册绑定下级：自身流水返水0.9% + 下级流水返水0.4%，还有58扶持赠送名额。</p>'
+  +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'partner\')">合营模式</button><button class="btn sec" style="flex:1" onclick="showTab(\'support\')">58扶持</button></div></div>'
+  +'<div class="promo-card"><h4>🎭 大舞台晒单</h4><p>晒出你的爆奖截图，赢打赏礼物（槟榔/芙蓉王/中华…），评论区置顶打赏榜等你上榜。</p>'
+  +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'stage\')">去大舞台</button></div></div>'
+  +'<div class="promo-card"><h4>🛟 亏损救援 · 共享奖金</h4><p>老虎机累计净输每满 ¥5,000 排队一次救援补偿；全员共享奖金池累计净输达 ¥250,000 瓜分 ¥100,000。</p>'
+  +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'game\')">去游戏</button></div></div>'
+  +'<div class="promo-card"><h4>♛ VIP特权 · 每日返水</h4><p>VIP晋级奖+每月8/18日月礼，流水越高等级越高；每日返水自动结算到账。</p>'
+  +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'vip\')">VIP特权</button></div></div>';
+ var sb=$("promoSigninBtn");
+ if(sb)sb.onclick=async function(){
+  if(PromoWalletState.busy)return;PromoWalletState.busy=true;sb.disabled=true;
+  try{
+   var data=await apiRequest("/api/promo",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action:"signin"})});
+   PromoWalletState.data={promo:data.promo,wallet:data.wallet};
+   applyServerState(data);renderPromo();renderWalletPage();
+   toast("签到成功","+"+fmtCents(data.amountCents)+" 已到账",2800);
+  }catch(e){toast("签到失败",e.message||"请稍后再试",3000);sb.disabled=false;}
+  finally{PromoWalletState.busy=false;}
+ };
+}
+function renderWalletPage(){
+ var d=PromoWalletState.data;if(!d||!d.wallet)return;
+ var w=d.wallet.wallets||{mainCents:0,totalCents:0,venues:{}};
+ var total=Math.max(0,Number(w.totalCents||0));
+ var parts=[{key:"main",name:"主余额",bal:Number(w.mainCents||0)}].concat(VENUE_KEYS.map(function(k){
+  return {key:k,name:VENUE_DEFS[k].name,bal:Number((w.venues[k]||{}).balanceCents||0)};
+ }));
+ var bar=parts.map(function(x){
+  var pct=total>0?Math.max(0,x.bal*100/total):0;
+  return '<i style="width:'+pct+'%;background:'+WALLET_COLORS[x.key]+'"></i>';
+ }).join("");
+ var legend=parts.map(function(x){
+  return '<span style="margin-right:10px"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:'+WALLET_COLORS[x.key]+'"></i> '+esc(x.name)+' '+esc(fmtCents(x.bal))+'</span>';
+ }).join("");
+ var f=d.wallet.firstRecharge||{};
+ var venueCards=VENUE_KEYS.map(function(k){
+  var t=(d.wallet.venueToday||{})[k]||{netCents:0,betCents:0};
+  var net=Number(t.netCents||0);
+  return '<div class="venue-wallet"><div class="top"><b>'+esc(VENUE_DEFS[k].name)+'</b>'
+   +'<span style="font-size:11.5px;color:'+(net>0?"#16a34a":net<0?"#dc2626":"#8a839e")+'">今日盈亏 '+(net>0?"+":"")+esc(fmtCents(net))+'</span></div>'
+   +'<div class="bal">'+esc(fmtCents((w.venues[k]||{}).balanceCents||0))+'</div>'
+   +'<div class="acts"><button data-wallet-in="'+k+'">转入</button><button data-wallet-out="'+k+'">转出</button>'
+   +'<button data-wallet-allout="'+k+'">全部转回</button><button data-wallet-go="'+k+'">进入游戏</button></div></div>';
+ }).join("");
+ var ledger=(d.wallet.recentLedger||[]).map(function(r){
+  var amt=Number(r.amountCents||0);
+  return '<div class="wallet-row"><span>'+esc(LEDGER_LABELS[r.type]||r.type)
+   +'<br><small style="color:#9a8fb5">'+esc(new Date(r.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</small></span>'
+   +'<b style="color:'+(amt>=0?"#16a34a":"#dc2626")+'">'+(amt>=0?"+":"")+esc(fmtCents(amt))+'</b></div>';
+ }).join("")||'<div class="pp-empty">暂无资产变动</div>';
+ var pending=(d.wallet.exchangeRequests||[]).filter(function(r){return r.status==="pending";});
+ $("walletBody").innerHTML=
+  '<div class="wallet-total"><div style="font-size:12px;opacity:.9">账户总资产</div><div class="v">'+esc(fmtCents(total))+'</div>'
+  +'<div class="wallet-bar">'+bar+'</div><div style="font-size:11.5px;line-height:1.9">'+legend+'</div>'
+  +'<div style="font-size:12px;margin-top:6px">主余额 <b>'+esc(fmtCents(w.mainCents))+'</b>（充值/兑换/打赏走主余额）</div></div>'
+  +(f.claimed&&f.bonusCents>0?'<div class="promo-card"><h4>🎁 首充赠送进度</h4><p>赠送 '+esc(fmtCents(f.bonusCents))
+    +(f.exchangeLocked?' · 兑换解锁流水 '+esc(fmtCents(f.turnoverCents))+' / '+esc(fmtCents(f.turnoverRequiredCents))+'，还差 '+esc(fmtCents(f.turnoverRemainingCents)):' · 已解锁兑换')+'</p></div>':"")
+  +'<div class="wallet-quick"><button onclick="showTab(\'recharge\')">💳 充值</button>'
+  +'<button onclick="showTab(\'mine\');setTimeout(function(){scrollMineTo(\'exchangePanel\')},60)">🪙 兑换</button>'
+  +'<button onclick="showTab(\'mine\');setHistoryType(\'game\');setTimeout(function(){scrollMineTo(\'historyPanel\')},60)">🧾 流水</button>'
+  +'<button onclick="showTab(\'mine\');setHistoryType(\'ledger\');setTimeout(function(){scrollMineTo(\'historyPanel\')},60)">📒 明细</button>'
+  +'<button onclick="showTab(\'partner\')">💸 返水</button></div>'
+  +venueCards
+  +(pending.length?'<div class="promo-card"><h4>⏳ 待处理兑换 '+pending.length+' 笔</h4><p>管理员发放后状态自动更新，可在「我的-兑换记录」查看。</p></div>':"")
+  +'<div class="promo-card"><h4>最近资产变动</h4>'+ledger+'</div>';
+ document.querySelectorAll("[data-wallet-in]").forEach(function(b){b.onclick=function(){walletTransferSheet(b.getAttribute("data-wallet-in"),"in");};});
+ document.querySelectorAll("[data-wallet-out]").forEach(function(b){b.onclick=function(){walletTransferSheet(b.getAttribute("data-wallet-out"),"out");};});
+ document.querySelectorAll("[data-wallet-allout]").forEach(function(b){b.onclick=function(){walletTransfer(b.getAttribute("data-wallet-allout"),"transferOut",null);};});
+ document.querySelectorAll("[data-wallet-go]").forEach(function(b){b.onclick=function(){showTab("game");};});
+}
+function walletTransferSheet(venue,dir){
+ var w=PromoWalletState.data.wallet.wallets;
+ var avail=dir==="in"?Number(w.mainCents||0):Number((w.venues[venue]||{}).balanceCents||0);
+ openSheet((dir==="in"?"转入":"转出")+" · "+VENUE_DEFS[venue].name,
+  '<div style="font-size:13px;color:#5a4a7a;line-height:1.8">可用：<b>'+esc(fmtCents(avail))+'</b>'
+  +(dir==="out"?'<br>有未结算注单时不可转出，结算后重试。':"")+'</div>'
+  +'<input class="input" id="walletAmt" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="输入金额（元）" style="margin-top:10px">'
+  +'<div class="row" style="gap:8px;margin-top:12px"><button class="btn ok" id="walletAmtOk" style="flex:1">确认'+(dir==="in"?"转入":"转出")+'</button>'
+  +'<button class="btn sec" id="walletAmtAll" style="flex:1">全部'+(dir==="in"?"转入":"转回")+'</button></div>');
+ $("walletAmtOk").onclick=function(){
+  var yuan=Number($("walletAmt").value||0);
+  if(!(yuan>0)){toast("请输入金额");return;}
+  $("mask").hidden=true;
+  walletTransfer(venue,dir==="in"?"transferIn":"transferOut",Math.round(yuan*100));
+ };
+ $("walletAmtAll").onclick=function(){
+  $("mask").hidden=true;
+  walletTransfer(venue,dir==="in"?"transferIn":"transferOut",null);
+ };
+}
+async function walletTransfer(venue,action,amountCents){
+ if(PromoWalletState.busy)return;PromoWalletState.busy=true;
+ try{
+  await venueApi(action,venue,amountCents===null?undefined:amountCents);
+  toast(action==="transferIn"?"转入成功":"转回主余额成功");
+  await loadPromoWallet();
+ }catch(e){toast("转账失败",e.message||"请稍后再试",3200);}
+ finally{PromoWalletState.busy=false;}
+}
+
 (function bindMine(){
  var on=function(id,fn){var el=$(id);if(el)el.onclick=fn;};
  on("mineVipBtn",function(){showTab("vip");});
  on("vipBack",function(){showTab("mine");});
  on("mineInviteBtn",function(){scrollMineTo("referralPanel");});
  on("mineRefresh",function(){refreshServerState(true);toast("已刷新");});
- on("myWallet",function(){showTab("recharge");});
+ on("myWallet",function(){if(requireLogin())showTab("wallet");});
+ on("myPromo",function(){showTab("promo");});
+ on("gmPromo",function(){showTab("promo");});
+ on("promoBack",function(){showTab("mine");});
+ on("walletBack",function(){showTab("mine");});
  on("myDetail",function(){setHistoryType("ledger");scrollMineTo("historyPanel");});
  on("myBets",function(){setHistoryType("game");scrollMineTo("historyPanel");});
  on("mySecurity",openSecurity);
@@ -8445,6 +8649,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-bot-boost";</script>
+<script>window.SSS_BUILD="20270102-opening-wallet";</script>
 </body>
 </html>
