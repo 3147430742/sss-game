@@ -182,7 +182,29 @@ export async function verifyPassword(password, stored) {
 // 背景（20270102-admin-fix）：旧版每次冷启动 1 batch + 40 次 PRAGMA + 索引/回填/种子
 // ≈50 queries，撞 D1 免费版每 invocation 50 queries 上限，实际请求成第 51 个被拒，
 // 全站 DB 接口 HTTP500。新增迁移时必须 bump 此版本，并把新列加进 COLUMN_MIGRATIONS。
-const SCHEMA_VERSION = "20270102-admin-fix-1";
+const SCHEMA_VERSION = "20270102-admin-fix2-1";
+
+// 故障隔离执行一批语句：分块 batch（每块计 1 query），块失败则逐条容错。
+// 背景（admin-fix2）：老库存在重复 cg_address_key='' 时，最终 batch 里
+// CREATE UNIQUE INDEX 失败导致整批回滚、schema_version 标记永不写入，
+// 每次冷启动重跑完整迁移并抛错，全站 DB 接口 500。单条索引/种子失败
+// 绝不能阻断标记与请求；失败清单返回给调用方决定是否写标记。
+async function runBatchTolerant(db, stmts, chunkSize = 25) {
+  const failures = [];
+  for (let i = 0; i < stmts.length; i += chunkSize) {
+    const chunk = stmts.slice(i, i + chunkSize);
+    try {
+      await db.batch(chunk);
+    } catch {
+      for (const stmt of chunk) {
+        try { await stmt.run(); } catch (error) {
+          failures.push({ sql: String(stmt.sql || "").slice(0, 80), message: String(error?.message || error).slice(0, 160) });
+        }
+      }
+    }
+  }
+  return failures;
+}
 const COLUMN_MIGRATIONS = [
   ["redeemed_cards", "user_id", "TEXT"],
   ["redeemed_cards", "balance_after_cents", "INTEGER"],
@@ -237,7 +259,7 @@ export async function ensureSchema(db) {
           .first();
         if (marker?.value === SCHEMA_VERSION) return;
       } catch { /* app_settings 尚未建表，走完整初始化 */ }
-      await db.batch([
+      const coreStmts = [
         db.prepare(`CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY,
           username TEXT NOT NULL,
@@ -933,33 +955,38 @@ export async function ensureSchema(db) {
           claim_id TEXT NOT NULL,
           created_at INTEGER NOT NULL
         )`),
-      ]);
+      ];
+      // 核心建表分块容错：单条失败（如老表缺列导致索引失败）不整批回滚。
+      let failures = await runBatchTolerant(db, coreStmts);
 
-      // 列迁移：PRAGMA 一次 batch 查全部表（计 1 query），缺列 ALTER 一次 batch。
+      // 列迁移：PRAGMA 一次 batch 查全部表（计 1 query），缺列 ALTER 分块容错。
       const migTables = [...new Set(COLUMN_MIGRATIONS.map(([t]) => t))];
       const pragmaResults = await db.batch(
         migTables.map((t) => db.prepare(`PRAGMA table_info(${t})`)),
       );
       const existing = new Set();
       migTables.forEach((t, i) => {
-        for (const row of pragmaResults[i]?.results || []) existing.add(`${t}.${row.name}`);
+        for (const row of pragmaResults[i]?.results || []) {
+          const name = row?.name ?? row?.[1];
+          if (name) existing.add(`${t}.${name}`);
+        }
       });
       const missingCols = COLUMN_MIGRATIONS.filter(([t, c]) => !existing.has(`${t}.${c}`));
       if (missingCols.length) {
-        try {
-          await db.batch(missingCols.map(([t, c, d]) =>
-            db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`)));
-        } catch {
-          // 并发 isolate 可能已加列：逐条容错重试，重复列忽略。
-          for (const [t, c, d] of missingCols) {
-            try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`).run(); } catch { /* 已存在 */ }
-          }
-        }
+        // 并发 isolate 可能已加列：重复列逐条容错忽略，不计入 failures。
+        await runBatchTolerant(db, missingCols.map(([t, c, d]) =>
+          db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`)), 20);
       }
-      await backfillUids(db);
-      // 索引 + 种子设置 + 版本标记一次 batch（计 1 query）。
+      // 列补齐后重试核心失败项（多为索引引用新列）；仍失败则不写标记，
+      // 下次 invocation 继续重试，但本次请求照常放行（已有表可用）。
+      if (failures.length) {
+        const retry = await runBatchTolerant(db, coreStmts);
+        failures = retry;
+      }
+      const backfillDone = await backfillUids(db);
+      // 索引 + 种子设置分块容错；版本标记单独最后写，绝不与索引同批。
       const nowMs = String(Date.now());
-      await db.batch([
+      const finalFailures = await runBatchTolerant(db, [
         db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cg_address_key ON users(cg_address_key)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)"),
         db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL"),
@@ -975,10 +1002,17 @@ export async function ensureSchema(db) {
           .bind(nowMs),
         db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('referral_started_at', ?)")
           .bind(nowMs),
-        db.prepare(`INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
-          .bind(SCHEMA_VERSION),
       ]);
+      // 全部成功、或仅索引类失败（如重复 cg_address_key='' 使唯一索引建不了，
+      // 应用层仍查唯一性）才写标记走快路径；建表/种子失败不写标记、
+      // 下次重试迁移。无论哪种都不抛错阻断请求。
+      const indexOnly = [...failures, ...finalFailures]
+        .every((f) => /UNIQUE constraint|already exists|no such column/i.test(f.message));
+      if (indexOnly && backfillDone) {
+        await db.prepare(`INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+          .bind(SCHEMA_VERSION).run();
+      }
     })().catch((error) => {
       schemaPromises.delete(db);
       throw error;
@@ -3355,24 +3389,30 @@ export async function allocateUid(db, excludeUid = null) {
 }
 
 async function backfillUids(db) {
+  // 每 invocation 最多补 12 个（约 24 query），避免缺 uid 用户多时
+  // 撞 50 query 上限且 catch 吞错狂重试；未补完返回 false 不写标记，
+  // 后续 invocation 继续补，请求本身不阻断。
+  const CAP = 12;
   const missing = await db
-    .prepare("SELECT id FROM users WHERE uid IS NULL OR uid = '' ORDER BY created_at ASC LIMIT 5000")
+    .prepare(`SELECT id FROM users WHERE uid IS NULL OR uid = '' ORDER BY created_at ASC LIMIT ${CAP + 1}`)
     .all();
-  for (const row of missing?.results || []) {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+  const rows = missing?.results || [];
+  for (const row of rows.slice(0, CAP)) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
         const uid = await allocateUid(db);
-        const result = await db
+        await db
           .prepare("UPDATE users SET uid = ? WHERE id = ? AND (uid IS NULL OR uid = '')")
           .bind(uid, row.id)
           .run();
-        if (changes(result) === 1) break;
-        break; // 已被其他实例补发
-      } catch {
+        break; // 已补发或已被其他实例补发
+      } catch (error) {
+        if (/too many/i.test(String(error?.message || error))) throw error;
         // UID 唯一冲突时换一个重试。
       }
     }
   }
+  return rows.length <= CAP;
 }
 
 export function shanghaiDateKey(timestamp) {
