@@ -317,6 +317,40 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_announcement_audit_time ON announcement_audit(created_at DESC)"),
+        // 自有卡密（替代 T3）：服务器只存 SHA256 哈希，生成时明文仅当次返回后台。
+        db.prepare(`CREATE TABLE IF NOT EXISTS own_cards (
+          id TEXT PRIMARY KEY,
+          code_hash TEXT NOT NULL UNIQUE,
+          tail TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          total_uses INTEGER NOT NULL CHECK (total_uses > 0),
+          remaining_uses INTEGER NOT NULL CHECK (remaining_uses >= 0),
+          status TEXT NOT NULL DEFAULT 'active',
+          batch_id TEXT NOT NULL,
+          note TEXT,
+          last_request_id TEXT,
+          created_at INTEGER NOT NULL,
+          voided_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_own_cards_batch ON own_cards(batch_id, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_own_cards_status ON own_cards(status, amount_cents, created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS own_card_redemptions (
+          id TEXT PRIMARY KEY,
+          card_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          remaining_after INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_own_card_redemptions_card ON own_card_redemptions(card_id, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_own_card_redemptions_time ON own_card_redemptions(created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS own_card_audit (
+          id TEXT PRIMARY KEY,
+          action TEXT NOT NULL,
+          batch_id TEXT,
+          detail_json TEXT,
+          created_at INTEGER NOT NULL
+        )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS admin_sessions (
           token_hash TEXT PRIMARY KEY,
           expires_at INTEGER NOT NULL,
@@ -4210,4 +4244,229 @@ export async function stageAdminDelete(db, kind, targetId, requestId) {
     return { ok: true };
   }
   return { error: apiError("BAD_ACTION", "请求类型不正确", 400) };
+}
+
+
+// ================= 自有卡密（替代 T3） =================
+// 卡号 SSS-面额-XXXX-XXXX-XXXX-XXXX，随机段 16 位高熵（去易混字符），
+// 服务器只存 SHA256(规范化卡号)；充值 ledger type='redeem'，与原充值同口径
+// （进合营存款/累计充值/自动奖励统计）。手动上分同样记 redeem（见 admin.js）。
+const OWN_CARD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+export function normalizeOwnCardCode(code) {
+  return String(code || "").toUpperCase().replace(/[\s-]/g, "");
+}
+function ownCardRandomSegment() {
+  const bytes = randomBytes(16);
+  let out = "";
+  for (let i = 0; i < 16; i++) out += OWN_CARD_ALPHABET[bytes[i] % OWN_CARD_ALPHABET.length];
+  return out;
+}
+export async function generateOwnCards(db, { amountYuan, uses, count, note, requestId }) {
+  const amount = Number(amountYuan);
+  const useCount = Number(uses);
+  const n = Number(count);
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000) {
+    return { error: apiError("BAD_AMOUNT", "面额需为 1~100000 的整数元", 400) };
+  }
+  if (!Number.isInteger(useCount) || useCount < 1 || useCount > 100) {
+    return { error: apiError("BAD_USES", "每卡次数需为 1~100 的整数", 400) };
+  }
+  if (!Number.isInteger(n) || n < 1 || n > 1000) {
+    return { error: apiError("BAD_COUNT", "生成数量需为 1~1000 的整数", 400) };
+  }
+  if (!validRequestId(requestId)) {
+    return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  }
+  const cleanNote = String(note || "").trim().slice(0, 80);
+  const now = Date.now();
+  const batchId = "B" + new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "")
+    + "-" + Array.from(randomBytes(3), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const auditId = `own-card-gen:${requestId}`;
+  const existing = await db.prepare("SELECT id FROM own_card_audit WHERE id = ?").bind(auditId).first();
+  if (existing) {
+    return { error: apiError("DUPLICATE_GENERATE", "这批卡已生成过，卡密明文只显示一次、无法找回；如未保存请作废该批后重新生成", 409) };
+  }
+  const cards = [];
+  const seen = new Set();
+  while (cards.length < n) {
+    const seg = ownCardRandomSegment();
+    const code = `SSS-${amount}-${seg.slice(0, 4)}-${seg.slice(4, 8)}-${seg.slice(8, 12)}-${seg.slice(12, 16)}`;
+    const hash = await sha256Hex(normalizeOwnCardCode(code));
+    if (seen.has(hash)) continue;
+    seen.add(hash);
+    cards.push({ code, hash, tail: seg.slice(12, 16) });
+  }
+  const statements = [
+    db.prepare("INSERT INTO own_card_audit (id, action, batch_id, detail_json, created_at) VALUES (?, 'generate', ?, ?, ?)")
+      .bind(auditId, batchId, JSON.stringify({ amountYuan: amount, uses: useCount, count: n, note: cleanNote }), now),
+  ];
+  for (const c of cards) {
+    statements.push(
+      db.prepare(`INSERT INTO own_cards
+        (id, code_hash, tail, amount_cents, total_uses, remaining_uses, status, batch_id, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`)
+        .bind(`card:${c.hash.slice(0, 24)}`, c.hash, c.tail, amount * 100, useCount, useCount, batchId, cleanNote, now),
+    );
+  }
+  await db.batch(statements);
+  return {
+    ok: true, batchId, amountYuan: amount, uses: useCount, count: n, note: cleanNote,
+    codes: cards.map((c) => c.code),
+  };
+}
+
+export async function ownCardsAdminData(db, opts = {}) {
+  const page = Math.max(1, Math.min(10000, Math.floor(Number(opts.page) || 1)));
+  const pageSize = 50;
+  const status = ["active", "used", "void"].includes(opts.status) ? opts.status : "";
+  const batchId = String(opts.batchId || "").trim().slice(0, 40);
+  const amountYuan = Number(opts.amountYuan);
+  const where = [];
+  const binds = [];
+  if (status === "active") where.push("status = 'active' AND remaining_uses > 0");
+  if (status === "used") where.push("status = 'active' AND remaining_uses = 0");
+  if (status === "void") where.push("status = 'void'");
+  if (batchId) { where.push("batch_id = ?"); binds.push(batchId); }
+  if (Number.isInteger(amountYuan) && amountYuan > 0) { where.push("amount_cents = ?"); binds.push(amountYuan * 100); }
+  const whereSql = where.length ? "WHERE " + where.join(" AND ") : "";
+  const [stats, totalRow, list, batches, records] = await db.batch([
+    db.prepare(`SELECT
+      SUM(CASE WHEN status='active' AND remaining_uses>0 THEN 1 ELSE 0 END) AS unused_count,
+      SUM(CASE WHEN status='active' AND remaining_uses=0 THEN 1 ELSE 0 END) AS used_count,
+      SUM(CASE WHEN status='void' THEN 1 ELSE 0 END) AS void_count,
+      COALESCE(SUM(CASE WHEN status='active' THEN remaining_uses*amount_cents ELSE 0 END),0) AS remaining_value_cents,
+      COUNT(*) AS total_count
+      FROM own_cards`),
+    db.prepare(`SELECT COUNT(*) AS n FROM own_cards ${whereSql}`).bind(...binds),
+    db.prepare(`SELECT id, tail, amount_cents, total_uses, remaining_uses, status, batch_id, note, created_at, voided_at
+      FROM own_cards ${whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .bind(...binds, pageSize, (page - 1) * pageSize),
+    db.prepare(`SELECT batch_id, note, amount_cents, total_uses, COUNT(*) AS count,
+      SUM(CASE WHEN status='active' THEN remaining_uses ELSE 0 END) AS remaining_uses,
+      SUM(CASE WHEN status='void' THEN 1 ELSE 0 END) AS void_count, MAX(created_at) AS created_at
+      FROM own_cards GROUP BY batch_id, note, amount_cents, total_uses
+      ORDER BY created_at DESC LIMIT 50`),
+    db.prepare(`SELECT r.amount_cents, r.remaining_after, r.created_at,
+      u.username, u.uid, c.tail, c.batch_id
+      FROM own_card_redemptions r
+      JOIN users u ON u.id = r.user_id
+      JOIN own_cards c ON c.id = r.card_id
+      ORDER BY r.created_at DESC LIMIT 50`),
+  ]);
+  const st = stats?.results?.[0] || {};
+  const total = Number(totalRow?.results?.[0]?.n || 0);
+  return {
+    stats: {
+      unusedCount: Number(st.unused_count || 0),
+      usedCount: Number(st.used_count || 0),
+      voidCount: Number(st.void_count || 0),
+      totalCount: Number(st.total_count || 0),
+      remainingValueCents: Number(st.remaining_value_cents || 0),
+    },
+    page, pageSize, total, pages: Math.max(1, Math.ceil(total / pageSize)),
+    cards: (list?.results || []).map((r) => ({
+      id: r.id, tail: r.tail, amountCents: Number(r.amount_cents),
+      totalUses: Number(r.total_uses), remainingUses: Number(r.remaining_uses),
+      status: r.status === "void" ? "void" : Number(r.remaining_uses) > 0 ? "active" : "used",
+      batchId: r.batch_id, note: r.note || "", createdAt: Number(r.created_at),
+      voidedAt: r.voided_at ? Number(r.voided_at) : null,
+    })),
+    batches: (batches?.results || []).map((r) => ({
+      batchId: r.batch_id, note: r.note || "", amountCents: Number(r.amount_cents),
+      totalUses: Number(r.total_uses), count: Number(r.count),
+      remainingUses: Number(r.remaining_uses || 0), voidCount: Number(r.void_count || 0),
+      createdAt: Number(r.created_at),
+    })),
+    records: (records?.results || []).map((r) => ({
+      username: r.username, uid: r.uid, tail: r.tail, batchId: r.batch_id,
+      amountCents: Number(r.amount_cents), remainingAfter: Number(r.remaining_after),
+      createdAt: Number(r.created_at),
+    })),
+  };
+}
+
+export async function voidOwnCards(db, { cardId, batchId, requestId }) {
+  if (!validRequestId(requestId)) {
+    return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  }
+  const now = Date.now();
+  const auditId = `own-card-void:${requestId}`;
+  let update;
+  if (cardId) {
+    update = db.prepare("UPDATE own_cards SET status='void', voided_at=? WHERE id=? AND status='active'")
+      .bind(now, String(cardId).slice(0, 80));
+  } else if (batchId) {
+    update = db.prepare("UPDATE own_cards SET status='void', voided_at=? WHERE batch_id=? AND status='active'")
+      .bind(now, String(batchId).slice(0, 40));
+  } else {
+    return { error: apiError("BAD_TARGET", "请选择要作废的卡或批次", 400) };
+  }
+  const results = await db.batch([
+    update,
+    db.prepare("INSERT OR IGNORE INTO own_card_audit (id, action, batch_id, detail_json, created_at) VALUES (?, 'void', ?, ?, ?)")
+      .bind(auditId, batchId ? String(batchId).slice(0, 40) : null,
+        JSON.stringify({ cardId: cardId || null, batchId: batchId || null }), now),
+  ]);
+  const changed = Number(results?.[0]?.meta?.changes || 0);
+  if (!changed) return { error: apiError("NOT_FOUND", "没有可作废的卡（可能已作废或不存在）", 404) };
+  return { ok: true, voided: changed };
+}
+
+// 原子扣次+到账：整批 batch 为一个事务；并发同卡靠 remaining_uses>0 守卫不超扣，
+// requestId 幂等靠 own_card_redemptions 主键 + ledger 唯一 id。
+export async function redeemOwnCard(db, user, code, requestId) {
+  const normalized = normalizeOwnCardCode(code);
+  const hash = await sha256Hex(normalized);
+  const now = Date.now();
+  const prior = await db.prepare("SELECT * FROM own_card_redemptions WHERE id = ?").bind(requestId).first();
+  if (prior) {
+    if (prior.user_id !== user.id) {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409) };
+    }
+    const fresh = await getUserById(db, user.id);
+    return {
+      ok: true, duplicate: true, amountCents: Number(prior.amount_cents),
+      remainingUses: Number(prior.remaining_after), user: fresh,
+    };
+  }
+  const metadata = JSON.stringify({ source: "own_card", cardMask: "****" + normalized.slice(-4) });
+  await db.batch([
+    db.prepare(`UPDATE own_cards
+      SET remaining_uses = remaining_uses - 1, last_request_id = ?
+      WHERE code_hash = ? AND status = 'active' AND remaining_uses > 0
+        AND NOT EXISTS (SELECT 1 FROM own_card_redemptions WHERE id = ?)`)
+      .bind(requestId, hash, requestId),
+    db.prepare(`INSERT INTO own_card_redemptions (id, card_id, user_id, amount_cents, remaining_after, created_at)
+      SELECT ?, id, ?, amount_cents, remaining_uses, ? FROM own_cards
+      WHERE code_hash = ? AND last_request_id = ?
+      ON CONFLICT(id) DO NOTHING`)
+      .bind(requestId, user.id, now, hash, requestId),
+    db.prepare(`UPDATE users
+      SET balance_cents = balance_cents + (SELECT amount_cents FROM own_card_redemptions WHERE id = ?),
+          last_round_id = ?, updated_at = ?
+      WHERE id = ?
+        AND EXISTS (SELECT 1 FROM own_card_redemptions WHERE id = ? AND user_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`)
+      .bind(requestId, requestId, now, user.id, requestId, user.id, `owncard:${requestId}`),
+    db.prepare(`INSERT INTO ledger
+        (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+      SELECT ?, ?, 'redeem', r.amount_cents, u.balance_cents, ?, ?, ?
+      FROM own_card_redemptions r JOIN users u ON u.id = r.user_id
+      WHERE r.id = ? AND u.last_round_id = ?
+      ON CONFLICT(id) DO NOTHING`)
+      .bind(`owncard:${requestId}`, user.id, requestId, metadata, now, requestId, requestId),
+  ]);
+  const redemption = await db.prepare("SELECT * FROM own_card_redemptions WHERE id = ?").bind(requestId).first();
+  if (!redemption) {
+    const card = await db.prepare("SELECT status, remaining_uses FROM own_cards WHERE code_hash = ?").bind(hash).first();
+    if (card && card.status === "void") return { error: apiError("CARD_VOID", "这张卡密已作废，请联系发卡方", 400) };
+    if (card && Number(card.remaining_uses) <= 0) return { error: apiError("CARD_USED", "这张卡密次数已用完", 400) };
+    return { error: apiError("INVALID_CARD", "卡密无效，请检查后重试", 400) };
+  }
+  const fresh = await getUserById(db, user.id);
+  return {
+    ok: true, duplicate: false, amountCents: Number(redemption.amount_cents),
+    remainingUses: Number(redemption.remaining_after), user: fresh,
+  };
 }
