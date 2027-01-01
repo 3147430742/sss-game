@@ -5097,9 +5097,9 @@ function dtComputeView(d,pending,cancels){
  var balanceCents=0,roundNo=d?Number(d.roundNo):0;
  if(d){
   DT_ZONES.forEach(function(z){
-   totals[z.key]=Number((d.totals||{})[z.key]||0)+Number((d.displayTotals||{})[z.key]||0);
+   totals[z.key]=d.tableTotals?Number(d.tableTotals[z.key]||0):Number((d.totals||{})[z.key]||0)+Number((d.displayTotals||{})[z.key]||0);
    myTotals[z.key]=Number((d.myTotals||{})[z.key]||0);
-   counts[z.key]=Number((d.counts||{})[z.key]||0)+Number((d.displayCounts||{})[z.key]||0);
+   counts[z.key]=d.tableCounts?Number(d.tableCounts[z.key]||0):Number((d.counts||{})[z.key]||0)+Number((d.displayCounts||{})[z.key]||0);
   });
   balanceCents=ServerState.wallets?venueBalanceCents("live"):(d.balanceCents!==undefined?Number(d.balanceCents||0):(d.user?Number(d.user.balanceCents||0):0));
  }
@@ -5306,7 +5306,7 @@ function dtPaint(){
  var part=d.participants||null;
  var partTotal=part?Number(part.total||0)
   :(view.counts.dragon+view.counts.tie+view.counts.tiger);
- dtSetText("dtParticipants","本局参与 "+partTotal.toLocaleString("zh-CN")+" 人 · 人数无上限"+
+ dtSetText("dtParticipants","本局全桌总注 ¥"+((view.totals.dragon+view.totals.tie+view.totals.tiger)/100).toLocaleString("zh-CN")+" · 共 "+partTotal.toLocaleString("zh-CN")+" 人参与 · 人数无上限"+
   (SrvClock.latencyMs===null?"":" · 延迟约 "+Math.round(SrvClock.latencyMs)+"ms"));
  dtSetText("dtMyTotal","¥"+(view.myTotalCents/100).toLocaleString("zh-CN"));
  dtSetText("dtBalance","¥"+(view.balanceCents/100).toFixed(2));
@@ -5790,7 +5790,9 @@ function bacTotalsMap(v){
 }
 function bacView(){
  var d=BAC.data||{};
- var totals=bacTotalsMap(d.totals);
+ var totals=bacTotalsMap(d.tableTotals);
+ if(!d.tableTotals){var dispTotals=bacTotalsMap(d.displayTotals);BAC_ZONES.forEach(function(z){totals[z.key]+=dispTotals[z.key];});}
+ var counts={};BAC_ZONES.forEach(function(z){counts[z.key]=d.tableCounts?Number(d.tableCounts[z.key]||0):Number((d.counts||{})[z.key]||0)+Number((d.displayCounts||{})[z.key]||0);});
  var myTotals=bacTotalsMap(d.myBets);
  var balance=ServerState.wallets?venueBalanceCents("live")
   :(d.balanceCents!==undefined?Number(d.balanceCents||0)
@@ -5805,7 +5807,7 @@ function bacView(){
  });
  var myTotal=0,tableTotal=0;
  BAC_ZONES.forEach(function(z){myTotal+=myTotals[z.key];tableTotal+=totals[z.key];});
- return {totals:totals,myTotals:myTotals,balanceCents:balance,myTotalCents:myTotal,tableTotalCents:tableTotal};
+ return {totals:totals,counts:counts,myTotals:myTotals,balanceCents:balance,myTotalCents:myTotal,tableTotalCents:tableTotal};
 }
 function bacPaintChips(){
  var root=$("bacRoot");if(!root)return;
@@ -6003,7 +6005,7 @@ function bacPaint(){
  }
  BAC_ZONES.forEach(function(z){
   var tot=$("bacTot-"+z.key);
-  if(tot)tot.textContent="总注 ¥"+(view.totals[z.key]/100).toLocaleString("zh-CN");
+  if(tot)tot.textContent="总注 ¥"+(view.totals[z.key]/100).toLocaleString("zh-CN")+" · "+(view.counts[z.key]||0)+"人";
   var mine=view.myTotals[z.key]/100;
   var badge=$("bacMine-"+z.key);
   if(badge){badge.hidden=mine<=0;badge.textContent=mine>0?"我 ¥"+mine.toLocaleString("zh-CN"):"";}
@@ -8691,6 +8693,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-bot-slang";</script>
+<script>window.SSS_BUILD="20270102-live-total";</script>
 </body>
 </html>
