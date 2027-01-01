@@ -54,13 +54,15 @@ export async function onRequestPost({ request, env }) {
       ok: true,
       duplicate: Boolean(result.duplicate),
       amountCents: result.amountCents,
+      streakBonusCents: result.streakBonusCents || 0,
       dateKey: result.dateKey,
       promo: await promoState(env.DB, fresh || user),
       wallet: await walletState(env.DB, fresh || user),
       ...(await stateForUser(env.DB, fresh || user)),
       message: result.duplicate
         ? "今日已签到"
-        : `签到成功，¥${(result.amountCents / 100).toFixed(2)} 已到账`,
+        : `签到成功，¥${(result.amountCents / 100).toFixed(2)} 已到账`
+          + (result.streakBonusCents ? `，连签7天额外 ¥${(result.streakBonusCents / 100).toFixed(2)}` : ""),
     });
   } catch {
     return apiError("SERVER_ERROR", "活动服务暂时不可用，请稍后再试", 500);

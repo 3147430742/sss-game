@@ -1961,7 +1961,7 @@ export async function onRequestPost({ request, env }) {
       }
       const control = await setBotControl(env.DB, {
         enabled: payload?.enabled, countPct: payload?.countPct,
-        activityPct: payload?.activityPct, games: payload?.games,
+        activityPct: payload?.activityPct, poolPct: payload?.poolPct, games: payload?.games,
       }, payload.requestId);
       return json({
         ok: true, botControl: control, botControlPreview: botControlPreview(control),
