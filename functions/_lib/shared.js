@@ -776,6 +776,35 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_venue_transfer_audit_user ON venue_transfer_audit(user_id, created_at DESC)"),
+        // 用户主页/头像审核/礼物打赏（20270102-profile-gifts）。
+        // avatar_reviews 即审核队列+审计（pending/approved/rejected+原因+审核时间）；
+        // gift_tips id 即 requestId 幂等，礼物全额到对方主余额、不抽成、不计流水/充值/VIP。
+        db.prepare(`CREATE TABLE IF NOT EXISTS avatar_reviews (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          image_data TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','superseded')),
+          reason TEXT,
+          created_at INTEGER NOT NULL,
+          reviewed_at INTEGER
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_avatar_reviews_status_time ON avatar_reviews(status, created_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_avatar_reviews_user_time ON avatar_reviews(user_id, created_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS gift_tips (
+          id TEXT PRIMARY KEY,
+          from_user_id TEXT NOT NULL,
+          to_user_id TEXT NOT NULL,
+          post_id TEXT,
+          gift_id TEXT NOT NULL,
+          gift_name TEXT NOT NULL,
+          unit_cents INTEGER NOT NULL CHECK (unit_cents > 0),
+          qty INTEGER NOT NULL DEFAULT 1 CHECK (qty > 0),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          claim_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_gift_tips_to_time ON gift_tips(to_user_id, created_at DESC)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_gift_tips_post_time ON gift_tips(post_id, created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -820,6 +849,13 @@ export async function ensureSchema(db) {
       // 伪真人人机大舞台标记（后台识别；人机 user_id 为 bot:xx，不入 users 表）。
       await addColumnIfMissing(db, "stage_posts", "is_bot", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "stage_comments", "is_bot", "INTEGER NOT NULL DEFAULT 0");
+      // 个人资料迁移：昵称（可重复）/已通过头像/审核状态镜像/主页隐私开关。
+      await addColumnIfMissing(db, "users", "display_name", "TEXT");
+      await addColumnIfMissing(db, "users", "avatar_data", "TEXT");
+      await addColumnIfMissing(db, "users", "avatar_review_status", "TEXT");
+      await addColumnIfMissing(db, "users", "avatar_review_reason", "TEXT");
+      await addColumnIfMissing(db, "users", "display_name_changed_at", "INTEGER");
+      await addColumnIfMissing(db, "users", "profile_public", "INTEGER NOT NULL DEFAULT 1");
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -1575,6 +1611,11 @@ export function publicUser(user) {
   const cgValid = isValidCgAddress(cgAddress);
   return {
     username: user.username,
+    displayName: user.display_name || user.username,
+    avatar: user.avatar_data || null,
+    profilePublic: Number(user.profile_public ?? 1) !== 0,
+    avatarReviewStatus: user.avatar_review_status || null,
+    avatarReviewReason: user.avatar_review_reason || "",
     uid: user.uid || null,
     supportQuota: Number(user.support_quota || 0),
     cgAddress: cgAddress || null,
@@ -3487,7 +3528,7 @@ export async function referralState(db, user) {
   const parent = fresh.parent_id ? await getUserById(db, fresh.parent_id) : null;
   const downlinesResult = await db
     .prepare(
-      `SELECT u.uid, u.username, u.created_at,
+      `SELECT u.uid, u.username, u.display_name, u.avatar_data, u.created_at,
               COALESCE((SELECT SUM(amount_cents) FROM ledger WHERE user_id = u.id AND type = 'redeem'),0) AS recharge_cents,
               COALESCE((SELECT SUM(bet_cents) FROM game_rounds WHERE user_id = u.id AND applied = 1),0) AS turnover_cents,
               (SELECT COUNT(*) FROM support_grants WHERE to_user_id = u.id AND from_user_id = ?) AS support_count
@@ -3692,7 +3733,8 @@ export async function supportPageState(db, user, opts = {}) {
     summary,
     members: (rows?.results || []).map((r) => ({
       uid: r.uid,
-      username: r.username,
+      username: r.display_name || r.username,
+      avatar: r.avatar_data || null,
       createdAt: new Date(Number(r.created_at)).toISOString(),
       gifted: Number(r.gifted || 0) === 1,
     })),
@@ -3717,7 +3759,7 @@ export async function collectDownlines(db, userId) {
       const marks = chunk.map(() => "?").join(",");
       const rows = await db
         .prepare(
-          `SELECT id, uid, username, parent_id, balance_cents, created_at
+          `SELECT id, uid, username, display_name, avatar_data, parent_id, balance_cents, created_at
            FROM users WHERE parent_id IN (${marks}) ORDER BY created_at ASC`,
         )
         .bind(...chunk)
@@ -3817,7 +3859,8 @@ export async function partnerState(db, user, opts = {}) {
     const a = agg.get(m.id);
     return {
       uid: m.uid,
-      username: m.username,
+      username: m.display_name || m.username,
+      avatar: m.avatar_data || null,
       depth: m.depth,
       levelLabel: m.depth === 1 ? "直属" : `团队第${m.depth}级`,
       createdAt: new Date(Number(m.created_at)).toISOString(),
@@ -3846,7 +3889,7 @@ export async function partnerState(db, user, opts = {}) {
   let list = members;
   if (query) {
     list = list.filter(
-      (m) => m.username.toLowerCase().includes(query) || String(m.uid || "").includes(query),
+      (m) => m.username.toLowerCase().includes(query) || String(m.display_name || "").toLowerCase().includes(query) || String(m.uid || "").includes(query),
     );
   }
   const sorters = {
@@ -4568,7 +4611,7 @@ export async function bigWins(db, limit = 30) {
   const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
   const rows = await db
     .prepare(
-      `SELECT r.game, r.bet_cents, r.win_cents, r.created_at, u.username
+      `SELECT r.game, r.bet_cents, r.win_cents, r.created_at, u.username, u.display_name
        FROM game_rounds r JOIN users u ON u.id = r.user_id
        WHERE r.applied = 1 AND r.win_cents >= ?
        ORDER BY r.created_at DESC LIMIT ?`,
@@ -4576,7 +4619,7 @@ export async function bigWins(db, limit = 30) {
     .bind(BIG_WIN_MIN_CENTS, capped)
     .all();
   return (rows?.results || []).map((row) => ({
-    player: maskStageName(row.username),
+    player: maskStageName(row.display_name || row.username), // 爆奖保持打码、不跳转主页
     game: row.game,
     gameName: STAGE_GAME_NAMES[row.game] || row.game,
     betCents: Number(row.bet_cents || 0),
@@ -4589,8 +4632,9 @@ function publicStagePost(row, userId, comments, recentTips) {
   const bot = isBotId(row.user_id) ? botById(row.user_id) : null;
   return {
     id: row.id,
-    username: bot ? bot.name : row.username,
-    avatar: bot ? bot.avatar : null,
+    username: bot ? bot.name : (row.display_name || row.username),
+    authorKey: bot ? bot.id : (row.uid || null),
+    avatar: bot ? bot.avatar : (row.avatar_data || null),
     avatarColor: bot ? bot.color : null,
     vip: bot ? bot.vip : null,
     uidTail: row.uid ? String(row.uid).slice(-3) : null,
@@ -4604,6 +4648,7 @@ function publicStagePost(row, userId, comments, recentTips) {
     tipCount: Number(row.tip_count || 0),
     comments: comments || [],
     recentTips: recentTips || [],
+    tipRecords: recentTips || [], // 评论区置顶打赏榜（金额降序，主页打赏 post_id 为空不进帖子）
     createdAt: new Date(Number(row.created_at)).toISOString(),
   };
 }
@@ -4615,12 +4660,14 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
   const [rows, countRow] = await Promise.all([
     db
       .prepare(
-        `SELECT p.id, p.user_id, p.text, p.image_data, p.created_at, u.username, u.uid,
+        `SELECT p.id, p.user_id, p.text, p.image_data, p.created_at, u.username, u.display_name, u.avatar_data, u.uid,
            (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
            (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
            (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
-           (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id) AS tip_total_cents,
-           (SELECT COUNT(*) FROM stage_tips t WHERE t.post_id = p.id) AS tip_count
+           (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id)
+             + (SELECT COALESCE(SUM(amount_cents),0) FROM gift_tips g WHERE g.post_id = p.id) AS tip_total_cents,
+           (SELECT COUNT(*) FROM stage_tips t WHERE t.post_id = p.id)
+             + (SELECT COUNT(*) FROM gift_tips g WHERE g.post_id = p.id) AS tip_count
          FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
          WHERE p.status = 'active'
          ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`,
@@ -4638,7 +4685,7 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
     const [commentRows, tipRows] = await Promise.all([
       db
         .prepare(
-          `SELECT c.id, c.post_id, c.user_id, c.text, c.created_at, u.username, u.uid
+          `SELECT c.id, c.post_id, c.user_id, c.text, c.created_at, u.username, u.display_name, u.avatar_data, u.uid
            FROM stage_comments c LEFT JOIN users u ON u.id = c.user_id
            WHERE c.status = 'active' AND c.post_id IN (${marks})
            ORDER BY c.created_at ASC, c.id ASC`,
@@ -4647,20 +4694,29 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
         .all(),
       db
         .prepare(
-          `SELECT t.post_id, t.amount_cents, t.created_at, u.username
-           FROM stage_tips t LEFT JOIN users u ON u.id = t.from_user_id
-           WHERE t.post_id IN (${marks})
-           ORDER BY t.created_at DESC LIMIT 60`,
+          `SELECT post_id, amount_cents, created_at, username, display_name, avatar_data, uid,
+                  gift_id, gift_name, qty FROM (
+             SELECT t.post_id, t.amount_cents, t.created_at, u.username, u.display_name,
+                    u.avatar_data, u.uid, NULL AS gift_id, NULL AS gift_name, 1 AS qty
+             FROM stage_tips t LEFT JOIN users u ON u.id = t.from_user_id
+             WHERE t.post_id IN (${marks})
+             UNION ALL
+             SELECT g.post_id, g.amount_cents, g.created_at, u.username, u.display_name,
+                    u.avatar_data, u.uid, g.gift_id, g.gift_name, g.qty
+             FROM gift_tips g LEFT JOIN users u ON u.id = g.from_user_id
+             WHERE g.post_id IN (${marks})
+           ) ORDER BY amount_cents DESC, created_at DESC LIMIT 200`,
         )
-        .bind(...ids)
+        .bind(...ids, ...ids)
         .all(),
     ]);
     for (const c of commentRows?.results || []) {
       const list = commentsByPost.get(c.post_id) || [];
       const cBot = isBotId(c.user_id) ? botById(c.user_id) : null;
       list.push({
-        id: c.id, username: cBot ? cBot.name : c.username,
-        avatar: cBot ? cBot.avatar : null, vip: cBot ? cBot.vip : null,
+        id: c.id, username: cBot ? cBot.name : (c.display_name || c.username),
+        authorKey: cBot ? cBot.id : (c.uid || null),
+        avatar: cBot ? cBot.avatar : (c.avatar_data || null), vip: cBot ? cBot.vip : null,
         uidTail: c.uid ? String(c.uid).slice(-3) : null,
         mine: Boolean(userId) && c.user_id === userId,
         text: c.text, createdAt: new Date(Number(c.created_at)).toISOString(),
@@ -4669,9 +4725,15 @@ export async function stageFeed(db, user, limit = 10, offset = 0) {
     }
     for (const t of tipRows?.results || []) {
       const list = tipsByPost.get(t.post_id) || [];
-      if (list.length < 5) {
+      if (list.length < 20) {
         list.push({
-          username: maskStageName(t.username),
+          username: t.display_name || t.username,
+          avatar: t.avatar_data || null,
+          authorKey: t.uid || null,
+          giftId: t.gift_id || null,
+          giftIcon: GIFTS.find((g) => g.id === t.gift_id)?.icon || "🧧",
+          giftName: t.gift_name || null,
+          qty: Number(t.qty || 1),
           amountCents: Number(t.amount_cents || 0),
           createdAt: new Date(Number(t.created_at)).toISOString(),
         });
@@ -5775,4 +5837,531 @@ export async function claimVipReward(db, user, payload = {}, now = Date.now()) {
     };
   }
   return { error: apiError("BAD_ACTION", "请求类型不正确", 400) };
+}
+
+/* ================= 用户主页 + 头像审核 + 礼物打赏（20270102-profile-gifts） =================
+   昵称 display_name 可重复、非账号名；头像提交后 pending 人工审核（后台队列），
+   通过才替换 avatar_data，旧头像审核期间继续显示；前端 BarcodeDetector 可用时
+   先扫二维码/条码拦截，无此能力的浏览器靠人工审核兜底（不宣称自动识别网址文字）。
+   礼物：扣打赏者主余额，全额到对方主余额不抽成；打赏人机则金额进庄家
+   house_banker 待结算（detail botGift 单独标注，后台可查可随庄家结算清零），
+   不给任何真人入账。礼物不写 game_rounds，不计流水/充值/VIP/返水。 */
+export const GIFTS = [
+  { id: "betel1", icon: "🌰", name: "槟榔一颗", priceCents: 50 },
+  { id: "furong1", icon: "🚬", name: "芙蓉王一根", priceCents: 100 },
+  { id: "zhonghua1", icon: "🚬", name: "中华一根", priceCents: 200 },
+  { id: "yuxiPack", icon: "🚬", name: "玉溪一包", priceCents: 2300 },
+  { id: "xuanheBox", icon: "🚬", name: "炫赫门一盒", priceCents: 2000 },
+  { id: "furongBox", icon: "🚬", name: "芙蓉王一盒", priceCents: 2500 },
+  { id: "zhonghuaBox", icon: "🚬", name: "中华一盒", priceCents: 4500 },
+  { id: "betelPack", icon: "🌰", name: "槟榔一包", priceCents: 5000 },
+];
+export const GIFT_CUSTOM_MIN_CENTS = 50; // 自定义 ¥0.5 起
+export const GIFT_CUSTOM_MAX_CENTS = 1000000; // 自定义单价上限 ¥10,000
+export const GIFT_TOTAL_MAX_CENTS = 1000000; // 单次打赏总价上限 ¥10,000
+export const AVATAR_MAX_BYTES = 60 * 1024;
+export const DISPLAY_NAME_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 改名每天 1 次，首次免费
+
+export function displayNameOf(row) {
+  return row?.display_name || row?.username || "***";
+}
+
+const DISPLAY_NAME_BANNED = [
+  "管理员", "客服", "官方", "系统通知", "sss娱乐官方", "平台",
+  "赌博", "博彩", "色情", "代充", "刷流水", "返利群",
+];
+export function validateDisplayName(value) {
+  const name = String(value ?? "").trim().replace(/\s+/g, " ");
+  const chars = [...name];
+  if (chars.length < 1 || chars.length > 12) {
+    return { ok: false, message: "昵称需为 1~12 个字" };
+  }
+  // 禁网址/联系方式：域名、http、www、邮箱、长数字串（手机号/QQ）、微信/QQ 字样。
+  const lower = name.toLowerCase();
+  if (/https?:|www\.|\.(com|cn|net|org|io|xyz|top|vip|cc|me|site|online)\b/.test(lower)
+    || /@/.test(name) || /\d{6,}/.test(name.replace(/[\s-]/g, ""))
+    || /(微信|vx|v信|qq|扣扣|telegram|tg群|加我|联系我|扫码|二维码)/i.test(name)) {
+    return { ok: false, message: "昵称不能包含网址、二维码或联系方式（微信/QQ/手机号等）" };
+  }
+  if (DISPLAY_NAME_BANNED.some((w) => lower.includes(w))) {
+    return { ok: false, message: "昵称包含敏感词，请换一个" };
+  }
+  if (/[<>"'&\\\/]/.test(name)) return { ok: false, message: "昵称不能包含特殊符号 < > \" ' & \\ /" };
+  return { ok: true, name };
+}
+
+export async function setDisplayName(db, user, value, now = Date.now()) {
+  await ensureSchema(db);
+  const checked = validateDisplayName(value);
+  if (!checked.ok) return { error: apiError("BAD_NAME", checked.message, 400) };
+  const fresh = (await getUserById(db, user.id)) || user;
+  if (fresh.display_name === checked.name) return { displayName: checked.name, unchanged: true };
+  const last = Number(fresh.display_name_changed_at || 0);
+  // 首次设置免费；之后每天最多改 1 次防滥用。
+  if (fresh.display_name && last && now - last < DISPLAY_NAME_COOLDOWN_MS) {
+    const hours = Math.ceil((DISPLAY_NAME_COOLDOWN_MS - (now - last)) / 3600000);
+    return { error: apiError("NAME_COOLDOWN", `昵称每天只能改 1 次，请约 ${hours} 小时后再改`, 429) };
+  }
+  await db.prepare(
+    "UPDATE users SET display_name = ?, display_name_changed_at = ?, updated_at = ? WHERE id = ?",
+  ).bind(checked.name, now, now, user.id).run();
+  return { displayName: checked.name };
+}
+
+/** 解析图片尺寸（PNG/JPEG/WebP 头），校验格式真实性；前端 canvas 重编码已剥离元数据。 */
+export function avatarImageInfo(bytes) {
+  const b = bytes;
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    const w = (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19];
+    const h = (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23];
+    return { format: "png", width: w >>> 0, height: h >>> 0 };
+  }
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i += 1; continue; }
+      const marker = b[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { format: "jpeg", height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8] };
+      }
+      const len = (b[i + 2] << 8) | b[i + 3];
+      if (len < 2) break;
+      i += 2 + len;
+    }
+    return { format: "jpeg", width: 0, height: 0 };
+  }
+  if (b.length >= 30 && String.fromCharCode(...b.slice(0, 4)) === "RIFF"
+    && String.fromCharCode(...b.slice(8, 12)) === "WEBP") {
+    const kind = String.fromCharCode(...b.slice(12, 16));
+    if (kind === "VP8X") {
+      const w = 1 + (b[24] | (b[25] << 8) | (b[26] << 16));
+      const h = 1 + (b[27] | (b[28] << 8) | (b[29] << 16));
+      return { format: "webp", width: w, height: h };
+    }
+    if (kind === "VP8L" && b.length >= 25) {
+      const bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24);
+      return { format: "webp", width: 1 + (bits & 0x3fff), height: 1 + ((bits >> 14) & 0x3fff) };
+    }
+    if (kind === "VP8 " && b.length >= 30) {
+      const w = (b[26] | (b[27] << 8)) & 0x3fff;
+      const h = (b[28] | (b[29] << 8)) & 0x3fff;
+      return { format: "webp", width: w, height: h };
+    }
+    return { format: "webp", width: 0, height: 0 };
+  }
+  return null;
+}
+
+export function validateAvatarImage(image) {
+  if (typeof image !== "string" || !image) return { ok: false, message: "请选择头像图片" };
+  const m = image.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return { ok: false, message: "只支持 JPG / PNG / WebP 头像" };
+  let binary;
+  try { binary = atob(m[2]); } catch { return { ok: false, message: "头像图片数据不正确" }; }
+  if (binary.length > AVATAR_MAX_BYTES) {
+    return { ok: false, message: "头像太大了，压缩后需小于 60KB" };
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const info = avatarImageInfo(bytes);
+  if (!info || info.format !== m[1]) return { ok: false, message: "头像图片格式不正确" };
+  if (!info.width || !info.height || info.width < 64 || info.height < 64
+    || info.width > 512 || info.height > 512) {
+    return { ok: false, message: "头像尺寸需在 64~512 像素之间" };
+  }
+  const ratio = info.width / info.height;
+  if (ratio < 0.8 || ratio > 1.25) return { ok: false, message: "头像需为接近正方形，请裁剪后再上传" };
+  return { ok: true, image, info, bytes: binary.length };
+}
+
+/** 提交头像进审核队列：pending 期间旧头像继续显示；新提交取代旧 pending。 */
+export async function submitAvatar(db, user, image, now = Date.now()) {
+  await ensureSchema(db);
+  const checked = validateAvatarImage(image);
+  if (!checked.ok) return { error: apiError("BAD_AVATAR", checked.message, 400) };
+  const id = randomId("avatar_");
+  await db.batch([
+    db.prepare(
+      "UPDATE avatar_reviews SET status = 'superseded', reviewed_at = ? WHERE user_id = ? AND status = 'pending'",
+    ).bind(now, user.id),
+    db.prepare(
+      `INSERT INTO avatar_reviews (id, user_id, image_data, status, created_at)
+       VALUES (?, ?, ?, 'pending', ?)`,
+    ).bind(id, user.id, checked.image, now),
+    db.prepare(
+      "UPDATE users SET avatar_review_status = 'pending', avatar_review_reason = NULL, updated_at = ? WHERE id = ?",
+    ).bind(now, user.id),
+  ]);
+  return { reviewId: id, status: "pending" };
+}
+
+export async function avatarReviewQueue(db, limit = 30) {
+  await ensureSchema(db);
+  const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
+  const rows = await db.prepare(
+    `SELECT r.id, r.user_id, r.image_data, r.status, r.reason, r.created_at, r.reviewed_at,
+            u.username, u.uid, u.display_name, u.avatar_data
+     FROM avatar_reviews r LEFT JOIN users u ON u.id = r.user_id
+     ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT ?`,
+  ).bind(capped).all();
+  return {
+    pendingCount: (rows?.results || []).filter((r) => r.status === "pending").length,
+    reviews: (rows?.results || []).map((r) => ({
+      id: r.id, status: r.status, reason: r.reason || "",
+      username: r.username, uid: r.uid || null, displayName: r.display_name || r.username,
+      image: r.image_data, currentAvatar: r.avatar_data || null,
+      createdAt: new Date(Number(r.created_at)).toISOString(),
+      reviewedAt: r.reviewed_at ? new Date(Number(r.reviewed_at)).toISOString() : null,
+    })),
+  };
+}
+
+/** 人工审核：通过才生效（替换 avatar_data）；拒绝写原因通知玩家；全程留审计行。 */
+export async function reviewAvatar(db, reviewId, decision, reason, now = Date.now()) {
+  await ensureSchema(db);
+  if (!["approved", "rejected"].includes(decision)) {
+    return { error: apiError("BAD_DECISION", "审核决定不正确", 400) };
+  }
+  const row = await db.prepare("SELECT * FROM avatar_reviews WHERE id = ?")
+    .bind(String(reviewId || "")).first();
+  if (!row) return { error: apiError("NOT_FOUND", "审核记录不存在", 404) };
+  if (row.status !== "pending") return { duplicate: true, status: row.status };
+  const cleanReason = String(reason || "").trim().slice(0, 120)
+    || (decision === "rejected" ? "头像不符合规范（不得含网址/二维码/联系方式）" : "");
+  const statements = [
+    db.prepare(
+      "UPDATE avatar_reviews SET status = ?, reason = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(decision, cleanReason, now, row.id),
+  ];
+  if (decision === "approved") {
+    statements.push(db.prepare(
+      `UPDATE users SET avatar_data = ?, avatar_review_status = 'approved',
+         avatar_review_reason = NULL, updated_at = ?
+       WHERE id = ? AND EXISTS (SELECT 1 FROM avatar_reviews WHERE id = ? AND status = 'approved')`,
+    ).bind(row.image_data, now, row.user_id, row.id));
+  } else {
+    statements.push(db.prepare(
+      `UPDATE users SET avatar_review_status = 'rejected', avatar_review_reason = ?, updated_at = ?
+       WHERE id = ? AND EXISTS (SELECT 1 FROM avatar_reviews WHERE id = ? AND status = 'rejected')`,
+    ).bind(cleanReason, now, row.user_id, row.id));
+  }
+  await db.batch(statements);
+  return { status: decision, reason: cleanReason };
+}
+
+export async function setProfilePublic(db, user, isPublic) {
+  await ensureSchema(db);
+  await db.prepare("UPDATE users SET profile_public = ?, updated_at = ? WHERE id = ?")
+    .bind(isPublic ? 1 : 0, Date.now(), user.id).run();
+  return { profilePublic: Boolean(isPublic) };
+}
+
+async function giftWall(db, toUserId) {
+  const [agg, recent] = await db.batch([
+    db.prepare(
+      `SELECT gift_id, gift_name, SUM(qty) AS qty, SUM(amount_cents) AS amount
+       FROM gift_tips WHERE to_user_id = ? GROUP BY gift_id, gift_name ORDER BY amount DESC`,
+    ).bind(toUserId),
+    db.prepare(
+      `SELECT g.gift_name, g.qty, g.amount_cents, g.created_at, u.username, u.display_name
+       FROM gift_tips g LEFT JOIN users u ON u.id = g.from_user_id
+       WHERE g.to_user_id = ? ORDER BY g.created_at DESC LIMIT 10`,
+    ).bind(toUserId),
+  ]);
+  const iconOf = (id) => GIFTS.find((g) => g.id === id)?.icon || "🧧";
+  return {
+    items: (agg?.results || []).map((r) => ({
+      giftId: r.gift_id, icon: iconOf(r.gift_id), giftName: r.gift_name,
+      qty: Number(r.qty || 0), amountCents: Number(r.amount || 0),
+    })),
+    totalCents: (agg?.results || []).reduce((s, r) => s + Number(r.amount || 0), 0),
+    recent: (recent?.results || []).map((r) => ({
+      fromName: displayNameOf(r), giftName: r.gift_name, qty: Number(r.qty || 1),
+      amountCents: Number(r.amount_cents || 0),
+      createdAt: new Date(Number(r.created_at)).toISOString(),
+    })),
+  };
+}
+
+/** 人机主页近期投注（展示记录，确定性生成；盈利=派彩-投注展示口径）。 */
+export function botProfileBets(profile, now = Date.now()) {
+  const games = [
+    ["dragonTiger", "龙虎斗"], ["baccarat", "百家乐"], ["pilot", "CG飞行员"],
+    ["shannxi28", "shannxi28"], ["mj", "麻将夺宝"], ["nr", "NEON REELS"], ["mf", "黑帮风云"],
+  ];
+  const dayBucket = Math.floor(now / 86400000);
+  const rng = botRng(`bot-profile:${profile.id}:${dayBucket}`);
+  const bets = [];
+  let at = now - Math.floor(rng() * 3600000);
+  for (let i = 0; i < 20; i += 1) {
+    const fav = profile.games[Math.floor(rng() * profile.games.length)];
+    const [game, gameName] = games.find(([k]) => k === fav) || games[Math.floor(rng() * games.length)];
+    const betCents = [1000, 2000, 5000, 5000, 10000, 10000, 20000, 30000, 50000][Math.floor(rng() * 9)];
+    const roll = rng();
+    const winCents = roll < 0.52 ? 0
+      : Math.round(betCents * [1.95, 2, 2.5, 3.6, 4.2, 8][Math.floor(rng() * 6)] / 100) * 100;
+    bets.push({
+      game, gameName, betCents, winCents, netCents: winCents - betCents,
+      createdAt: new Date(at).toISOString(),
+    });
+    at -= Math.floor((0.4 + rng() * 5) * 3600000);
+  }
+  return bets;
+}
+
+/**
+ * 用户主页。key = 真人 UID 或 bot:xx；viewer 可为 null。
+ * 隐私：本人设置隐藏后，他人只见基本信息（仍可打赏）；本人/后台口径全量。
+ * 总盈利口径：game_rounds applied 派彩合计 - 投注合计。
+ */
+export async function userProfile(db, viewer, key, now = Date.now()) {
+  await ensureSchema(db);
+  const targetKey = String(key || "").trim();
+  if (isBotId(targetKey)) {
+    const bot = botById(targetKey);
+    if (!bot) return { error: apiError("NOT_FOUND", "用户不存在", 404) };
+    const bets = botProfileBets(bot, now);
+    const postRows = await db.prepare(
+      `SELECT id, text, image_data, created_at,
+         (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = stage_posts.id) AS like_count,
+         (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = stage_posts.id AND c.status = 'active') AS comment_count
+       FROM stage_posts WHERE user_id = ? AND status = 'active'
+       ORDER BY created_at DESC LIMIT 10`,
+    ).bind(bot.id).all();
+    return {
+      profile: {
+        key: bot.id, isBot: true, isSelf: false,
+        displayName: bot.name, avatar: bot.avatar, avatarColor: bot.color,
+        vip: bot.vip, joinedDays: bot.joinedDays, uid: null, accountMasked: null,
+        profilePublic: true, canTip: true, tipToHouse: true,
+        profit: {
+          betCents: bets.reduce((s, b) => s + b.betCents, 0),
+          winCents: bets.reduce((s, b) => s + b.winCents, 0),
+          netCents: bets.reduce((s, b) => s + b.netCents, 0),
+          note: "近期投注派彩-投注",
+        },
+        recentBets: bets,
+        posts: (postRows?.results || []).map((r) => ({
+          id: r.id, text: r.text || "", image: r.image_data || null,
+          likeCount: Number(r.like_count || 0), commentCount: Number(r.comment_count || 0),
+          createdAt: new Date(Number(r.created_at)).toISOString(),
+        })),
+        giftWall: await giftWall(db, bot.id),
+      },
+      gifts: GIFTS,
+    };
+  }
+  const target = await db.prepare("SELECT * FROM users WHERE uid = ?").bind(targetKey).first();
+  if (!target) return { error: apiError("NOT_FOUND", "用户不存在", 404) };
+  const isSelf = Boolean(viewer) && viewer.id === target.id;
+  const isPublic = Number(target.profile_public ?? 1) !== 0;
+  const joinedDays = Math.max(0, Math.floor((now - Number(target.created_at || now)) / 86400000));
+  const base = {
+    key: target.uid, isBot: false, isSelf,
+    displayName: displayNameOf(target), avatar: target.avatar_data || null,
+    joinedDays, uid: target.uid,
+    accountMasked: maskStageName(target.username), // 防冒充：账号打码对照
+    profilePublic: isPublic,
+    canTip: !isSelf && !isBanned(target),
+    tipToHouse: false,
+    banned: isBanned(target),
+  };
+  if (!isPublic && !isSelf) {
+    return {
+      profile: { ...base, vip: null, profit: null, recentBets: [], posts: [], giftWall: null, hidden: true },
+      gifts: GIFTS,
+    };
+  }
+  const [totals, recharge, rounds, postRows] = await db.batch([
+    db.prepare(
+      `SELECT COALESCE(SUM(bet_cents),0) AS bet, COALESCE(SUM(win_cents),0) AS win
+       FROM game_rounds WHERE user_id = ? AND applied = 1`,
+    ).bind(target.id),
+    db.prepare(
+      "SELECT COALESCE(SUM(amount_cents),0) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'",
+    ).bind(target.id),
+    db.prepare(
+      `SELECT game, bet_cents, win_cents, created_at FROM game_rounds
+       WHERE user_id = ? AND applied = 1 ORDER BY created_at DESC LIMIT 20`,
+    ).bind(target.id),
+    db.prepare(
+      `SELECT id, text, image_data, created_at,
+         (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = stage_posts.id) AS like_count,
+         (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = stage_posts.id AND c.status = 'active') AS comment_count
+       FROM stage_posts WHERE user_id = ? AND status = 'active'
+       ORDER BY created_at DESC LIMIT 10`,
+    ).bind(target.id),
+  ]);
+  const betCents = Number(totals?.results?.[0]?.bet || 0);
+  const winCents = Number(totals?.results?.[0]?.win || 0);
+  return {
+    profile: {
+      ...base,
+      vip: vipLevelFor(Number(recharge?.results?.[0]?.n || 0), betCents),
+      profit: { betCents, winCents, netCents: winCents - betCents, note: "累计派彩-累计投注" },
+      recentBets: (rounds?.results || []).map((r) => ({
+        game: r.game, gameName: STAGE_GAME_NAMES[r.game] || r.game,
+        betCents: Number(r.bet_cents || 0), winCents: Number(r.win_cents || 0),
+        netCents: Number(r.win_cents || 0) - Number(r.bet_cents || 0),
+        createdAt: new Date(Number(r.created_at)).toISOString(),
+      })),
+      posts: (postRows?.results || []).map((r) => ({
+        id: r.id, text: r.text || "", image: r.image_data || null,
+        likeCount: Number(r.like_count || 0), commentCount: Number(r.comment_count || 0),
+        createdAt: new Date(Number(r.created_at)).toISOString(),
+      })),
+      giftWall: await giftWall(db, target.id),
+    },
+    gifts: GIFTS,
+  };
+}
+
+/**
+ * 礼物打赏（主页/大舞台帖子共用）。
+ * toKey=UID/bot:xx 或 postId 二选一；giftId 为 GIFTS 之一或 custom（customAmountCents
+ * ¥0.5~¥10,000、步进 ¥0.5）；qty 1~99，总价 ≤¥10,000。
+ * 真人收款全额入主余额；人机收款进庄家 house_banker 待结算（botGift 标注）。
+ */
+export async function sendGift(db, fromUser, opts = {}) {
+  await ensureSchema(db);
+  const requestId = String(opts.requestId || "").trim();
+  if (!validRequestId(requestId)) {
+    return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  }
+  const qty = Number(opts.qty ?? 1);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+    return { error: apiError("BAD_QTY", "数量需为 1~99", 400) };
+  }
+  let giftId; let giftName; let unitCents;
+  if (opts.giftId === "custom") {
+    giftId = "custom"; giftName = "自定义打赏";
+    unitCents = Number(opts.customAmountCents);
+    if (!Number.isInteger(unitCents) || unitCents < GIFT_CUSTOM_MIN_CENTS
+      || unitCents > GIFT_CUSTOM_MAX_CENTS || unitCents % 50 !== 0) {
+      return { error: apiError("BAD_AMOUNT", "自定义打赏需为 ¥0.5~¥10,000（步进 ¥0.5）", 400) };
+    }
+  } else {
+    const gift = GIFTS.find((g) => g.id === opts.giftId);
+    if (!gift) return { error: apiError("BAD_GIFT", "礼物不正确", 400) };
+    giftId = gift.id; giftName = gift.name; unitCents = gift.priceCents;
+  }
+  const amount = unitCents * qty;
+  if (amount > GIFT_TOTAL_MAX_CENTS) {
+    return { error: apiError("BAD_AMOUNT", "单次打赏总价不能超过 ¥10,000", 400) };
+  }
+  // 解析收款方
+  let post = null; let toUserId = null; let toBot = null; let toUser = null;
+  if (opts.postId) {
+    post = await stagePostRow(db, opts.postId);
+    if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+    toUserId = post.user_id;
+  } else if (opts.toKey) {
+    const key = String(opts.toKey).trim();
+    if (isBotId(key)) { toBot = botById(key); toUserId = toBot?.id || null; }
+    else {
+      toUser = await db.prepare("SELECT * FROM users WHERE uid = ?").bind(key).first();
+      toUserId = toUser?.id || null;
+    }
+    if (!toUserId) return { error: apiError("NOT_FOUND", "打赏对象不存在", 404) };
+  } else {
+    return { error: apiError("BAD_REQUEST", "缺少打赏对象", 400) };
+  }
+  if (isBotId(toUserId)) toBot = toBot || botById(toUserId);
+  if (toUserId === fromUser.id) return { error: apiError("SELF_TIP", "不能打赏自己", 400) };
+  if (!toBot && !toUser) toUser = await getUserById(db, toUserId);
+  if (!toBot && !toUser) return { error: apiError("NOT_FOUND", "打赏对象不存在", 404) };
+  if (toUser && isBanned(toUser)) {
+    return { error: apiError("BANNED", "对方账号已被封禁，不能打赏", 403) };
+  }
+  const existing = await db.prepare("SELECT * FROM gift_tips WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.from_user_id !== fromUser.id || existing.to_user_id !== toUserId
+      || Number(existing.amount_cents) !== amount || existing.gift_id !== giftId
+      || Number(existing.qty) !== qty) {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请刷新后重试", 409) };
+    }
+    return { duplicate: true, amountCents: amount, giftName, qty, toHouse: Boolean(toBot) };
+  }
+  const claimId = randomId("gift_");
+  const marker = `gift-tip:${requestId}`;
+  const now = Date.now();
+  const toName = toBot ? toBot.name : displayNameOf(toUser);
+  const statements = [
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
+       WHERE id = ? AND balance_cents >= ? AND banned_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM gift_tips WHERE id = ?)`,
+    ).bind(amount, marker, now, fromUser.id, amount, requestId),
+    db.prepare(
+      `INSERT INTO gift_tips (id, from_user_id, to_user_id, post_id, gift_id, gift_name,
+         unit_cents, qty, amount_cents, claim_id, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM users
+       WHERE id = ? AND last_round_id = ?
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, fromUser.id, toUserId, post?.id || null, giftId, giftName,
+      unitCents, qty, amount, claimId, now, fromUser.id, marker),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, ?, 'gift_tip', ?, balance_cents, ?, ?, ? FROM users
+       WHERE id = ? AND EXISTS (SELECT 1 FROM gift_tips WHERE id = ? AND claim_id = ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`gift-out:${requestId}`, fromUser.id, -amount, post?.id || toUserId,
+      JSON.stringify({
+        note: `打赏${giftName}${qty > 1 ? ` x${qty}` : ""}`,
+        giftId, giftName, qty, toName, toBot: Boolean(toBot), postId: post?.id || null,
+      }),
+      now, fromUser.id, requestId, claimId),
+  ];
+  if (toBot) {
+    // 人机打赏进庄家待结算：house_banker 余额+收入同增，ledger 单独标注 botGift，
+    // 后台庄家卡可见、随「标记已结算」清零；不给任何真人账号入账。
+    const houseLedgerId = `house:botgift:${requestId}`;
+    statements.push(
+      db.prepare(
+        `UPDATE house_banker
+         SET balance_cents = balance_cents + ?,
+             total_income_cents = total_income_cents + ?, updated_at = ?
+         WHERE id = 1 AND NOT EXISTS (SELECT 1 FROM house_banker_ledger WHERE id = ?)
+           AND EXISTS (SELECT 1 FROM gift_tips WHERE id = ? AND claim_id = ?)`,
+      ).bind(amount, amount, now, houseLedgerId, requestId, claimId),
+      db.prepare(
+        `INSERT INTO house_banker_ledger (id, room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at)
+         SELECT ?, 'botgift', NULL, ?, balance_cents, ?, ? FROM house_banker
+         WHERE id = 1 AND EXISTS (SELECT 1 FROM gift_tips WHERE id = ? AND claim_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      ).bind(houseLedgerId, amount, JSON.stringify({
+        botGift: true, note: "人机打赏收入", giftId, giftName, qty,
+        botId: toBot.id, botName: toBot.name,
+        fromUserId: fromUser.id, postId: post?.id || null,
+        humanDeltaCents: 0, botGiftCents: amount,
+      }), now, requestId, claimId),
+    );
+  } else {
+    statements.push(
+      db.prepare(
+        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE id = ? AND banned_at IS NULL
+           AND EXISTS (SELECT 1 FROM gift_tips WHERE id = ? AND claim_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      ).bind(amount, now, toUser.id, requestId, claimId, `gift-in:${requestId}`),
+      db.prepare(
+        `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+         SELECT ?, ?, 'gift_tip_received', ?, balance_cents, ?, ?, ? FROM users
+         WHERE id = ? AND EXISTS (SELECT 1 FROM gift_tips WHERE id = ? AND claim_id = ?)
+         ON CONFLICT(id) DO NOTHING`,
+      ).bind(`gift-in:${requestId}`, toUser.id, amount, post?.id || fromUser.id,
+        JSON.stringify({
+          note: `收到打赏${giftName}${qty > 1 ? ` x${qty}` : ""}`,
+          giftId, giftName, qty, fromName: displayNameOf(fromUser), postId: post?.id || null,
+        }),
+        now, toUser.id, requestId, claimId),
+    );
+  }
+  await db.batch(statements);
+  const tip = await db.prepare("SELECT claim_id FROM gift_tips WHERE id = ?").bind(requestId).first();
+  if (!tip) return { error: apiError("INSUFFICIENT_BALANCE", "主余额不足，打赏失败", 402) };
+  return {
+    duplicate: tip.claim_id !== claimId, amountCents: amount, giftId, giftName, qty,
+    toName, toHouse: Boolean(toBot),
+  };
 }
