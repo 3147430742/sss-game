@@ -178,19 +178,65 @@ export async function verifyPassword(password, stored) {
   return timingSafeEqual(actual, parts[3]);
 }
 
-async function addColumnIfMissing(db, table, column, definition) {
-  const result = await db.prepare(`PRAGMA table_info(${table})`).all();
-  const rows = result?.results || [];
-  if (!rows.some((row) => row.name === column)) {
-    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
-  }
-}
+// schema 版本标记：命中时 ensureSchema 只花 1 个 D1 query。
+// 背景（20270102-admin-fix）：旧版每次冷启动 1 batch + 40 次 PRAGMA + 索引/回填/种子
+// ≈50 queries，撞 D1 免费版每 invocation 50 queries 上限，实际请求成第 51 个被拒，
+// 全站 DB 接口 HTTP500。新增迁移时必须 bump 此版本，并把新列加进 COLUMN_MIGRATIONS。
+const SCHEMA_VERSION = "20270102-admin-fix-1";
+const COLUMN_MIGRATIONS = [
+  ["redeemed_cards", "user_id", "TEXT"],
+  ["redeemed_cards", "balance_after_cents", "INTEGER"],
+  ["redeem_count_requests", "challenge_params", "TEXT"],
+  ["redeem_count_requests", "challenge_timestamp", "INTEGER"],
+  ["redeem_count_requests", "challenge_expires_at", "INTEGER"],
+  ["users", "cg_address", "TEXT"],
+  ["users", "cg_address_key", "TEXT"],
+  ["users", "uid", "TEXT"],
+  ["users", "parent_id", "TEXT"],
+  ["users", "support_quota", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mj_free_left", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mj_free_bet_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mj_free_win_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mf_free_left", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mf_free_bet_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "mf_free_win_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["user_ban_audit", "detail_json", "TEXT"],
+  ["balance_clear_audit", "detail_json", "TEXT"],
+  ["users", "banned_at", "INTEGER"],
+  ["users", "ban_reason", "TEXT"],
+  ["stage_posts", "is_bot", "INTEGER NOT NULL DEFAULT 0"],
+  ["stage_comments", "is_bot", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "display_name", "TEXT"],
+  ["users", "avatar_data", "TEXT"],
+  ["users", "avatar_review_status", "TEXT"],
+  ["users", "avatar_review_reason", "TEXT"],
+  ["users", "display_name_changed_at", "INTEGER"],
+  ["users", "profile_public", "INTEGER NOT NULL DEFAULT 1"],
+  ["stage_posts", "pinned_at", "INTEGER"],
+  ["stage_likes", "is_boost", "INTEGER NOT NULL DEFAULT 0"],
+  ["stage_comments", "is_boost", "INTEGER NOT NULL DEFAULT 0"],
+  ["gift_tips", "is_boost", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "bot_bet_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "bot_payout_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "bot_participants", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "bot_last_settled_at", "INTEGER"],
+  ["slot_room_cycles", "bot_prize_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "real_prize_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["slot_room_cycles", "net_loss_offset_cents", "INTEGER NOT NULL DEFAULT 0"],
+  ["promo_signins", "cycle_day", "INTEGER NOT NULL DEFAULT 0"],
+];
 
 export async function ensureSchema(db) {
   if (!db) throw new Error("DB binding missing");
   let promise = schemaPromises.get(db);
   if (!promise) {
     promise = (async () => {
+      try {
+        const marker = await db
+          .prepare("SELECT value FROM app_settings WHERE key = 'schema_version'")
+          .first();
+        if (marker?.value === SCHEMA_VERSION) return;
+      } catch { /* app_settings 尚未建表，走完整初始化 */ }
       await db.batch([
         db.prepare(`CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY,
@@ -889,94 +935,50 @@ export async function ensureSchema(db) {
         )`),
       ]);
 
-      // 兼容上一版仅卡密验证时可能已经创建的 redeemed_cards 表。
-      await addColumnIfMissing(db, "redeemed_cards", "user_id", "TEXT");
-      await addColumnIfMissing(db, "redeemed_cards", "balance_after_cents", "INTEGER");
-      await addColumnIfMissing(db, "redeem_count_requests", "challenge_params", "TEXT");
-      await addColumnIfMissing(db, "redeem_count_requests", "challenge_timestamp", "INTEGER");
-      await addColumnIfMissing(db, "redeem_count_requests", "challenge_expires_at", "INTEGER");
-      // CG 地址迁移：老账号先为空，登录后必须补绑；唯一索引允许多个 NULL。
-      await addColumnIfMissing(db, "users", "cg_address", "TEXT");
-      await addColumnIfMissing(db, "users", "cg_address_key", "TEXT");
-      await db
-        .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cg_address_key ON users(cg_address_key)")
-        .run();
-      // UID / 上级 / 扶持名额迁移：老用户自动补发 6 位 UID。
-      await addColumnIfMissing(db, "users", "uid", "TEXT");
-      await addColumnIfMissing(db, "users", "parent_id", "TEXT");
-      await addColumnIfMissing(db, "users", "support_quota", "INTEGER NOT NULL DEFAULT 0");
-      // 麻将夺宝独立免费旋转状态（与 NEON free_* 分开，互不干扰）。
-      await addColumnIfMissing(db, "users", "mj_free_left", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "users", "mj_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "users", "mj_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
-      // 黑帮风云独立免费旋转状态（与 NEON / 麻将夺宝分开，互不干扰）。
-      await addColumnIfMissing(db, "users", "mf_free_left", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "users", "mf_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "users", "mf_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
-      // 账号封禁迁移：banned_at 非空即封禁，ban_reason 为后台填写原因（可空）。
-      await addColumnIfMissing(db, "user_ban_audit", "detail_json", "TEXT");
-      await addColumnIfMissing(db, "balance_clear_audit", "detail_json", "TEXT");
-      await addColumnIfMissing(db, "users", "banned_at", "INTEGER");
-      await addColumnIfMissing(db, "users", "ban_reason", "TEXT");
-      // 伪真人人机大舞台标记（后台识别；人机 user_id 为 bot:xx，不入 users 表）。
-      await addColumnIfMissing(db, "stage_posts", "is_bot", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "stage_comments", "is_bot", "INTEGER NOT NULL DEFAULT 0");
-      // 个人资料迁移：昵称（可重复）/已通过头像/审核状态镜像/主页隐私开关。
-      await addColumnIfMissing(db, "users", "display_name", "TEXT");
-      await addColumnIfMissing(db, "users", "avatar_data", "TEXT");
-      await addColumnIfMissing(db, "users", "avatar_review_status", "TEXT");
-      await addColumnIfMissing(db, "users", "avatar_review_reason", "TEXT");
-      await addColumnIfMissing(db, "users", "display_name_changed_at", "INTEGER");
-      await addColumnIfMissing(db, "users", "profile_public", "INTEGER NOT NULL DEFAULT 1");
-      // 大舞台置顶 + 人机运营标记（后台识别，玩家端与自然人机一致不下发 is_boost）。
-      await addColumnIfMissing(db, "stage_posts", "pinned_at", "INTEGER");
-      await addColumnIfMissing(db, "stage_likes", "is_boost", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "stage_comments", "is_boost", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "gift_tips", "is_boost", "INTEGER NOT NULL DEFAULT 0");
-      // 共享奖池人机参与（checkin-pool）：人机模拟投注/派彩/人数与瓜分拆分。
-      await addColumnIfMissing(db, "slot_room_cycles", "bot_bet_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "slot_room_cycles", "bot_payout_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "slot_room_cycles", "bot_participants", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "slot_room_cycles", "bot_last_settled_at", "INTEGER");
-      await addColumnIfMissing(db, "slot_room_cycles", "bot_prize_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "slot_room_cycles", "real_prize_cents", "INTEGER NOT NULL DEFAULT 0");
-      // pool-fix：净输下限自愈偏移。真实派彩远超投注时原始净输可为巨额负数，
-      // 偏移把有效净输托底到 0 起算，避免进度长期卡死；原始投注/派彩不改，后台可见。
-      await addColumnIfMissing(db, "slot_room_cycles", "net_loss_offset_cents", "INTEGER NOT NULL DEFAULT 0");
-      await addColumnIfMissing(db, "promo_signins", "cycle_day", "INTEGER NOT NULL DEFAULT 0");
-      await db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)").run();
-      await db
-        .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
-        .run();
-      await db
-        .prepare("CREATE INDEX IF NOT EXISTS idx_users_parent ON users(parent_id)")
-        .run();
+      // 列迁移：PRAGMA 一次 batch 查全部表（计 1 query），缺列 ALTER 一次 batch。
+      const migTables = [...new Set(COLUMN_MIGRATIONS.map(([t]) => t))];
+      const pragmaResults = await db.batch(
+        migTables.map((t) => db.prepare(`PRAGMA table_info(${t})`)),
+      );
+      const existing = new Set();
+      migTables.forEach((t, i) => {
+        for (const row of pragmaResults[i]?.results || []) existing.add(`${t}.${row.name}`);
+      });
+      const missingCols = COLUMN_MIGRATIONS.filter(([t, c]) => !existing.has(`${t}.${c}`));
+      if (missingCols.length) {
+        try {
+          await db.batch(missingCols.map(([t, c, d]) =>
+            db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`)));
+        } catch {
+          // 并发 isolate 可能已加列：逐条容错重试，重复列忽略。
+          for (const [t, c, d] of missingCols) {
+            try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`).run(); } catch { /* 已存在 */ }
+          }
+        }
+      }
       await backfillUids(db);
-
-      await db
-        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
-        .bind(bytesToHex(randomBytes(32)))
-        .run();
-      // 飞行员/shannxi28 种子主密钥：只存服务器 app_settings，绝不下发；
-      // 每局 seed = SHA256(主密钥 + 游戏 + 局号)，hash 承诺先行、开奖后公布 seed。
-      await db
-        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('pilot_master_secret', ?)")
-        .bind(bytesToHex(randomBytes(32)))
-        .run();
-      await db
-        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('sx28_master_secret', ?)")
-        .bind(bytesToHex(randomBytes(32)))
-        .run();
-      // 房间奖金只统计功能上线后的老虎机局，历史局不回溯计入第一周期。
-      await db
-        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('slot_room_started_at', ?)")
-        .bind(String(Date.now()))
-        .run();
-      // 返水只结算功能上线后的日期，不回溯历史流水。
-      await db
-        .prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('referral_started_at', ?)")
-        .bind(String(Date.now()))
-        .run();
+      // 索引 + 种子设置 + 版本标记一次 batch（计 1 query）。
+      const nowMs = String(Date.now());
+      await db.batch([
+        db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cg_address_key ON users(cg_address_key)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)"),
+        db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_users_parent ON users(parent_id)"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
+          .bind(bytesToHex(randomBytes(32))),
+        // 飞行员/shannxi28 种子主密钥：只存服务器 app_settings，绝不下发。
+        db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('pilot_master_secret', ?)")
+          .bind(bytesToHex(randomBytes(32))),
+        db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('sx28_master_secret', ?)")
+          .bind(bytesToHex(randomBytes(32))),
+        db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('slot_room_started_at', ?)")
+          .bind(nowMs),
+        db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('referral_started_at', ?)")
+          .bind(nowMs),
+        db.prepare(`INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+          .bind(SCHEMA_VERSION),
+      ]);
     })().catch((error) => {
       schemaPromises.delete(db);
       throw error;
