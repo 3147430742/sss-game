@@ -6885,6 +6885,7 @@ async function openUserProfile(key){
   var profit=p.profit
    ?'<div class="profile-stats"><div><span>总盈利（'+esc(p.profit.note||"派彩-投注")+'）</span><b style="color:'+(p.profit.netCents>=0?"#16a34a":"#dc2626")+'">'+(p.profit.netCents>=0?"+":"−")+"¥"+Math.abs(p.profit.netCents/100).toFixed(2)+'</b></div>'+
      '<div><span>累计投注</span><b>¥'+(p.profit.betCents/100).toFixed(2)+'</b></div>'+
+     (p.profit.rechargeCents!=null?'<div><span>累计充值</span><b>¥'+(p.profit.rechargeCents/100).toFixed(2)+'</b></div>':'')+
      '<div><span>累计派彩</span><b>¥'+(p.profit.winCents/100).toFixed(2)+'</b></div></div>'
    :'<div style="text-align:center;color:#8a839e;padding:14px 0">该用户已隐藏主页投注，仅显示基本信息</div>';
   var bets=(p.recentBets||[]).map(function(b){
@@ -8649,6 +8650,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-opening-wallet";</script>
+<script>window.SSS_BUILD="20270102-bot-vip-match";</script>
 </body>
 </html>
