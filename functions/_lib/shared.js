@@ -702,6 +702,30 @@ export async function ensureSchema(db) {
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_sx28_bets_period_status ON sx28_bets(period_no, status)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_sx28_bets_user_period ON sx28_bets(user_id, period_no)"),
+        // 客服系统：每玩家一条会话（user_id 唯一），消息 id 即 requestId 幂等；
+        // 图片压缩后 data URL 存 D1（同大舞台限长）。封禁账号也可联系客服申诉。
+        db.prepare(`CREATE TABLE IF NOT EXISTS support_threads (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+          user_unread INTEGER NOT NULL DEFAULT 0,
+          admin_unread INTEGER NOT NULL DEFAULT 0,
+          last_sender TEXT,
+          last_message_at INTEGER NOT NULL,
+          resolved_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_support_threads_status_time ON support_threads(status, admin_unread DESC, last_message_at DESC)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS support_messages (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          sender TEXT NOT NULL CHECK (sender IN ('user','admin','system')),
+          text TEXT NOT NULL DEFAULT '',
+          image_data TEXT,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_support_messages_thread_time ON support_messages(thread_id, created_at)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -3505,6 +3529,7 @@ export async function liteStateForUser(db, user) {
     lite: true,
     authenticated: true,
     user: publicUser(freshUser),
+    supportUnread: await supportUnreadForUser(db, user.id),
     serverNow: Date.now(),
   };
 }
@@ -3618,6 +3643,7 @@ export async function stateForUser(db, user) {
     exchangeRequests: (exchangeResult?.results || []).map(publicExchangeRequest),
     slotRoom,
     referral: await referralState(db, freshUser),
+    supportUnread: await supportUnreadForUser(db, user.id),
   };
 }
 
@@ -4608,4 +4634,280 @@ export async function redeemOwnCard(db, user, code, requestId) {
     ok: true, duplicate: false, amountCents: Number(redemption.amount_cents),
     remainingUses: Number(redemption.remaining_after), user: fresh,
   };
+}
+
+/* ================= 客服系统（2027-01-01） =================
+   玩家端聊天 + Xin 专用客服站 support-admin.html 共用 /api/support。
+   每玩家一条会话；封禁账号也可联系客服申诉（requireNotBanned 的例外，
+   本模块不做封禁拦截）。消息 id = requestId 幂等；图片同大舞台限长校验；
+   文本原样存储、前端 esc() 转义渲染防 XSS。 */
+export const SUPPORT_TEXT_MAX = 1000;
+export const SUPPORT_DEFAULT_CONFIG = {
+  online: true,
+  welcome: "您好，这里是 SSS娱乐客服 👋 请描述您的问题（充值/兑换/账号/游戏），也可以发截图，我们会尽快回复。客服在线时间：每天 10:00–24:00，离线留言也会在上线后第一时间处理。",
+  quickReplies: [
+    "您好，已收到您的问题，正在为您核查，请稍等。",
+    "请提供您的账号用户名和 UID，我帮您查一下记录。",
+    "已处理完成，请刷新游戏查看余额，如还有问题随时联系我们。",
+    "兑换申请已收到，发放后状态会更新，请留意兑换记录。",
+    "卡密充值请确认卡密完整无误，每次充值消耗 1 次、到账卡面额。",
+  ],
+};
+
+export async function getSupportConfig(db) {
+  await ensureSchema(db);
+  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'support_config_v1'").first();
+  if (!row?.value) return { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] };
+  try {
+    const parsed = JSON.parse(row.value);
+    return {
+      online: parsed.online !== false,
+      welcome: String(parsed.welcome || SUPPORT_DEFAULT_CONFIG.welcome).slice(0, 1000),
+      quickReplies: Array.isArray(parsed.quickReplies)
+        ? parsed.quickReplies.map((s) => String(s).slice(0, 500)).filter(Boolean).slice(0, 20)
+        : [...SUPPORT_DEFAULT_CONFIG.quickReplies],
+    };
+  } catch {
+    return { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] };
+  }
+}
+
+export async function setSupportConfig(db, patch) {
+  await ensureSchema(db);
+  const current = await getSupportConfig(db);
+  const next = {
+    online: patch?.online === undefined ? current.online : Boolean(patch.online),
+    welcome: patch?.welcome === undefined ? current.welcome : String(patch.welcome || "").trim().slice(0, 1000),
+    quickReplies: patch?.quickReplies === undefined
+      ? current.quickReplies
+      : (Array.isArray(patch.quickReplies)
+        ? patch.quickReplies.map((s) => String(s).trim().slice(0, 500)).filter(Boolean).slice(0, 20)
+        : current.quickReplies),
+  };
+  if (!next.welcome) return { error: apiError("BAD_WELCOME", "欢迎语不能为空", 400) };
+  await db.prepare(
+    "INSERT INTO app_settings (key, value) VALUES ('support_config_v1', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).bind(JSON.stringify(next)).run();
+  return { config: next };
+}
+
+function publicSupportMessage(row) {
+  return {
+    id: row.id,
+    sender: row.sender,
+    text: row.text || "",
+    image: row.image_data || null,
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+  };
+}
+
+async function supportThreadForUser(db, user, create = true) {
+  await ensureSchema(db);
+  let thread = await db.prepare("SELECT * FROM support_threads WHERE user_id = ?").bind(user.id).first();
+  if (thread || !create) return thread || null;
+  const now = Date.now();
+  const config = await getSupportConfig(db);
+  const threadId = `support:${user.id}`;
+  await db.batch([
+    db.prepare(
+      `INSERT INTO support_threads (id, user_id, status, user_unread, admin_unread, last_sender, last_message_at, created_at, updated_at)
+       VALUES (?, ?, 'open', 0, 0, 'system', ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+    ).bind(threadId, user.id, now, now, now),
+    db.prepare(
+      `INSERT INTO support_messages (id, thread_id, sender, text, image_data, created_at)
+       SELECT ?, id, 'system', ?, NULL, ? FROM support_threads WHERE user_id = ?
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`support-welcome:${user.id}`, config.welcome, now, user.id),
+  ]);
+  thread = await db.prepare("SELECT * FROM support_threads WHERE user_id = ?").bind(user.id).first();
+  return thread;
+}
+
+export async function supportUnreadForUser(db, userId) {
+  if (!userId) return 0;
+  await ensureSchema(db);
+  const row = await db.prepare("SELECT user_unread FROM support_threads WHERE user_id = ?").bind(userId).first();
+  return Number(row?.user_unread || 0);
+}
+
+export async function supportAdminUnread(db) {
+  await ensureSchema(db);
+  const row = await db.prepare(
+    "SELECT COALESCE(SUM(admin_unread),0) AS total, SUM(CASE WHEN admin_unread > 0 THEN 1 ELSE 0 END) AS threads FROM support_threads",
+  ).first();
+  return { unread: Number(row?.total || 0), unreadThreads: Number(row?.threads || 0) };
+}
+
+/** 玩家打开客服：返回配置+会话+最近100条，并把客服消息标已读。 */
+export async function supportPlayerState(db, user) {
+  const config = await getSupportConfig(db);
+  const thread = await supportThreadForUser(db, user, true);
+  const rows = await db.prepare(
+    "SELECT * FROM support_messages WHERE thread_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
+  ).bind(thread.id).all();
+  const messages = (rows?.results || []).reverse().map(publicSupportMessage);
+  if (Number(thread.user_unread || 0) > 0) {
+    await db.prepare("UPDATE support_threads SET user_unread = 0, updated_at = ? WHERE id = ?")
+      .bind(Date.now(), thread.id).run();
+  }
+  return {
+    online: config.online,
+    welcome: config.welcome,
+    status: thread.status,
+    unread: 0,
+    messages,
+  };
+}
+
+function validateSupportPayload(text, image) {
+  const cleanText = String(text || "").trim();
+  if (cleanText.length > SUPPORT_TEXT_MAX) {
+    return { error: apiError("TEXT_TOO_LONG", `消息最多 ${SUPPORT_TEXT_MAX} 字`, 400) };
+  }
+  const checked = validateStageImage(image);
+  if (!checked.ok) return { error: apiError("BAD_IMAGE", checked.message, 400) };
+  if (!cleanText && !checked.image) {
+    return { error: apiError("EMPTY_MESSAGE", "请输入消息或选择一张截图", 400) };
+  }
+  return { text: cleanText, image: checked.image };
+}
+
+/** 玩家发消息（封禁可申诉，不查封禁/CG）。requestId 幂等；已解决会话自动重开。 */
+export async function sendSupportMessage(db, user, payload) {
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const checked = validateSupportPayload(payload?.text, payload?.image);
+  if (checked.error) return checked;
+  const thread = await supportThreadForUser(db, user, true);
+  const existing = await db.prepare("SELECT * FROM support_messages WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.thread_id !== thread.id || existing.sender !== "user") {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409) };
+    }
+    return { duplicate: true, message: publicSupportMessage(existing), status: thread.status };
+  }
+  const now = Date.now();
+  const inserted = await db.prepare(
+    "INSERT INTO support_messages (id, thread_id, sender, text, image_data, created_at) VALUES (?, ?, 'user', ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+  ).bind(requestId, thread.id, checked.text, checked.image, now).run();
+  if (Number(inserted?.meta?.changes || 0) > 0) {
+    await db.prepare(
+      `UPDATE support_threads SET status = 'open', resolved_at = NULL,
+         admin_unread = admin_unread + 1, last_sender = 'user',
+         last_message_at = ?, updated_at = ? WHERE id = ?`,
+    ).bind(now, now, thread.id).run();
+  }
+  const row = await db.prepare("SELECT * FROM support_messages WHERE id = ?").bind(requestId).first();
+  return { duplicate: Number(inserted?.meta?.changes || 0) === 0, message: publicSupportMessage(row), status: "open" };
+}
+
+/** 客服站会话列表：未读优先、其次最后消息时间；可搜用户名/UID、按状态筛选。 */
+export async function supportAdminList(db, opts = {}) {
+  await ensureSchema(db);
+  const query = String(opts.query || "").trim().slice(0, 64);
+  const status = ["open", "resolved"].includes(opts.status) ? opts.status : "";
+  const like = `%${query.replace(/[%_\\]/g, "\\$&")}%`;
+  const rows = await db.prepare(
+    `SELECT t.*, u.username, u.uid, u.balance_cents, u.banned_at,
+       (SELECT text FROM support_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_text,
+       (SELECT image_data IS NOT NULL FROM support_messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_has_image
+     FROM support_threads t JOIN users u ON u.id = t.user_id
+     WHERE (? = '' OR t.status = ?)
+       AND (? = '' OR u.username LIKE ? ESCAPE '\\' OR u.uid LIKE ? ESCAPE '\\')
+     ORDER BY (t.admin_unread > 0) DESC, t.last_message_at DESC
+     LIMIT 100`,
+  ).bind(status, status, query, like, like).all();
+  const threads = (rows?.results || []).map((row) => ({
+    threadId: row.id,
+    username: row.username,
+    uid: row.uid || null,
+    balanceCents: Number(row.balance_cents || 0),
+    banned: Boolean(row.banned_at),
+    status: row.status,
+    adminUnread: Number(row.admin_unread || 0),
+    lastSender: row.last_sender || null,
+    lastText: String(row.last_text || "").slice(0, 120),
+    lastHasImage: Boolean(row.last_has_image),
+    lastMessageAt: new Date(Number(row.last_message_at)).toISOString(),
+    createdAt: new Date(Number(row.created_at)).toISOString(),
+  }));
+  const totals = await supportAdminUnread(db);
+  return { threads, ...totals };
+}
+
+/** 客服打开会话：返回玩家信息+最近100条，并标已读。 */
+export async function supportAdminThread(db, threadId) {
+  await ensureSchema(db);
+  const thread = await db.prepare(
+    `SELECT t.*, u.username, u.uid, u.balance_cents, u.banned_at, u.ban_reason, u.cg_address, u.created_at AS user_created_at
+     FROM support_threads t JOIN users u ON u.id = t.user_id WHERE t.id = ?`,
+  ).bind(String(threadId || "")).first();
+  if (!thread) return { error: apiError("NOT_FOUND", "会话不存在", 404) };
+  const rows = await db.prepare(
+    "SELECT * FROM support_messages WHERE thread_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
+  ).bind(thread.id).all();
+  if (Number(thread.admin_unread || 0) > 0) {
+    await db.prepare("UPDATE support_threads SET admin_unread = 0, updated_at = ? WHERE id = ?")
+      .bind(Date.now(), thread.id).run();
+  }
+  return {
+    thread: {
+      threadId: thread.id,
+      username: thread.username,
+      uid: thread.uid || null,
+      balanceCents: Number(thread.balance_cents || 0),
+      banned: Boolean(thread.banned_at),
+      banReason: thread.banned_at ? (thread.ban_reason || "") : "",
+      cgAddress: thread.cg_address || null,
+      status: thread.status,
+      userCreatedAt: new Date(Number(thread.user_created_at)).toISOString(),
+    },
+    messages: (rows?.results || []).reverse().map(publicSupportMessage),
+  };
+}
+
+/** 客服回复：requestId 幂等，玩家未读+1；回复已解决会话自动重开。 */
+export async function supportAdminReply(db, threadId, payload) {
+  const requestId = String(payload?.requestId || "").trim();
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const checked = validateSupportPayload(payload?.text, payload?.image);
+  if (checked.error) return checked;
+  await ensureSchema(db);
+  const thread = await db.prepare("SELECT * FROM support_threads WHERE id = ?").bind(String(threadId || "")).first();
+  if (!thread) return { error: apiError("NOT_FOUND", "会话不存在", 404) };
+  const existing = await db.prepare("SELECT * FROM support_messages WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.thread_id !== thread.id || existing.sender !== "admin") {
+      return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409) };
+    }
+    return { duplicate: true, message: publicSupportMessage(existing) };
+  }
+  const now = Date.now();
+  const inserted = await db.prepare(
+    "INSERT INTO support_messages (id, thread_id, sender, text, image_data, created_at) VALUES (?, ?, 'admin', ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+  ).bind(requestId, thread.id, checked.text, checked.image, now).run();
+  if (Number(inserted?.meta?.changes || 0) > 0) {
+    await db.prepare(
+      `UPDATE support_threads SET status = 'open', resolved_at = NULL,
+         user_unread = user_unread + 1, last_sender = 'admin',
+         last_message_at = ?, updated_at = ? WHERE id = ?`,
+    ).bind(now, now, thread.id).run();
+  }
+  const row = await db.prepare("SELECT * FROM support_messages WHERE id = ?").bind(requestId).first();
+  return { duplicate: Number(inserted?.meta?.changes || 0) === 0, message: publicSupportMessage(row) };
+}
+
+/** 标记已解决 / 重新打开（天然幂等）。 */
+export async function supportAdminSetStatus(db, threadId, status) {
+  if (!["open", "resolved"].includes(status)) {
+    return { error: apiError("BAD_STATUS", "状态不正确", 400) };
+  }
+  await ensureSchema(db);
+  const thread = await db.prepare("SELECT * FROM support_threads WHERE id = ?").bind(String(threadId || "")).first();
+  if (!thread) return { error: apiError("NOT_FOUND", "会话不存在", 404) };
+  const now = Date.now();
+  await db.prepare(
+    "UPDATE support_threads SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ?",
+  ).bind(status, status === "resolved" ? now : null, now, thread.id).run();
+  return { threadId: thread.id, status };
 }
