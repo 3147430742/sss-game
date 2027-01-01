@@ -14,6 +14,9 @@ import {
   roundResult,
   stateForUser,
   validRequestId,
+  venueBalance,
+  venueInsufficientMessage,
+  getWallets,
 } from "../_lib/shared.js";
 import { secureRandomInt } from "../_lib/slot-engine.js";
 
@@ -42,10 +45,14 @@ const MAX_TOTAL_BET_CENTS = 1000000; // 单局最多 ¥10,000
 async function responseForRound(env, userId, round, betResults) {
   const freshUser = await getUserById(env.DB, userId);
   const state = await stateForUser(env.DB, freshUser);
+  const wallets = state.wallets || (await getWallets(env.DB, userId));
   return json({
     ok: true,
     result: roundResult(round),
     user: state.user,
+    wallets,
+    venue: "lottery",
+    balanceCents: wallets.venues.lottery.balanceCents,
     orders: state.orders,
     g28History: state.g28History,
     betResults: betResults || undefined,
@@ -126,8 +133,8 @@ export async function onRequestPost({ request, env }) {
     if (totalBetCents > MAX_TOTAL_BET_CENTS) {
       return apiError("BET_TOO_LARGE", "单局投注不能超过 ¥10,000", 400);
     }
-    if (Number(user.balance_cents || 0) < totalBetCents) {
-      return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+    if ((await venueBalance(env.DB, user.id, "lottery")) < totalBetCents) {
+      return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("lottery"), 402);
     }
 
     const digits = [secureRandomInt(10), secureRandomInt(10), secureRandomInt(10)];
@@ -165,15 +172,15 @@ export async function onRequestPost({ request, env }) {
       newFreeLeft: Number(user.free_left || 0),
       newFreeBetCents: Number(user.free_bet_cents || 0),
       newFreeWinCents: Number(user.free_win_cents || 0),
+      venue: "lottery",
       ledgerType: "g28",
       metadata: { digits, sum, totalBetCents, payoutCents },
     });
 
     if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
     if (committed.rejected) {
-      const freshUser = await getUserById(env.DB, user.id);
-      if (Number(freshUser?.balance_cents || 0) < totalBetCents) {
-        return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+      if ((await venueBalance(env.DB, user.id, "lottery")) < totalBetCents) {
+        return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("lottery"), 402);
       }
       return apiError("STATE_CONFLICT", "游戏状态已变化，请重新开奖", 409);
     }
@@ -189,5 +196,6 @@ export async function onRequestGet({ request, env }) {
   if (originError) return originError;
   const { user, error } = await requireUser(env, request);
   if (error) return error;
-  return json({ ok: true, service: "sss-cloud-g28", user: publicUser(user) });
+  const wallets = await getWallets(env.DB, user);
+  return json({ ok: true, service: "sss-cloud-g28", user: { ...publicUser(user), wallets }, wallets, venue: "lottery", balanceCents: wallets.venues.lottery.balanceCents });
 }

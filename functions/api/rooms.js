@@ -14,6 +14,10 @@ import {
   requireSameOrigin,
   requireUser,
   validRequestId,
+  ensureVenueWallet,
+  getWallets,
+  venueBalance,
+  venueInsufficientMessage,
 } from "../_lib/shared.js";
 import {
   MAHJONG_VARIANTS,
@@ -35,6 +39,10 @@ import {
   startHand,
 } from "../_lib/rooms-engine.js";
 
+// 房间场馆：炸金花/德州/麻将/牛牛等棋牌房走 qipai；龙虎/百家乐房走 live（真人视讯）。
+function roomVenue(game) {
+  return game === "dragonTiger" || game === "baccarat" ? "live" : "qipai";
+}
 let roomSchemaPromise = null;
 async function ensureRoomSchema(db) {
   if (!roomSchemaPromise) {
@@ -109,7 +117,8 @@ async function syncRoomPlayers(db, roomId, state, now) {
 async function recordHandResults(db, roomId, state, records, now) {
   for (const record of records) {
     const requestId = `room:${roomId}:${record.key}:${record.userId}`.slice(0, 120);
-    const user = await getUserById(db, record.userId);
+    const venue = roomVenue(record.game);
+    const balanceAfter = await venueBalance(db, record.userId, venue);
     await db.prepare(
       `INSERT INTO game_rounds
         (request_id, user_id, game, bet_cents, win_cents, delta_cents, balance_after_cents, status, applied, result_json, created_at, updated_at)
@@ -117,8 +126,8 @@ async function recordHandResults(db, roomId, state, records, now) {
        ON CONFLICT(request_id) DO NOTHING`,
     ).bind(
       requestId, record.userId, record.game, record.betCents, record.winCents, record.deltaCents,
-      Number(user?.balance_cents || 0),
-      JSON.stringify({ ...record.detail, roomId, tier: state.tier, outcomeName: record.detail?.outcomeName || "" }),
+      balanceAfter,
+      JSON.stringify({ ...record.detail, roomId, tier: state.tier, venue, outcomeName: record.detail?.outcomeName || "" }),
       now, now,
     ).run();
   }
@@ -130,6 +139,8 @@ async function recordHandResults(db, roomId, state, records, now) {
  */
 async function commitRoom(db, { roomId, expectedVersion, state, user, actionId, moneyOps = [], now }) {
   const newVersion = expectedVersion + 1;
+  const venue = roomVenue(state.game);
+  if (moneyOps.length) await ensureVenueWallet(db, user.id, venue);
   const statements = [
     db.prepare(
       `INSERT INTO room_actions (action_id, room_id, user_id, processed, created_at)
@@ -140,34 +151,34 @@ async function commitRoom(db, { roomId, expectedVersion, state, user, actionId, 
     if (op.type === "buyin") {
       statements.push(
         db.prepare(
-          `UPDATE users SET balance_cents = balance_cents - ?, updated_at = ?
-           WHERE id = ? AND balance_cents >= ?
+          `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+           WHERE user_id = ? AND venue = ? AND balance_cents >= ?
              AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)`,
-        ).bind(op.amountCents, now, user.id, op.amountCents, actionId),
+        ).bind(op.amountCents, now, user.id, venue, op.amountCents, actionId),
         db.prepare(
           `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
            SELECT ?, ?, 'room_buyin', ?, balance_cents, ?, ?, ?
-           FROM users WHERE id = ?
+           FROM venue_wallets WHERE user_id = ? AND venue = ?
              AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)
            ON CONFLICT(id) DO NOTHING`,
         ).bind(`buyin:${actionId}`, user.id, -op.amountCents, roomId,
-          JSON.stringify({ note: op.note || "房间带入", roomId, game: state.game, tier: state.tier }), now, user.id, actionId),
+          JSON.stringify({ note: op.note || "房间带入", roomId, game: state.game, tier: state.tier, venue }), now, user.id, venue, actionId),
       );
     } else if (op.type === "cashout") {
       statements.push(
         db.prepare(
-          `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
-           WHERE id = ?
+          `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+           WHERE user_id = ? AND venue = ?
              AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)`,
-        ).bind(op.amountCents, now, user.id, actionId),
+        ).bind(op.amountCents, now, user.id, venue, actionId),
         db.prepare(
           `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
            SELECT ?, ?, 'room_cashout', ?, balance_cents, ?, ?, ?
-           FROM users WHERE id = ?
+           FROM venue_wallets WHERE user_id = ? AND venue = ?
              AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)
            ON CONFLICT(id) DO NOTHING`,
         ).bind(`cashout:${actionId}`, user.id, op.amountCents, roomId,
-          JSON.stringify({ note: op.note || "房间带出", roomId, game: state.game, tier: state.tier }), now, user.id, actionId),
+          JSON.stringify({ note: op.note || "房间带出", roomId, game: state.game, tier: state.tier, venue }), now, user.id, venue, actionId),
       );
     }
   }
@@ -254,12 +265,17 @@ async function roomResponse(db, user, roomRow, extra = {}) {
   const state = parseState(roomRow);
   const mySeat = seatOfUser(state, user.id);
   const freshUser = await getUserById(db, user.id);
+  const wallets = await getWallets(db, freshUser || user);
+  const venue = roomVenue(state.game);
   return json({
     ok: true,
     roomId: roomRow.id,
     version: Number(roomRow.version),
     room: publicView(state, mySeat, Date.now()),
-    user: publicUser(freshUser),
+    user: { ...publicUser(freshUser), wallets },
+    wallets,
+    venue,
+    balanceCents: wallets.venues[venue].balanceCents,
     ...extra,
   });
 }
@@ -332,8 +348,9 @@ async function quickJoin(db, user, payload, now) {
     return roomResponse(db, user, committed.room);
   }
 
-  if (Number(user.balance_cents || 0) < tier.buyinCents) {
-    return apiError("INSUFFICIENT_BALANCE", `${tier.name}需带入 ¥${tier.buyinCents / 100}，余额不足`, 402);
+  const venue = roomVenue(game);
+  if ((await venueBalance(db, user.id, venue)) < tier.buyinCents) {
+    return apiError("INSUFFICIENT_BALANCE", `${tier.name}需带入 ¥${tier.buyinCents / 100}，${venueInsufficientMessage(venue)}`, 402);
   }
   // 找未满的系统房间（真人座位未满、非麻将进行中）
   const candidates = await db.prepare(
@@ -368,24 +385,25 @@ async function quickJoin(db, user, payload, now) {
     buyinCents: tier.buyinCents, now,
   });
   const actionId = payload.actionId;
+  await ensureVenueWallet(db, user.id, venue);
   await db.batch([
     db.prepare(
       `INSERT INTO room_actions (action_id, room_id, user_id, processed, created_at)
        VALUES (?, ?, ?, 0, ?) ON CONFLICT(action_id) DO NOTHING`,
     ).bind(actionId, roomId, user.id, now),
     db.prepare(
-      `UPDATE users SET balance_cents = balance_cents - ?, updated_at = ?
-       WHERE id = ? AND balance_cents >= ?
+      `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+       WHERE user_id = ? AND venue = ? AND balance_cents >= ?
          AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)`,
-    ).bind(tier.buyinCents, now, user.id, tier.buyinCents, actionId),
+    ).bind(tier.buyinCents, now, user.id, venue, tier.buyinCents, actionId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
        SELECT ?, ?, 'room_buyin', ?, balance_cents, ?, ?, ?
-       FROM users WHERE id = ?
+       FROM venue_wallets WHERE user_id = ? AND venue = ?
          AND EXISTS (SELECT 1 FROM room_actions WHERE action_id = ? AND processed = 0)
        ON CONFLICT(id) DO NOTHING`,
     ).bind(`buyin:${actionId}`, user.id, -tier.buyinCents, roomId,
-      JSON.stringify({ note: `${ROOM_GAMES[game].name}${tier.name}带入`, roomId, game, tier: tier.key }), now, user.id, actionId),
+      JSON.stringify({ note: `${ROOM_GAMES[game].name}${tier.name}带入`, roomId, game, tier: tier.key, venue }), now, user.id, venue, actionId),
     db.prepare(
       `INSERT INTO rooms (id, game, variant, tier, status, version, state_json, created_at, updated_at)
        SELECT ?, ?, ?, ?, 'waiting', 1, ?, ?, ?
@@ -420,7 +438,9 @@ export async function onRequestPost({ request, env }) {
       if (!ROOM_GAMES[game]) return apiError("BAD_GAME", "游戏类型不正确", 400);
       const variant = game === "mahjong" ? String(payload.variant || "tuidaohu") : null;
       const freshUser = await getUserById(env.DB, user.id);
-      return json({ ok: true, game, variant, user: publicUser(freshUser), ...(await listLobby(env.DB, user, game, variant)) });
+      const wallets = await getWallets(env.DB, freshUser || user);
+      const venue = roomVenue(game);
+      return json({ ok: true, game, variant, user: { ...publicUser(freshUser), wallets }, wallets, venue, balanceCents: wallets.venues[venue].balanceCents, ...(await listLobby(env.DB, user, game, variant)) });
     }
 
     const cgError = requireCgBound(user);
@@ -480,8 +500,8 @@ export async function onRequestPost({ request, env }) {
     } else if (action === "rebuy") {
       if (state.status === "playing") return apiError("ALREADY_PLAYING", "本局进行中不能补筹码", 409);
       const tier = ROOM_TIERS[state.tier];
-      if (Number(user.balance_cents || 0) < tier.buyinCents) {
-        return apiError("INSUFFICIENT_BALANCE", "余额不足，无法补筹码", 402);
+      if ((await venueBalance(env.DB, user.id, roomVenue(state.game))) < tier.buyinCents) {
+        return apiError("INSUFFICIENT_BALANCE", `${venueInsufficientMessage(roomVenue(state.game))}，无法补筹码`, 402);
       }
       me.chips += tier.buyinCents;
       me.buyinTotal += tier.buyinCents;
@@ -499,7 +519,9 @@ export async function onRequestPost({ request, env }) {
     }
     if (leftRoom) {
       const freshUser = await getUserById(env.DB, user.id);
-      return json({ ok: true, left: true, user: publicUser(freshUser) });
+      const wallets = await getWallets(env.DB, freshUser || user);
+      const venue = roomVenue(state.game);
+      return json({ ok: true, left: true, user: { ...publicUser(freshUser), wallets }, wallets, venue, balanceCents: wallets.venues[venue].balanceCents });
     }
     return roomResponse(env.DB, user, committed.room);
   } catch (caught) {

@@ -59,6 +59,8 @@ const LEDGER_NAMES = {
   rebate_downline: "下级返水0.4%",
   stage_tip: "大舞台打赏",
   stage_tip_received: "大舞台收到打赏",
+  venue_transfer_in: "转入场馆",
+  venue_transfer_out: "场馆转回主余额",
 };
 
 function parseJson(value) {
@@ -216,6 +218,8 @@ async function ledgerHistory(db, user, limit, offset) {
         slotRoomTotalBetCents: metadata.totalBetCents ?? null,
         slotLossCompensationMilestoneNo: metadata.milestoneNo ?? null,
         slotLossCompensationJackpot: Boolean(metadata.jackpot),
+        venue: metadata.venue || null,
+        breakdown: metadata.breakdown || null,
         createdAt: new Date(Number(row.created_at)).toISOString(),
       };
     }),

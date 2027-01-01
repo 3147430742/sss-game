@@ -28,6 +28,10 @@ import {
   shanghaiDateBounds,
   shanghaiDateKey,
   validRequestId,
+  ensureVenueWallet,
+  getWallets,
+  venueBalance,
+  venueInsufficientMessage,
 } from "../_lib/shared.js";
 
 export const SX_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0); // 2027-01-01 00:00 上海
@@ -260,7 +264,7 @@ async function settleSxRound(db, row, now) {
     const requestId = `sx28-${periodNo}-${userId}`;
     const ledgerId = `sx28-payout-${periodNo}-${userId}`;
     const result = {
-      game: "shannxi28", periodNo, digits, sum: attrs.sum,
+      game: "shannxi28", venue: "lottery", periodNo, digits, sum: attrs.sum,
       combo: attrs.combo, color: attrs.color, dragonTiger: attrs.dragonTiger,
       betsCents: entry.betsCents, totalBetCents: entry.betCents,
       payoutCents: entry.payoutCents, winCents: entry.payoutCents,
@@ -275,14 +279,22 @@ async function settleSxRound(db, row, now) {
       ).bind(requestId, userId, entry.betCents, entry.payoutCents,
         entry.payoutCents - entry.betCents, JSON.stringify(result), now, now),
       db.prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
          WHERE id = ? AND EXISTS (
            SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = users.id
              AND applied = 0 AND status = 'pending')`,
-      ).bind(entry.payoutCents, requestId, now, userId, requestId),
+      ).bind(requestId, now, userId, requestId),
+      db.prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'lottery'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (
+             SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ?
+               AND applied = 0 AND status = 'pending')`,
+      ).bind(entry.payoutCents, now, userId, userId, requestId, requestId, userId),
       db.prepare(
         `UPDATE game_rounds SET applied = 1, status = 'applied',
-           balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+           balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'lottery'), updated_at = ?
          WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
            AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
       ).bind(userId, now, requestId, userId, userId, requestId),
@@ -290,17 +302,18 @@ async function settleSxRound(db, row, now) {
     if (entry.payoutCents > 0) {
       statements.push(db.prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'lottery'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ? AND applied = 1)
          ON CONFLICT(id) DO NOTHING`,
       ).bind(ledgerId, userId, entry.payoutCents, requestId,
         JSON.stringify({
-          periodNo, digits, sum: attrs.sum,
+          venue: "lottery", periodNo, digits, sum: attrs.sum,
           totalBetCents: entry.betCents, payoutCents: entry.payoutCents,
           note: `shannxi28第${periodNo}期派彩（${digits.join("+")}=${attrs.sum}）`,
         }),
-        now, userId, requestId, requestId, userId));
+        now, userId, userId, requestId, requestId, userId));
     }
     for (const bet of entry.bets) {
       statements.push(db.prepare(
@@ -309,6 +322,7 @@ async function settleSxRound(db, row, now) {
            AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND applied = 1)`,
       ).bind(bet.payout, now, bet.id, requestId));
     }
+    await ensureVenueWallet(db, userId, "lottery");
     await db.batch(statements);
   }
   await db.prepare(
@@ -485,6 +499,7 @@ async function buildState(db, user, now, row) {
   const revealedDigits = digits.map((d, i) => (i < info.revealedCount ? d : null));
   const fullyRevealed = info.phase === "settling";
   const housePaused = houseDailyNet <= -SX_HOUSE_DAILY_LOSS_LIMIT_CENTS;
+  const wallets = freshUser ? await getWallets(db, freshUser) : null;
   return {
     serverNow: now,
     periodNo,
@@ -506,7 +521,10 @@ async function buildState(db, user, now, row) {
     road, lastSettled, history20,
     stats: { hotSums, coldSums, omission, samplePeriods: past.length },
     authenticated: Boolean(user),
-    user: freshUser ? publicUser(freshUser) : null,
+    user: freshUser ? { ...publicUser(freshUser), wallets } : null,
+    wallets,
+    venue: "lottery",
+    balanceCents: wallets ? wallets.venues.lottery.balanceCents : 0,
     odds: SX_ODDS,
     zoneNames: SX_ZONE_NAMES,
     limits: {
@@ -548,11 +566,12 @@ async function handleBet(db, user, payload, now, row, opts = {}) {
   if (amountCents > SX_MAX_USER_CENTS) return err(400, "BET_LIMIT_USER", "单人单期投注不能超过 ¥10,000");
   const { start: dayStart, end: dayEnd } = shanghaiDateBounds(shanghaiDateKey(now));
   const ledgerId = `sx28-bet-${requestId}`;
+  await ensureVenueWallet(db, user.id, "lottery");
   await db.batch([
     db.prepare(
       `INSERT INTO sx28_bets (id, period_no, user_id, zone, amount_cents, status, created_at, updated_at)
        SELECT ?, ?, ?, ?, ?, 'active', ?, ?
-       WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents >= ?)
+       WHERE EXISTS (SELECT 1 FROM venue_wallets WHERE user_id = ? AND venue = 'lottery' AND balance_cents >= ?)
          AND EXISTS (SELECT 1 FROM sx28_rounds WHERE period_no = ? AND status = 'open' AND betting_ends_at > ?)
          AND (SELECT COALESCE(SUM(amount_cents),0) FROM sx28_bets
               WHERE period_no = ? AND user_id = ? AND status = 'active') + ? <= ?
@@ -567,28 +586,35 @@ async function handleBet(db, user, payload, now, row, opts = {}) {
       info.periodNo, amountCents, SX_MAX_TABLE_CENTS,
       dayStart, dayEnd, -SX_HOUSE_DAILY_LOSS_LIMIT_CENTS),
     db.prepare(
-      `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
-       WHERE id = ? AND balance_cents >= ?
+      `UPDATE users SET last_round_id = ?, updated_at = ?
+       WHERE id = ?
          AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND user_id = users.id AND status = 'active')
          AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
-    ).bind(amountCents, ledgerId, now, user.id, amountCents, requestId, ledgerId),
+    ).bind(ledgerId, now, user.id, requestId, ledgerId),
+    db.prepare(
+      `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+       WHERE user_id = ? AND venue = 'lottery' AND balance_cents >= ?
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+         AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND user_id = ? AND status = 'active')
+         AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(amountCents, now, user.id, amountCents, user.id, ledgerId, requestId, user.id, ledgerId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-       SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM users
-       WHERE id = ? AND last_round_id = ?
+       SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM venue_wallets
+       WHERE user_id = ? AND venue = 'lottery'
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
          AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND user_id = ? AND status = 'active')
        ON CONFLICT(id) DO NOTHING`,
     ).bind(ledgerId, user.id, -amountCents, requestId,
       JSON.stringify({
-        periodNo: info.periodNo, issue: info.issue, zone, zoneName: SX_ZONE_NAMES[zone],
+        venue: "lottery", periodNo: info.periodNo, issue: info.issue, zone, zoneName: SX_ZONE_NAMES[zone],
         note: `shannxi28第${info.periodNo}期下注（${SX_ZONE_NAMES[zone]}）`,
       }),
-      now, user.id, ledgerId, requestId, user.id),
+      now, user.id, user.id, ledgerId, requestId, user.id),
   ]);
   const bet = await db.prepare("SELECT * FROM sx28_bets WHERE id = ?").bind(requestId).first();
   if (!bet) {
-    const fresh = await getUserById(db, user.id);
-    if (Number(fresh?.balance_cents || 0) < amountCents) return err(402, "INSUFFICIENT_BALANCE", "余额不足，请先充值");
+    if ((await venueBalance(db, user.id, "lottery")) < amountCents) return err(402, "INSUFFICIENT_BALANCE", venueInsufficientMessage("lottery"));
     if ((await sxHouseDailyNetCents(db, now)) <= -SX_HOUSE_DAILY_LOSS_LIMIT_CENTS) {
       return err(409, "HOUSE_PAUSED", "庄家今日已达止损额度，暂停投注");
     }
@@ -667,6 +693,7 @@ async function handleCancel(db, user, payload, now, row) {
   }
   const claimId = randomId("sxcancel_");
   const ledgerId = `sx28-cancel-${betId}`;
+  await ensureVenueWallet(db, user.id, "lottery");
   await db.batch([
     db.prepare(
       `INSERT INTO sx28_action_requests (id, user_id, action, target_id, period_no, amount_cents, claim_id, created_at)
@@ -681,20 +708,28 @@ async function handleCancel(db, user, payload, now, row) {
          AND EXISTS (SELECT 1 FROM sx28_action_requests WHERE id = ? AND claim_id = ?)`,
     ).bind(requestId, now, betId, user.id, requestId, claimId),
     db.prepare(
-      `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+      `UPDATE users SET last_round_id = ?, updated_at = ?
        WHERE id = ?
          AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
          AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
-    ).bind(Number(bet.amount_cents), ledgerId, now, user.id, betId, requestId, ledgerId),
+    ).bind(ledgerId, now, user.id, betId, requestId, ledgerId),
+    db.prepare(
+      `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+       WHERE user_id = ? AND venue = 'lottery'
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+         AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(Number(bet.amount_cents), now, user.id, user.id, ledgerId, betId, requestId, ledgerId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-       SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM users
-       WHERE id = ? AND last_round_id = ?
+       SELECT ?, ?, 'shannxi28', ?, balance_cents, ?, ?, ? FROM venue_wallets
+       WHERE user_id = ? AND venue = 'lottery'
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
          AND EXISTS (SELECT 1 FROM sx28_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
        ON CONFLICT(id) DO NOTHING`,
     ).bind(ledgerId, user.id, Number(bet.amount_cents), betId,
-      JSON.stringify({ periodNo: info.periodNo, zone: bet.zone, cancelled: true, note: `shannxi28第${info.periodNo}期撤销下注退款（${SX_ZONE_NAMES[bet.zone]}）` }),
-      now, user.id, ledgerId, betId, requestId),
+      JSON.stringify({ venue: "lottery", periodNo: info.periodNo, zone: bet.zone, cancelled: true, note: `shannxi28第${info.periodNo}期撤销下注退款（${SX_ZONE_NAMES[bet.zone]}）` }),
+      now, user.id, user.id, ledgerId, betId, requestId),
   ]);
   const after = await db.prepare("SELECT * FROM sx28_bets WHERE id = ?").bind(betId).first();
   if (!after || after.status !== "cancelled") return err(409, "BETTING_CLOSED", "本期已封盘，不能撤销");
@@ -719,6 +754,7 @@ async function handleCancelAll(db, user, payload, now, row) {
   if (info.phase !== "betting") return err(409, "BETTING_CLOSED", "本期已封盘，不能撤销");
   const claimId = randomId("sxcancelall_");
   const ledgerId = `sx28-cancelall-${requestId}`;
+  await ensureVenueWallet(db, user.id, "lottery");
   await db.batch([
     db.prepare(
       `INSERT INTO sx28_action_requests (id, user_id, action, target_id, period_no, amount_cents, claim_id, created_at)
@@ -734,27 +770,35 @@ async function handleCancelAll(db, user, payload, now, row) {
          AND EXISTS (SELECT 1 FROM sx28_action_requests WHERE id = ? AND claim_id = ?)`,
     ).bind(requestId, now, info.periodNo, user.id, requestId, claimId),
     db.prepare(
-      `UPDATE users SET balance_cents = balance_cents + (
-           SELECT COALESCE(SUM(amount_cents),0) FROM sx28_bets
-           WHERE cancel_request_id = ? AND status = 'cancelled'),
-         last_round_id = ?, updated_at = ?
+      `UPDATE users SET last_round_id = ?, updated_at = ?
        WHERE id = ?
          AND EXISTS (SELECT 1 FROM sx28_action_requests WHERE id = ? AND claim_id = ?)
          AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
-    ).bind(requestId, ledgerId, now, user.id, requestId, claimId, ledgerId),
+    ).bind(ledgerId, now, user.id, requestId, claimId, ledgerId),
+    db.prepare(
+      `UPDATE venue_wallets SET balance_cents = balance_cents + (
+           SELECT COALESCE(SUM(amount_cents),0) FROM sx28_bets
+           WHERE cancel_request_id = ? AND status = 'cancelled'),
+         updated_at = ?
+       WHERE user_id = ? AND venue = 'lottery'
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+         AND EXISTS (SELECT 1 FROM sx28_action_requests WHERE id = ? AND claim_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(requestId, now, user.id, user.id, ledgerId, requestId, claimId, ledgerId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
        SELECT ?, ?, 'shannxi28',
          (SELECT COALESCE(SUM(amount_cents),0) FROM sx28_bets WHERE cancel_request_id = ? AND status = 'cancelled'),
-         balance_cents, ?, ?, ? FROM users
-       WHERE id = ? AND last_round_id = ?
+         balance_cents, ?, ?, ? FROM venue_wallets
+       WHERE user_id = ? AND venue = 'lottery'
+         AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
          AND EXISTS (SELECT 1 FROM sx28_action_requests WHERE id = ? AND claim_id = ?)
          AND (SELECT COALESCE(SUM(amount_cents),0) FROM sx28_bets
               WHERE cancel_request_id = ? AND status = 'cancelled') > 0
        ON CONFLICT(id) DO NOTHING`,
     ).bind(ledgerId, user.id, requestId, requestId,
-      JSON.stringify({ periodNo: info.periodNo, cancelled: true, cancelAll: true, note: `shannxi28第${info.periodNo}期撤销全部下注退款` }),
-      now, user.id, ledgerId, requestId, claimId, requestId),
+      JSON.stringify({ venue: "lottery", periodNo: info.periodNo, cancelled: true, cancelAll: true, note: `shannxi28第${info.periodNo}期撤销全部下注退款` }),
+      now, user.id, user.id, ledgerId, requestId, claimId, requestId),
   ]);
   const action = await db.prepare("SELECT * FROM sx28_action_requests WHERE id = ?").bind(requestId).first();
   if (!action || action.claim_id !== claimId) {

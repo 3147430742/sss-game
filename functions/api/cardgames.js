@@ -1,4 +1,4 @@
-// SSS娱乐龙虎斗、百家乐、牛牛、骰宝：服务器发牌、结算与幂等扣款。
+// SSS娱乐牛牛、骰宝（棋牌场馆）：服务器发牌、结算与幂等扣款。百家乐已升级为 24h 直播桌（/api/baccarat，真人视讯场馆）。
 import {
   apiError,
   checkRateLimit,
@@ -15,6 +15,9 @@ import {
   roundResult,
   stateForUser,
   validRequestId,
+  venueBalance,
+  venueInsufficientMessage,
+  getWallets,
 } from "../_lib/shared.js";
 import { CARD_GAME_CONFIG, settleCardGame } from "../_lib/cardgames-engine.js";
 
@@ -23,10 +26,14 @@ const MAX_TOTAL_BET_CENTS = 1000000; // 单局最多 ¥10,000
 async function responseForRound(env, userId, round, betResults) {
   const freshUser = await getUserById(env.DB, userId);
   const state = await stateForUser(env.DB, freshUser);
+  const wallets = state.wallets || (await getWallets(env.DB, userId));
   return json({
     ok: true,
     result: roundResult(round),
     user: state.user,
+    wallets,
+    venue: "qipai",
+    balanceCents: wallets.venues.qipai.balanceCents,
     orders: state.orders,
     g28History: state.g28History,
     cardGameHistory: state.cardGameHistory,
@@ -49,6 +56,9 @@ export async function onRequestPost({ request, env }) {
     }
     const payload = await parseJsonBody(request);
     const game = String(payload?.game || "");
+    if (game === "baccarat") {
+      return apiError("BACCARAT_LIVE", "百家乐已升级为24小时直播桌，请刷新页面后从真人视讯进入", 410);
+    }
     const config = CARD_GAME_CONFIG[game];
     if (!config) return apiError("BAD_GAME", "游戏类型不正确", 400);
     if (!validRequestId(payload?.requestId)) {
@@ -115,8 +125,8 @@ export async function onRequestPost({ request, env }) {
     if (totalBetCents > MAX_TOTAL_BET_CENTS) {
       return apiError("BET_TOO_LARGE", "单局投注不能超过 ¥10,000", 400);
     }
-    if (Number(user.balance_cents || 0) < totalBetCents) {
-      return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+    if ((await venueBalance(env.DB, user.id, "qipai")) < totalBetCents) {
+      return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("qipai"), 402);
     }
 
     const settled = settleCardGame(game, betsCents);
@@ -139,6 +149,7 @@ export async function onRequestPost({ request, env }) {
       newFreeLeft: Number(user.free_left || 0),
       newFreeBetCents: Number(user.free_bet_cents || 0),
       newFreeWinCents: Number(user.free_win_cents || 0),
+      venue: "qipai",
       ledgerType: game,
       metadata: {
         gameName: config.name,
@@ -151,9 +162,8 @@ export async function onRequestPost({ request, env }) {
 
     if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
     if (committed.rejected) {
-      const freshUser = await getUserById(env.DB, user.id);
-      if (Number(freshUser?.balance_cents || 0) < totalBetCents) {
-        return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+      if ((await venueBalance(env.DB, user.id, "qipai")) < totalBetCents) {
+        return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("qipai"), 402);
       }
       return apiError("STATE_CONFLICT", "游戏状态已变化，请重新开局", 409);
     }
@@ -171,10 +181,14 @@ export async function onRequestGet({ request, env }) {
   if (error) return error;
   const freshUser = await getUserById(env.DB, user.id);
   const state = await stateForUser(env.DB, freshUser);
+  const wallets = state.wallets || (await getWallets(env.DB, freshUser));
   return json({
     ok: true,
     service: "sss-cloud-cardgames",
-    user: publicUser(freshUser),
+    user: { ...publicUser(freshUser), wallets },
+    wallets,
+    venue: "qipai",
+    balanceCents: wallets.venues.qipai.balanceCents,
     cardGameHistory: state.cardGameHistory,
   });
 }

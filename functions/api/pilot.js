@@ -29,6 +29,10 @@ import {
   requireSameOrigin,
   sha256Hex,
   validRequestId,
+  ensureVenueWallet,
+  getWallets,
+  venueBalance,
+  venueInsufficientMessage,
 } from "../_lib/shared.js";
 
 export const PILOT_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0); // 2027-01-01 00:00 上海
@@ -170,6 +174,7 @@ async function payCashout(db, bet, multiplierX10000, now, kind) {
   const claimId = randomId("pilotpay_");
   const roundRequestId = `pilot-${bet.round_no}-${bet.id}`;
   const ledgerId = `pilot-payout-${bet.id}`;
+  await ensureVenueWallet(db, bet.user_id, "pilot");
   await db.batch([
     db
       .prepare(
@@ -196,16 +201,26 @@ async function payCashout(db, bet, multiplierX10000, now, kind) {
         now, now, bet.id, claimId),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
          WHERE id = ? AND EXISTS (
            SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = users.id
              AND applied = 0 AND status = 'pending')`,
       )
-      .bind(payout, roundRequestId, now, bet.user_id, roundRequestId),
+      .bind(roundRequestId, now, bet.user_id, roundRequestId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'pilot'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (
+             SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ?
+               AND applied = 0 AND status = 'pending')`,
+      )
+      .bind(payout, now, bet.user_id, bet.user_id, roundRequestId, roundRequestId, bet.user_id),
     db
       .prepare(
         `UPDATE game_rounds SET applied = 1, status = 'applied',
-           balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+           balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'pilot'), updated_at = ?
          WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
            AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
       )
@@ -213,18 +228,19 @@ async function payCashout(db, bet, multiplierX10000, now, kind) {
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'pilot'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ? AND applied = 1)
          ON CONFLICT(id) DO NOTHING`,
       )
       .bind(ledgerId, bet.user_id, payout, roundRequestId,
         JSON.stringify({
-          roundNo: Number(bet.round_no), slot: bet.slot, cashoutX: multiplierX10000 / 10000,
+          venue: "pilot", roundNo: Number(bet.round_no), slot: bet.slot, cashoutX: multiplierX10000 / 10000,
           auto: kind === "auto",
           note: `CG飞行员第${bet.round_no}局${kind === "auto" ? "自动" : ""}跳伞提现 ${(multiplierX10000 / 10000).toFixed(2)}x`,
         }),
-        now, bet.user_id, roundRequestId, roundRequestId, bet.user_id),
+        now, bet.user_id, bet.user_id, roundRequestId, roundRequestId, bet.user_id),
   ]);
   const after = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(bet.id).first();
   return after && after.status === "cashed" ? after : null;
@@ -286,7 +302,9 @@ async function settlePilotRound(db, row, now) {
             `INSERT INTO game_rounds
               (request_id, user_id, game, bet_cents, win_cents, delta_cents,
                balance_after_cents, status, applied, result_json, created_at, updated_at)
-             SELECT ?, ?, 'pilot', ?, 0, ?, balance_cents, 'applied', 1, ?, ?, ?
+             SELECT ?, ?, 'pilot', ?, 0, ?,
+                    COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'pilot'), 0),
+                    'applied', 1, ?, ?, ?
              FROM users WHERE id = ?
                AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND status = 'lost')
              ON CONFLICT(request_id) DO NOTHING`,
@@ -296,7 +314,7 @@ async function settlePilotRound(db, row, now) {
               game: "pilot", roundNo, slot: bet.slot, crashX: Number(row.crash_x10000) / 10000,
               totalBetCents: Number(bet.amount_cents), payoutCents: 0, winCents: 0,
             }),
-            now, now, bet.user_id, bet.id),
+            bet.user_id, now, now, bet.user_id, bet.id),
       ]);
     }
   }
@@ -431,6 +449,7 @@ async function buildState(db, user, now, row) {
   for (const n of historyNos) {
     history.push({ roundNo: n, crashX: (rowCrash.get(n) ?? (await derivedCrashX10000(db, n))) / 10000 });
   }
+  const wallets = freshUser ? await getWallets(db, freshUser) : null;
   const currentMultiplier =
     phase === "betting" ? 1 : crashed ? Number(row.crash_x10000) / 10000
       : pilotMultiplierAt(now - Number(row.flight_started_at));
@@ -459,7 +478,10 @@ async function buildState(db, user, now, row) {
     })),
     history,
     authenticated: Boolean(user),
-    user: freshUser ? publicUser(freshUser) : null,
+    user: freshUser ? { ...publicUser(freshUser), wallets } : null,
+    wallets,
+    venue: "pilot",
+    balanceCents: wallets ? wallets.venues.pilot.balanceCents : 0,
     limits: {
       minBetCents: PILOT_MIN_BET_CENTS,
       maxBetCents: PILOT_MAX_BET_CENTS,
@@ -507,12 +529,13 @@ async function handleBet(db, user, payload, now, row, opts = {}) {
   }
   if (phaseOf(row, now) !== "betting") return err(409, "BETTING_CLOSED", "本局已起飞，等待下一局投注");
   const ledgerId = `pilot-bet-${requestId}`;
+  await ensureVenueWallet(db, user.id, "pilot");
   await db.batch([
     db
       .prepare(
         `INSERT INTO pilot_bets (id, round_no, user_id, slot, amount_cents, auto_x100, status, created_at, updated_at)
          SELECT ?, ?, ?, ?, ?, ?, 'active', ?, ?
-         WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents >= ?)
+         WHERE EXISTS (SELECT 1 FROM venue_wallets WHERE user_id = ? AND venue = 'pilot' AND balance_cents >= ?)
            AND EXISTS (SELECT 1 FROM pilot_rounds WHERE round_no = ? AND status = 'open' AND betting_ends_at > ?)
            AND NOT EXISTS (SELECT 1 FROM pilot_bets
                 WHERE round_no = ? AND user_id = ? AND slot = ? AND status = 'active')
@@ -525,31 +548,40 @@ async function handleBet(db, user, payload, now, row, opts = {}) {
         roundNo, amountCents, PILOT_MAX_TABLE_CENTS),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
-         WHERE id = ? AND balance_cents >= ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
+         WHERE id = ?
            AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND user_id = users.id AND status = 'active')
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(amountCents, ledgerId, now, user.id, amountCents, requestId, ledgerId),
+      .bind(ledgerId, now, user.id, requestId, ledgerId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'pilot' AND balance_cents >= ?
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND user_id = ? AND status = 'active')
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amountCents, now, user.id, amountCents, user.id, ledgerId, requestId, user.id, ledgerId),
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'pilot'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND user_id = ? AND status = 'active')
          ON CONFLICT(id) DO NOTHING`,
       )
       .bind(ledgerId, user.id, -amountCents, requestId,
         JSON.stringify({
-          roundNo, slot, autoX: autoX100 ? autoX100 / 100 : null,
+          venue: "pilot", roundNo, slot, autoX: autoX100 ? autoX100 / 100 : null,
           note: `CG飞行员第${roundNo}局投注（${slot}注）`,
         }),
-        now, user.id, ledgerId, requestId, user.id),
+        now, user.id, user.id, ledgerId, requestId, user.id),
   ]);
   const bet = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(requestId).first();
   if (!bet) {
-    const fresh = await getUserById(db, user.id);
-    if (Number(fresh?.balance_cents || 0) < amountCents) return err(402, "INSUFFICIENT_BALANCE", "余额不足，请先充值");
+    if ((await venueBalance(db, user.id, "pilot")) < amountCents) return err(402, "INSUFFICIENT_BALANCE", venueInsufficientMessage("pilot"));
     const mine = await db
       .prepare("SELECT id FROM pilot_bets WHERE round_no = ? AND user_id = ? AND slot = ? AND status = 'active'")
       .bind(roundNo, user.id, slot)
@@ -584,6 +616,7 @@ async function handleCancel(db, user, payload, now, row, opts = {}) {
     return err(409, "BETTING_CLOSED", "已起飞，不能取消投注");
   }
   const ledgerId = `pilot-cancel-${betId}`;
+  await ensureVenueWallet(db, user.id, "pilot");
   await db.batch([
     db
       .prepare(
@@ -594,23 +627,33 @@ async function handleCancel(db, user, payload, now, row, opts = {}) {
       .bind(requestId, now, betId, user.id, Number(row.round_no), now),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
          WHERE id = ?
            AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(Number(bet.amount_cents), ledgerId, now, user.id, betId, requestId, ledgerId),
+      .bind(ledgerId, now, user.id, betId, requestId, ledgerId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'pilot'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(Number(bet.amount_cents), now, user.id, user.id, ledgerId, betId, requestId, ledgerId),
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'pilot', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'pilot'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM pilot_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
          ON CONFLICT(id) DO NOTHING`,
       )
       .bind(ledgerId, user.id, Number(bet.amount_cents), betId,
-        JSON.stringify({ roundNo: Number(bet.round_no), slot: bet.slot, cancelled: true, note: `CG飞行员第${bet.round_no}局取消投注退款（${bet.slot}注）` }),
-        now, user.id, ledgerId, betId, requestId),
+        JSON.stringify({ venue: "pilot", roundNo: Number(bet.round_no), slot: bet.slot, cancelled: true, note: `CG飞行员第${bet.round_no}局取消投注退款（${bet.slot}注）` }),
+        now, user.id, user.id, ledgerId, betId, requestId),
   ]);
   const after = await db.prepare("SELECT * FROM pilot_bets WHERE id = ?").bind(betId).first();
   if (!after || after.status !== "cancelled") return err(409, "BETTING_CLOSED", "已起飞，不能取消投注");
@@ -688,7 +731,9 @@ async function handleCashout(db, user, payload, now, row) {
     if (payload?.light) {
       const fresh = await getUserById(db, user.id);
       return ok({ light: true, serverNow: now, roundNo: Number(row.round_no), phase: phaseOf(row, now),
-        bet: publicBet(bet), duplicate: true, user: fresh ? publicUser(fresh) : null });
+        bet: publicBet(bet), duplicate: true, user: fresh ? publicUser(fresh) : null,
+        wallets: fresh ? await getWallets(db, fresh) : null, venue: "pilot",
+        balanceCents: fresh ? await venueBalance(db, fresh.id, "pilot") : 0 });
     }
     return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(bet), duplicate: true });
   }
@@ -711,7 +756,9 @@ async function handleCashout(db, user, payload, now, row) {
     // 精简响应：只回本注+余额+服务器时刻，前端合并进现有状态，减少查库与传输。
     const fresh = await getUserById(db, user.id);
     return ok({ light: true, serverNow: now, roundNo: Number(row.round_no), phase: phaseOf(row, now),
-      bet: publicBet(paid), duplicate: false, user: fresh ? publicUser(fresh) : null });
+      bet: publicBet(paid), duplicate: false, user: fresh ? publicUser(fresh) : null,
+      wallets: fresh ? await getWallets(db, fresh) : null, venue: "pilot",
+      balanceCents: fresh ? await venueBalance(db, fresh.id, "pilot") : 0 });
   }
   return ok({ ...(await buildState(db, user, now, row)), bet: publicBet(paid), duplicate: false });
 }

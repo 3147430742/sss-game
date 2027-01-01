@@ -20,6 +20,9 @@ import {
   slotTuningFactors,
   stateForUser,
   validRequestId,
+  venueBalance,
+  venueInsufficientMessage,
+  getWallets,
 } from "../_lib/shared.js";
 import { BET_LEVELS_CENTS, SLOT_CONFIG, settleSlot } from "../_lib/slot-engine.js";
 import { MAFIA_CONFIG, settleMafia } from "../_lib/mafia-engine.js";
@@ -69,10 +72,14 @@ async function responseForRound(env, userId, round) {
   }
   const freshUser = await getUserById(env.DB, userId);
   const state = await stateForUser(env.DB, freshUser);
+  const wallets = state.wallets || (await getWallets(env.DB, userId));
   return json({
     ok: true,
     result: roundResult(round),
     user: state.user,
+    wallets,
+    venue: "cjb",
+    balanceCents: wallets.venues.cjb.balanceCents,
     orders: state.orders,
     g28History: state.g28History,
     slotRoom: state.slotRoom,
@@ -108,8 +115,8 @@ async function handleSpin(request, env, user, payload) {
   if (!BET_LEVELS_CENTS.includes(betCents)) {
     return apiError("BAD_BET", "投注金额不正确", 400);
   }
-  if (!isFree && Number(user.balance_cents || 0) < betCents) {
-    return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+  if (!isFree && (await venueBalance(env.DB, user.id, "cjb")) < betCents) {
+    return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("cjb"), 402);
   }
 
   // 概率实时调控：每局直接读 D1，后台保存后下一局立即生效（不下发给玩家端）。
@@ -158,15 +165,15 @@ async function handleSpin(request, env, user, payload) {
     result,
     requireBalanceCents: isFree ? 0 : betCents,
     ...freeStateOptions,
+    venue: "cjb",
     ledgerType: isFree ? "slot_free_spin" : "slot_spin",
     metadata: { game, mode, betCents, winCents: result.totalCents, freeSpins: result.freeSpins },
   });
 
   if (committed.conflict) return apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409);
   if (committed.rejected) {
-    const freshUser = await getUserById(env.DB, user.id);
-    if (!isFree && Number(freshUser?.balance_cents || 0) < betCents) {
-      return apiError("INSUFFICIENT_BALANCE", "余额不足，请先充值", 402);
+    if (!isFree && (await venueBalance(env.DB, user.id, "cjb")) < betCents) {
+      return apiError("INSUFFICIENT_BALANCE", venueInsufficientMessage("cjb"), 402);
     }
     return apiError("STATE_CONFLICT", "游戏状态已变化，请重新点击旋转", 409);
   }
@@ -197,8 +204,8 @@ async function handleBuyFree(request, env, user, payload) {
     return apiError("FREE_ACTIVE", "免费旋转进行中，不能重复购买", 409);
   }
   const priceCents = betCents * BUY_FREE[game].mult;
-  if (Number(user.balance_cents || 0) < priceCents) {
-    return apiError("INSUFFICIENT_BALANCE", "余额不足，无法购买免费旋转", 402);
+  if ((await venueBalance(env.DB, user.id, "cjb")) < priceCents) {
+    return apiError("INSUFFICIENT_BALANCE", `${venueInsufficientMessage("cjb")}（购买免费旋转需 ¥${priceCents / 100}）`, 402);
   }
 
   const freeSpins = BUY_FREE[game].spins();
@@ -229,6 +236,7 @@ async function handleBuyFree(request, env, user, payload) {
     [fs.newLeft]: freeSpins,
     [fs.newBet]: betCents,
     [fs.newWin]: 0,
+    venue: "cjb",
     ledgerType: "buy_free",
     metadata: { game, betCents, priceCents, freeSpins },
   });
@@ -268,5 +276,6 @@ export async function onRequestGet({ request, env }) {
   if (error) return error;
   const slotRoom = await slotRoomState(env.DB, user.id);
   const freshUser = (await getUserById(env.DB, user.id)) || user;
-  return json({ ok: true, service: "sss-cloud-spin", user: publicUser(freshUser), slotRoom });
+  const wallets = await getWallets(env.DB, freshUser);
+  return json({ ok: true, service: "sss-cloud-spin", user: { ...publicUser(freshUser), wallets }, wallets, venue: "cjb", balanceCents: wallets.venues.cjb.balanceCents, slotRoom });
 }

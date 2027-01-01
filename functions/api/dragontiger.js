@@ -26,6 +26,10 @@ import {
   shanghaiDateBounds,
   shanghaiDateKey,
   validRequestId,
+  ensureVenueWallet,
+  getWallets,
+  venueBalance,
+  venueInsufficientMessage,
 } from "../_lib/shared.js";
 import { makeCard, shuffledDeck } from "../_lib/cardgames-engine.js";
 import { secureRandomInt } from "../_lib/slot-engine.js";
@@ -254,16 +258,26 @@ async function settleOneRound(db, round, now) {
           JSON.stringify(result), now, now),
       db
         .prepare(
-          `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+          `UPDATE users SET last_round_id = ?, updated_at = ?
            WHERE id = ? AND EXISTS (
              SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = users.id
                AND applied = 0 AND status = 'pending')`,
         )
-        .bind(entry.payoutCents, requestId, now, userId, requestId),
+        .bind(requestId, now, userId, requestId),
+      db
+        .prepare(
+          `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+           WHERE user_id = ? AND venue = 'live'
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+             AND EXISTS (
+               SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ?
+                 AND applied = 0 AND status = 'pending')`,
+        )
+        .bind(entry.payoutCents, now, userId, userId, requestId, requestId, userId),
       db
         .prepare(
           `UPDATE game_rounds SET applied = 1, status = 'applied',
-             balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+             balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'live'), updated_at = ?
            WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
              AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
         )
@@ -274,18 +288,19 @@ async function settleOneRound(db, round, now) {
         db
           .prepare(
             `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-             SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
-             WHERE id = ? AND last_round_id = ?
+             SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM venue_wallets
+             WHERE user_id = ? AND venue = 'live'
+               AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
                AND EXISTS (SELECT 1 FROM game_rounds WHERE request_id = ? AND user_id = ? AND applied = 1)
              ON CONFLICT(id) DO NOTHING`,
           )
           .bind(ledgerId, userId, entry.payoutCents, requestId,
             JSON.stringify({
-              live: true, roundNo, outcome, outcomeName: OUTCOME_NAMES[outcome],
+              live: true, venue: "live", roundNo, outcome, outcomeName: OUTCOME_NAMES[outcome],
               totalBetCents: entry.betCents, payoutCents: entry.payoutCents,
               note: `龙虎斗直播桌第${roundNo}局派彩`,
             }),
-            now, userId, requestId, requestId, userId),
+            now, userId, userId, requestId, requestId, userId),
       );
     }
     for (const bet of entry.bets) {
@@ -299,6 +314,7 @@ async function settleOneRound(db, round, now) {
           .bind(bet.payout, now, bet.id, requestId),
       );
     }
+    await ensureVenueWallet(db, userId, "live");
     await db.batch(statements);
   }
 
@@ -329,7 +345,7 @@ async function settleOneRound(db, round, now) {
         )
         .bind(houseLedgerId, roundNo, deltaCents,
           JSON.stringify({
-            live: true, roundNo, outcome,
+            live: true, venue: "live", roundNo, outcome,
             totalBetCents, totalPayoutCents,
             humanDeltaCents: deltaCents, botDeltaCents: 0,
           }),
@@ -468,6 +484,7 @@ async function buildState(db, user, now, roundRow) {
     };
   }
 
+  const wallets = await getWallets(db, freshUser || user);
   const revealed = info.revealed && roundRow;
   const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
   const displayBets = dtDisplayBets(roundNo, revealed ? roundRow.outcome : null);
@@ -519,7 +536,10 @@ async function buildState(db, user, now, roundRow) {
     outcomeName: revealed ? OUTCOME_NAMES[roundRow.outcome] : null,
     road,
     lastSettled,
-    user: publicUser(freshUser || user),
+    user: { ...publicUser(freshUser || user), wallets },
+    wallets,
+    venue: "live",
+    balanceCents: wallets.venues.live.balanceCents,
     limits: {
       minBetCents: DT_MIN_BET_CENTS,
       maxUserRoundCents: dtRiskTier(houseDailyNet).maxUserCents,
@@ -581,6 +601,7 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
 
   const { start: dayStart, end: dayEnd } = shanghaiDateBounds(shanghaiDateKey(now));
   const ledgerId = `dtlive-bet-${requestId}`;
+  await ensureVenueWallet(db, user.id, "live");
   // 原子 batch：守卫（余额/单人上限/全桌上限/庄家止损/下注窗口）在写时校验，
   // 并发下注不会超限或扣成负余额；ledger 存在性守卫保证重复提交不重复扣款。
   await db.batch([
@@ -588,7 +609,7 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
       .prepare(
         `INSERT INTO dt_bets (id, round_no, user_id, zone, amount_cents, status, created_at, updated_at)
          SELECT ?, ?, ?, ?, ?, 'active', ?, ?
-         WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND balance_cents >= ?)
+         WHERE EXISTS (SELECT 1 FROM venue_wallets WHERE user_id = ? AND venue = 'live' AND balance_cents >= ?)
            AND EXISTS (SELECT 1 FROM dt_rounds WHERE round_no = ? AND status = 'open' AND betting_ends_at > ?)
            AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
                 WHERE round_no = ? AND user_id = ? AND status = 'active') + ? <= ?
@@ -613,34 +634,43 @@ async function handleBet(db, user, payload, now, roundRow, opts = {}) {
         dayStart, dayEnd, -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents - ?, last_round_id = ?, updated_at = ?
-         WHERE id = ? AND balance_cents >= ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
+         WHERE id = ?
            AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND user_id = users.id AND status = 'active')
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(amountCents, ledgerId, now, user.id, amountCents, requestId, ledgerId),
+      .bind(ledgerId, now, user.id, requestId, ledgerId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'live' AND balance_cents >= ?
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND user_id = ? AND status = 'active')
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(amountCents, now, user.id, amountCents, user.id, ledgerId, requestId, user.id, ledgerId),
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'live'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND user_id = ? AND status = 'active')
          ON CONFLICT(id) DO NOTHING`,
       )
       .bind(ledgerId, user.id, -amountCents, requestId,
         JSON.stringify({
-          live: true, roundNo: info.roundNo, zone, zoneName: ZONE_NAMES[zone],
+          live: true, venue: "live", roundNo: info.roundNo, zone, zoneName: ZONE_NAMES[zone],
           note: `龙虎斗直播桌第${info.roundNo}局下注（${ZONE_NAMES[zone]}）`,
         }),
-        now, user.id, ledgerId, requestId, user.id),
+        now, user.id, user.id, ledgerId, requestId, user.id),
   ]);
 
   const bet = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(requestId).first();
   if (!bet) {
     // 守卫拦截：查明原因返回明确错误码。
-    const fresh = await getUserById(db, user.id);
-    if (Number(fresh?.balance_cents || 0) < amountCents) {
-      return err(402, "INSUFFICIENT_BALANCE", "余额不足，请先充值");
+    if ((await venueBalance(db, user.id, "live")) < amountCents) {
+      return err(402, "INSUFFICIENT_BALANCE", venueInsufficientMessage("live"));
     }
     if ((await dtHouseDailyNetCents(db, now)) <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS) {
       return err(409, "HOUSE_PAUSED", "庄家今日已达止损额度，暂停下注");
@@ -756,6 +786,7 @@ async function handleCancel(db, user, payload, now, roundRow) {
   }
   const claimId = randomId("dtcancel_");
   const ledgerId = `dtlive-cancel-${betId}`;
+  await ensureVenueWallet(db, user.id, "live");
   await db.batch([
     db
       .prepare(
@@ -775,26 +806,36 @@ async function handleCancel(db, user, payload, now, roundRow) {
       .bind(requestId, now, betId, user.id, requestId, claimId),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, last_round_id = ?, updated_at = ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
          WHERE id = ?
            AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(Number(bet.amount_cents), ledgerId, now, user.id, betId, requestId, ledgerId),
+      .bind(ledgerId, now, user.id, betId, requestId, ledgerId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'live'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(Number(bet.amount_cents), now, user.id, user.id, ledgerId, betId, requestId, ledgerId),
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+         SELECT ?, ?, 'dragonTiger', ?, balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'live'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM dt_bets WHERE id = ? AND status = 'cancelled' AND cancel_request_id = ?)
          ON CONFLICT(id) DO NOTHING`,
       )
       .bind(ledgerId, user.id, Number(bet.amount_cents), betId,
         JSON.stringify({
-          live: true, roundNo: info.roundNo, zone: bet.zone, zoneName: ZONE_NAMES[bet.zone], cancelled: true,
+          live: true, venue: "live", roundNo: info.roundNo, zone: bet.zone, zoneName: ZONE_NAMES[bet.zone], cancelled: true,
           note: `龙虎斗直播桌第${info.roundNo}局取消下注退款（${ZONE_NAMES[bet.zone]}）`,
         }),
-        now, user.id, ledgerId, betId, requestId),
+        now, user.id, user.id, ledgerId, betId, requestId),
   ]);
   const after = await db.prepare("SELECT * FROM dt_bets WHERE id = ?").bind(betId).first();
   if (!after || after.status !== "cancelled") return err(409, "BETTING_CLOSED", "本局已停止下注，不能取消");
@@ -831,6 +872,7 @@ async function handleCancelAll(db, user, payload, now, roundRow) {
   const activeIds = (active?.results || []).map((row) => row.id);
   const claimId = randomId("dtcancelall_");
   const ledgerId = `dtlive-cancelall-${requestId}`;
+  await ensureVenueWallet(db, user.id, "live");
   await db.batch([
     db
       .prepare(
@@ -852,22 +894,32 @@ async function handleCancelAll(db, user, payload, now, roundRow) {
       .bind(requestId, now, info.roundNo, user.id, requestId, claimId),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + (
-             SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
-             WHERE cancel_request_id = ? AND status = 'cancelled'),
-           last_round_id = ?, updated_at = ?
+        `UPDATE users SET last_round_id = ?, updated_at = ?
          WHERE id = ?
            AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)
            AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
-      .bind(requestId, ledgerId, now, user.id, requestId, claimId, ledgerId),
+      .bind(ledgerId, now, user.id, requestId, claimId, ledgerId),
+    db
+      .prepare(
+        `UPDATE venue_wallets SET balance_cents = balance_cents + (
+             SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
+             WHERE cancel_request_id = ? AND status = 'cancelled'),
+           updated_at = ?
+         WHERE user_id = ? AND venue = 'live'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+           AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+      )
+      .bind(requestId, now, user.id, user.id, ledgerId, requestId, claimId, ledgerId),
     db
       .prepare(
         `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
          SELECT ?, ?, 'dragonTiger',
            (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets WHERE cancel_request_id = ? AND status = 'cancelled'),
-           balance_cents, ?, ?, ? FROM users
-         WHERE id = ? AND last_round_id = ?
+           balance_cents, ?, ?, ? FROM venue_wallets
+         WHERE user_id = ? AND venue = 'live'
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
            AND EXISTS (SELECT 1 FROM dt_action_requests WHERE id = ? AND claim_id = ?)
            AND (SELECT COALESCE(SUM(amount_cents),0) FROM dt_bets
                 WHERE cancel_request_id = ? AND status = 'cancelled') > 0
@@ -875,10 +927,10 @@ async function handleCancelAll(db, user, payload, now, roundRow) {
       )
       .bind(ledgerId, user.id, requestId, requestId,
         JSON.stringify({
-          live: true, roundNo: info.roundNo, cancelled: true, cancelAll: true,
+          live: true, venue: "live", roundNo: info.roundNo, cancelled: true, cancelAll: true,
           note: `龙虎斗直播桌第${info.roundNo}局取消全部下注退款`,
         }),
-        now, user.id, ledgerId, requestId, claimId, requestId),
+        now, user.id, user.id, ledgerId, requestId, claimId, requestId),
   ]);
   const action = await db.prepare("SELECT * FROM dt_action_requests WHERE id = ?").bind(requestId).first();
   if (!action || action.claim_id !== claimId) {

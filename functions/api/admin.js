@@ -87,7 +87,21 @@ async function requireAdmin(env, request) {
   return {};
 }
 
+const VENUE_KEYS = ["cjb", "live", "qipai", "lottery", "pilot"];
+const VENUE_NAMES_ADMIN = { cjb: "CJB电子", live: "真人视讯", qipai: "棋牌", lottery: "彩票", pilot: "CG飞行员" };
+function walletsFromRow(row) {
+  const venues = {};
+  let venueTotal = 0;
+  for (const key of VENUE_KEYS) {
+    const balanceCents = Number(row?.[`venue_${key}_cents`] || 0);
+    venues[key] = { name: VENUE_NAMES_ADMIN[key], balanceCents };
+    venueTotal += balanceCents;
+  }
+  const mainCents = Number(row?.balance_cents || 0);
+  return { mainCents, venueTotalCents: venueTotal, totalCents: mainCents + venueTotal, venues };
+}
 function publicAdminUser(row) {
+  const wallets = walletsFromRow(row);
   return {
     username: row.username,
     uid: row.uid || null,
@@ -96,6 +110,11 @@ function publicAdminUser(row) {
     supportQuota: Number(row.support_quota || 0),
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
+    mainBalanceCents: wallets.mainCents,
+    venueWallets: wallets.venues,
+    venueTotalCents: wallets.venueTotalCents,
+    totalAssetsCents: wallets.totalCents,
+    wallets,
     freeLeft: Number(row.free_left || 0),
     banned: Boolean(row.banned_at),
     bannedAt: row.banned_at ? new Date(Number(row.banned_at)).toISOString() : null,
@@ -119,6 +138,8 @@ const GAME_NAMES = {
   g28: "大小单双 28",
   dragonTiger: "龙虎斗",
   baccarat: "百家乐",
+  pilot: "CG飞行员",
+  shannxi28: "shannxi28（陕西28）",
   niuniu: "牛牛",
   sicbo: "骰宝",
   zhajinhua: "炸金花（多人房）",
@@ -159,6 +180,10 @@ const LEDGER_NAMES = {
   stage_tip: "大舞台打赏",
   stage_tip_received: "大舞台收到打赏",
   rebate_downline: "下级返水0.4%",
+  venue_transfer_in: "转入场馆",
+  venue_transfer_out: "场馆转回主余额",
+  pilot: "CG飞行员结算",
+  shannxi28: "shannxi28结算",
   ban_clear: "账号封禁清零",
   admin_clear: "管理员清空余额",
   vip_reward: "VIP奖励",
@@ -324,8 +349,11 @@ async function operationsTodos(db, now, housePendingCents, pendingExchangeCount,
        ORDER BY rounds DESC LIMIT 5`,
     ).bind(now - 60 * 60 * 1000, today.start, today.end, now - 60 * 60 * 1000),
     db.prepare(
-      `SELECT username, balance_cents, updated_at FROM users
-       WHERE balance_cents >= 5000000 ORDER BY balance_cents DESC LIMIT 5`,
+      `SELECT username, balance_cents, updated_at,
+              balance_cents + COALESCE((SELECT SUM(balance_cents) FROM venue_wallets WHERE user_id = users.id),0) AS total_cents
+       FROM users
+       WHERE balance_cents + COALESCE((SELECT SUM(balance_cents) FROM venue_wallets WHERE user_id = users.id),0) >= 5000000
+       ORDER BY total_cents DESC LIMIT 5`,
     ),
     db.prepare(
       `SELECT u.username, l.amount_cents, l.created_at
@@ -381,7 +409,7 @@ async function operationsTodos(db, now, housePendingCents, pendingExchangeCount,
     todos.push({
       level: "warn",
       title: `高余额账户：${row.username}`,
-      detail: `当前余额 ¥${yuanText(row.balance_cents)}，请核对充值、下发和兑换记录。只提示，不自动处理。`,
+      detail: `当前总资产 ¥${yuanText(row.total_cents ?? row.balance_cents)}（主余额 ¥${yuanText(row.balance_cents)}，含各场馆钱包），请核对充值、下发和兑换记录。只提示，不自动处理。`,
       createdAt: isoTime(row.updated_at),
     });
   }
@@ -511,9 +539,14 @@ async function dashboardData(db) {
   await ensureAdminIndexes(db);
   const now = Date.now();
   const todayBounds = rangeBounds("today", now);
-  const [usersResult, recordsResult, ledgerResult, exchangeResult, pendingResult, houseResult, houseLedgerResult, totalsResult] = await db.batch([
+  const [usersResult, recordsResult, ledgerResult, exchangeResult, pendingResult, houseResult, houseLedgerResult, totalsResult, venueTotalsResult] = await db.batch([
     db.prepare(
-      `SELECT username, uid, cg_address, balance_cents, free_left, banned_at, ban_reason, created_at, updated_at
+      `SELECT username, uid, cg_address, balance_cents, free_left, banned_at, ban_reason, created_at, updated_at,
+              COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'cjb'),0) AS venue_cjb_cents,
+              COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'live'),0) AS venue_live_cents,
+              COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'qipai'),0) AS venue_qipai_cents,
+              COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'lottery'),0) AS venue_lottery_cents,
+              COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'pilot'),0) AS venue_pilot_cents
        FROM users ORDER BY created_at DESC LIMIT 30`,
     ),
     db.prepare(
@@ -539,7 +572,9 @@ async function dashboardData(db) {
     db.prepare(
       "SELECT room_id, hand_no, delta_cents, balance_after_cents, detail_json, created_at FROM house_banker_ledger ORDER BY created_at DESC LIMIT 100",
     ),
-    db.prepare("SELECT COUNT(*) AS total_users, COALESCE(SUM(balance_cents),0) AS total_balance_cents FROM users"),
+    db.prepare(`SELECT COUNT(*) AS total_users, COALESCE(SUM(balance_cents),0) AS total_balance_cents,
+                COALESCE((SELECT SUM(balance_cents) FROM venue_wallets),0) AS venue_balance_cents FROM users`),
+    db.prepare("SELECT venue, COALESCE(SUM(balance_cents),0) AS balance_cents FROM venue_wallets GROUP BY venue"),
   ]);
   const periods = [];
   for (const key of RANGE_KEYS) periods.push(await periodStats(db, rangeBounds(key, now)));
@@ -570,7 +605,14 @@ async function dashboardData(db) {
       timezone: "Asia/Shanghai",
       definition: TURNOVER_DEFINITION,
       totalUsers: Number(totalsResult?.results?.[0]?.total_users || 0),
-      totalBalanceCents: Number(totalsResult?.results?.[0]?.total_balance_cents || 0),
+      mainBalanceCents: Number(totalsResult?.results?.[0]?.total_balance_cents || 0),
+      venueBalanceCents: Number(totalsResult?.results?.[0]?.venue_balance_cents || 0),
+      venueBalances: Object.fromEntries(VENUE_KEYS.map((key) => [
+        key,
+        Number((venueTotalsResult?.results || []).find((r) => r.venue === key)?.balance_cents || 0),
+      ])),
+      totalBalanceCents: Number(totalsResult?.results?.[0]?.total_balance_cents || 0)
+        + Number(totalsResult?.results?.[0]?.venue_balance_cents || 0),
       pendingExchangeCount,
       housePendingCents,
       slotRoom: slotRoom.current,
@@ -634,6 +676,7 @@ function userSearchWhere(query) {
   };
 }
 function publicUserStats(row) {
+  const wallets = walletsFromRow(row);
   return {
     username: row.username,
     uid: row.uid || null,
@@ -642,6 +685,11 @@ function publicUserStats(row) {
     supportQuota: Number(row.support_quota || 0),
     cgAddress: row.cg_address || null,
     balanceCents: Number(row.balance_cents || 0),
+    mainBalanceCents: wallets.mainCents,
+    venueWallets: wallets.venues,
+    venueTotalCents: wallets.venueTotalCents,
+    totalAssetsCents: wallets.totalCents,
+    wallets,
     freeLeft: Number(row.free_left || 0),
     banned: Boolean(row.banned_at),
     bannedAt: isoTime(row.banned_at),
@@ -676,7 +724,7 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
   const sortSql = {
     turnover: "turnover_cents DESC, rounds DESC, u.created_at DESC",
     net: "player_net_cents DESC, turnover_cents DESC, u.created_at DESC",
-    balance: "u.balance_cents DESC, turnover_cents DESC, u.created_at DESC",
+    balance: "(u.balance_cents + COALESCE((SELECT SUM(balance_cents) FROM venue_wallets WHERE user_id = u.id),0)) DESC, turnover_cents DESC, u.created_at DESC",
     lastActive: "last_game_at DESC, u.updated_at DESC",
     created: "u.created_at DESC",
   }[sort] || "turnover_cents DESC, rounds DESC, u.created_at DESC";
@@ -684,7 +732,11 @@ async function queryUsers(db, { query = "", sort = "turnover", range = "all", li
     ? "CASE WHEN u.username_key = ? OR u.cg_address_key = ? OR u.uid = ? THEN 0 ELSE 1 END, "
     : "";
   const rowsPromise = db.prepare(
-    `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at,
+    `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at, COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'cjb'),0) AS venue_cjb_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'live'),0) AS venue_live_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'qipai'),0) AS venue_qipai_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'lottery'),0) AS venue_lottery_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'pilot'),0) AS venue_pilot_cents,
             (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
             (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
             COALESCE(g.turnover_cents,0) AS turnover_cents,
@@ -858,7 +910,11 @@ async function userDetail(env, payload) {
   const ledgerPage = parseOffsetLimit(payload, "ledger");
   const [stats, byGameRows, summaryRows, rounds, roundsCount, ledger, ledgerCount, exchanges] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at,
+      `SELECT u.username, u.uid, u.support_quota, u.cg_address, u.balance_cents, u.free_left, u.banned_at, u.ban_reason, u.created_at, u.updated_at, COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'cjb'),0) AS venue_cjb_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'live'),0) AS venue_live_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'qipai'),0) AS venue_qipai_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'lottery'),0) AS venue_lottery_cents,
+            COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = u.id AND venue = 'pilot'),0) AS venue_pilot_cents,
               (SELECT uid FROM users p WHERE p.id = u.parent_id) AS parent_uid,
               (SELECT COUNT(*) FROM users d WHERE d.parent_id = u.id) AS downline_count,
               COALESCE(g.turnover_cents,0) AS turnover_cents,
@@ -1076,9 +1132,13 @@ async function exportCsv(request, env, payload) {
   });
   return csvResponse(
     `sss-users-turnover-${range}.csv`,
-    ["用户名", "CG地址", "余额(元)", "注册时间(Asia/Shanghai)", "总流水(元)", "总派彩(元)", "玩家净输赢(元)", "局数", "卡密充值(元)", "兑换扣除(元)", "兑换CG币", "最后游戏时间(Asia/Shanghai)"],
+    ["用户名", "CG地址", "主余额(元)", "CJB电子(元)", "真人视讯(元)", "棋牌(元)", "彩票(元)", "CG飞行员(元)", "总资产(元)", "注册时间(Asia/Shanghai)", "总流水(元)", "总派彩(元)", "玩家净输赢(元)", "局数", "卡密充值(元)", "兑换扣除(元)", "兑换CG币", "最后游戏时间(Asia/Shanghai)"],
     result.users.map((user) => [
-      user.username, user.cgAddress || "", yuanText(user.balanceCents), shanghaiDateTime(user.createdAt),
+      user.username, user.cgAddress || "", yuanText(user.mainBalanceCents ?? user.balanceCents),
+      yuanText(user.venueWallets?.cjb?.balanceCents), yuanText(user.venueWallets?.live?.balanceCents),
+      yuanText(user.venueWallets?.qipai?.balanceCents), yuanText(user.venueWallets?.lottery?.balanceCents),
+      yuanText(user.venueWallets?.pilot?.balanceCents), yuanText(user.totalAssetsCents ?? user.balanceCents),
+      shanghaiDateTime(user.createdAt),
       yuanText(user.turnoverCents), yuanText(user.payoutCents), yuanText(user.playerNetCents), user.rounds,
       yuanText(user.rechargeCents), yuanText(user.exchangePointsCents), user.exchangeCgAmount,
       shanghaiDateTime(user.lastGameAt),
@@ -1422,6 +1482,7 @@ async function setUserBan(request, env, payload, ban) {
     notBanned: Boolean(result.notBanned),
     user: publicAdminUser(fresh),
     clearedCents: Number(audit?.cleared_cents || 0),
+    clearedBreakdown: result.breakdown || parseJsonSafe(audit?.detail_json),
     rejectedExchangeCount: Number(audit?.rejected_exchange_count || 0),
     rejectedExchangeCents: Number(audit?.rejected_exchange_cents || 0),
     message: ban
@@ -1460,6 +1521,7 @@ async function clearBalance(request, env, payload) {
     alreadyZero: Boolean(result.alreadyZero),
     user: publicAdminUser(fresh),
     clearedCents: Number(audit?.cleared_cents || 0),
+    clearedBreakdown: result.breakdown || parseJsonSafe(audit?.detail_json),
     pendingExchangeCount: pending,
     pendingExchangeCents: Number(audit?.pending_exchange_cents || 0),
     message: result.alreadyZero
