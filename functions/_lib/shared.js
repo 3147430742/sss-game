@@ -329,6 +329,17 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_user_ban_audit_user ON user_ban_audit(user_id, created_at DESC)"),
+        // 后台清空余额审计：id=requestId 幂等，只清余额不清免费旋转、不封禁。
+        db.prepare(`CREATE TABLE IF NOT EXISTS balance_clear_audit (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          reason TEXT,
+          cleared_cents INTEGER NOT NULL DEFAULT 0,
+          pending_exchange_count INTEGER NOT NULL DEFAULT 0,
+          pending_exchange_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_balance_clear_audit_user ON balance_clear_audit(user_id, created_at DESC)"),
         // 自有卡密（替代 T3）：服务器只存 SHA256 哈希，生成时明文仅当次返回后台。
         db.prepare(`CREATE TABLE IF NOT EXISTS own_cards (
           id TEXT PRIMARY KEY,
@@ -1629,6 +1640,59 @@ export async function banUser(db, userId, reason, requestId) {
   if (!audit) {
     const fresh = await getUserById(db, userId);
     if (isBanned(fresh)) return { alreadyBanned: true, user: fresh };
+    return { conflict: true };
+  }
+  return { duplicate: false, audit, user: await getUserById(db, userId) };
+}
+
+/**
+ * 后台清空余额（原子 batch）：只清 balance_cents，不清免费旋转、不封禁、
+ * 不动待处理兑换（已扣款待发保持，审计记录其笔数/金额供管理员另行处理）。
+ * ledger admin_clear 负额：不计充值（只认 redeem）、不计流水（game_rounds）、
+ * 不计庄家成本/返水（只认指定 type），不污染统计。requestId 幂等；
+ * 余额已为 0 时不写审计/ledger，返回 alreadyZero。
+ */
+export async function clearUserBalance(db, userId, reason, requestId) {
+  await ensureSchema(db);
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  const existing = await db.prepare("SELECT * FROM balance_clear_audit WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.user_id !== userId) return { conflict: true };
+    return { duplicate: true, audit: existing, user: await getUserById(db, userId) };
+  }
+  const target = await getUserById(db, userId);
+  if (!target) return { notFound: true };
+  if (Number(target.balance_cents || 0) <= 0) return { alreadyZero: true, user: target };
+  const now = Date.now();
+  const metadata = JSON.stringify({ note: "管理员清空余额", reason: cleanReason || null, admin: true });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO balance_clear_audit
+         (id, user_id, reason, cleared_cents, pending_exchange_count, pending_exchange_cents, created_at)
+       SELECT ?, id, ?, balance_cents,
+              (SELECT COUNT(*) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
+              (SELECT COALESCE(SUM(points_cents),0) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
+              ?
+       FROM users WHERE id = ? AND balance_cents > 0
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, cleanReason || null, now, userId),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, id, 'admin_clear', -balance_cents, 0, ?, ?, ?
+       FROM users WHERE id = ? AND balance_cents > 0
+         AND EXISTS (SELECT 1 FROM balance_clear_audit WHERE id = ? AND user_id = users.id)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`admin-clear:${requestId}`, requestId, metadata, now, userId, requestId),
+    db.prepare(
+      `UPDATE users SET balance_cents = 0, updated_at = ?
+       WHERE id = ? AND balance_cents > 0
+         AND EXISTS (SELECT 1 FROM balance_clear_audit WHERE id = ? AND user_id = users.id)`,
+    ).bind(now, userId, requestId),
+  ]);
+  const audit = await db.prepare("SELECT * FROM balance_clear_audit WHERE id = ?").bind(requestId).first();
+  if (!audit) {
+    const fresh = await getUserById(db, userId);
+    if (Number(fresh?.balance_cents || 0) <= 0) return { alreadyZero: true, user: fresh };
     return { conflict: true };
   }
   return { duplicate: false, audit, user: await getUserById(db, userId) };
