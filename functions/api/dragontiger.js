@@ -529,6 +529,14 @@ async function buildState(db, user, now, roundRow) {
     (displayPeople[b.zone] ||= new Set()).add(b.botId);
   }
   for (const z of Object.keys(displayCounts)) displayCounts[z] = displayPeople[z]?.size || 0;
+  // 全桌总投注 = 真人 + 展示投注合并下发（玩家端只显示合并值，不拆分）；
+  // 敞口/限额/庄家统计仍只用真人 totals 计算，不受合并显示影响。
+  const tableTotals = {}, tableCounts = {};
+  for (const z of Object.keys(totals)) {
+    tableTotals[z] = totals[z] + displayTotals[z];
+    tableCounts[z] = counts[z] + displayCounts[z];
+  }
+  const tableTotalCents = Object.values(tableTotals).reduce((a, b) => a + b, 0);
   const displayRecent = lastResult
     ? (dtDisplayBets(Number(lastResult.round_no), lastResult.outcome, Infinity,
         { enabled: botControl.enabled && botControl.games.dragonTiger, countScale: botControl.countScale }).full || [])
@@ -548,6 +556,9 @@ async function buildState(db, user, now, roundRow) {
     bettingOpen: info.phase === "betting" && !housePaused,
     totals,
     counts,
+    tableTotals,
+    tableCounts,
+    tableTotalCents,
     displayBets,
     displayPeopleTotal: new Set(displayFull.map((b) => b.botId)).size,
     displayTotals,
