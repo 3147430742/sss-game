@@ -1187,7 +1187,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
 </div>
 <div class="grid-menu" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
-<button class="gm" id="gmPromo"><i>🎁</i>优惠活动</button>
+<button class="gm" id="gmPromo" style="position:relative"><i>🎁</i>优惠活动<span class="cs-badge" id="promoDot" hidden>签</span></button>
 <button class="gm" id="gmPartner"><i>🤝</i>合营模式</button>
 <button class="gm" id="gmSupport"><i>🎁</i>58扶持</button>
 <button class="gm" id="gmCs"><i>💬</i>客服<span class="cs-badge" id="csBadgeHome" hidden>0</span></button>
@@ -1204,14 +1204,14 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="venue-head" data-venue-head="cjb"><div><h3>🎰 CJB电子</h3><div class="venue-sub">全新电子游戏 · 进入时自选转入金额</div></div><span class="venue-bal" data-venue-balance="cjb">场馆余额 ¥0.00</span></div>
 <div class="slot-room-card" id="slotRoomCard" aria-live="polite">
 <div class="slot-room-head"><h3>🎰 全员共享房间奖金</h3><span class="slot-room-cycle" id="slotRoomCycle">第 1 周期</span></div>
-<div class="slot-room-rule">玩家累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
+<div class="slot-room-rule">全员（真人+人机）累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
 <div class="slot-room-track"><div class="slot-room-fill" id="slotRoomFill"></div></div>
 <div class="slot-room-meta"><span>当前累计净输</span><strong id="slotRoomCurrent">¥0 / ¥250,000</strong></div>
 <div class="slot-room-remaining" id="slotRoomRemaining">还差 ¥250,000 · 已完成 0.00%</div>
 <div class="slot-room-stats">
 <div class="slot-room-stat"><small>我的本周期投注</small><strong id="slotRoomMyBet">¥0</strong></div>
 <div class="slot-room-stat"><small>我的预计瓜分</small><strong id="slotRoomEstimated">¥0</strong></div>
-<div class="slot-room-stat"><small>参与玩家</small><strong id="slotRoomPlayers">0 人</strong></div>
+<div class="slot-room-stat"><small>参与人数（真人+人机）</small><strong id="slotRoomPlayers">0 人</strong></div>
 </div>
 <div class="slot-room-comp" id="slotRoomComp">输额补偿：累计净输每满 ¥5,000 排队一次，下一次付费投注后自动发放。</div>
 </div>
@@ -2361,7 +2361,7 @@ window.AnimFX=AnimFX;
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,wallets:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0,vip:null};
+var ServerState={loaded:false,authenticated:false,user:null,wallets:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0,vip:null,signinCanClaim:false};
 
 /* ================= 场馆制钱包 =================
    主余额 user.balanceCents；各场馆余额 wallets.venues[key].balanceCents；
@@ -2730,6 +2730,7 @@ function applyServerState(data){
  if(data.slotRoom&&typeof data.slotRoom==="object")ServerState.slotRoom=data.slotRoom;
  if(Object.prototype.hasOwnProperty.call(data,"referral"))ServerState.referral=data.referral||null;
  if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
+ if(data.signinCanClaim!==undefined)ServerState.signinCanClaim=!!data.signinCanClaim;
  if(data.vip!==undefined)ServerState.vip=data.vip||null;
  if(data.lively)renderLively(data.lively);
  if(data.wallets)ServerState.wallets=normalizeWallets(data.wallets);
@@ -2863,6 +2864,7 @@ function syncOuter(){
  if(window.CardGames&&CardGames.booted)CardGames.render();
  var csUnread=isLoggedIn()?Number(ServerState.supportUnread||0):0;
  ["csBadgeHome","csBadgeMine"].forEach(function(id){var el=$(id);if(el){el.hidden=csUnread<=0;el.textContent=csUnread>99?"99+":String(csUnread);}});
+ var pd=$("promoDot");if(pd)pd.hidden=!(isLoggedIn()&&ServerState.signinCanClaim);
  renderSlotRoom();
  renderOrders();
  renderExchange();
@@ -7515,7 +7517,7 @@ function openSecurity(){
 /* ================= 开业活动 + 我的钱包 ================= */
 var PromoWalletState={data:null,loading:false,busy:false};
 var WALLET_COLORS={main:"#fbbf24",cjb:"#f472b6",live:"#38bdf8",qipai:"#34d399",lottery:"#a78bfa",pilot:"#fb923c"};
-var LEDGER_LABELS={redeem:"卡密/手动充值",promo_first_recharge:"新人首充赠送",promo_signin:"开业签到奖励",
+var LEDGER_LABELS={redeem:"卡密/手动充值",promo_first_recharge:"新人首充赠送",promo_signin:"签到奖励",promo_signin_streak:"连签7天奖励",
  venue_transfer_in:"转入场馆",venue_transfer_out:"场馆转回主余额",exchange_request:"兑换CG扣款",
  gift_tip:"礼物打赏",gift_tip_received:"收到礼物打赏",admin_grant:"管理员下发",admin_deduct:"管理员扣减",
  vip_reward:"VIP奖励",rebate:"返水",support58:"58扶持"};
@@ -7568,22 +7570,29 @@ function renderPromo(){
   firstHtml='<p>该账号已不符合新人首充资格（已充值过或超过注册7天）。</p>';
  }
  var signHtml="";
+ var rpct=Math.min(100,Math.floor((sg.todayRechargeCents||0)*100/(sg.rechargeRequiredCents||5000)));
+ var tpct=Math.min(100,Math.floor((sg.todayTurnoverCents||0)*100/(sg.turnoverRequiredCents||20000)));
+ var signProg='<p>今日充值 '+esc(fmtCents(sg.todayRechargeCents||0))+' / ¥50.00'+((sg.todayRechargeCents||0)>=(sg.rechargeRequiredCents||5000)?" ✅":"，还差 "+esc(fmtCents((sg.rechargeRequiredCents||5000)-(sg.todayRechargeCents||0))))+'</p>'
+  +'<div class="promo-prog"><i style="width:'+rpct+'%"></i></div>'
+  +'<p>今日流水 '+esc(fmtCents(sg.todayTurnoverCents||0))+' / ¥200.00'+((sg.todayTurnoverCents||0)>=(sg.turnoverRequiredCents||20000)?" ✅":"，还差 "+esc(fmtCents((sg.turnoverRequiredCents||20000)-(sg.todayTurnoverCents||0))))+'</p>'
+  +'<div class="promo-prog"><i style="width:'+tpct+'%"></i></div>'
+  +'<p>连续签到 <b>'+(sg.streakDays||0)+' 天</b> · 连签7天额外 ¥8.8'+(sg.streakBonusClaimed?"（已领取 ✅）":"")+' · 活动剩余 '+(sg.remainingDays||0)+' 天</p>';
  if(!sg.enabled)signHtml='<p>签到活动暂未开启。</p>';
- else if(sg.claimedToday)signHtml='<p>✅ 今日已签到，获得 <b>'+esc(fmtCents(sg.todayAmountCents))+'</b>。已累计签到 '+(sg.claimedDates||[]).length+' 天，共 '+esc(fmtCents(sg.totalCents))+'。</p>';
+ else if(sg.claimedToday)signHtml='<p>✅ 今日已签到，获得 <b>'+esc(fmtCents(sg.todayAmountCents))+'</b>。已累计签到 '+(sg.claimedDates||[]).length+' 天，共 '+esc(fmtCents(sg.totalCents))+'。</p>'+signProg;
  else if(sg.inPeriod){
-  signHtml='<p>开业签到 1月11日-1月17日，每日随机 ¥1.8-8.8。<br>今日流水 '+esc(fmtCents(sg.todayTurnoverCents))+' / ¥100.00'+(sg.todayTurnoverCents>=sg.turnoverRequiredCents?"，已达标！":"，还差 "+esc(fmtCents(sg.turnoverRequiredCents-sg.todayTurnoverCents)))+'</p>'
-   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" id="promoSigninBtn" style="flex:1">立即签到</button></div>';
- }else signHtml='<p>1月11日-1月17日开业签到，每日流水满 ¥100 随机领 ¥1.8-8.8，记得开业来签！</p>';
+  signHtml='<p>🎉 签到进行中（1月2日-1月18日），每日充值满 ¥50 且流水满 ¥200，随机领 ¥1.8-8.8。</p>'+signProg
+   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn ok" id="promoSigninBtn" style="flex:1"'+(sg.canClaim?"":" disabled")+'>'+(sg.canClaim?"立即签到":"双达标后可签")+'</button></div>';
+ }else signHtml='<p>签到活动 1月2日-1月18日，每日充值满 ¥50 且流水满 ¥200 随机领 ¥1.8-8.8，连签7天额外 ¥8.8。</p>';
  $("promoBody").innerHTML=
   '<div class="promo-hero"><h3>SSS娱乐 · 开业庆典</h3><div>真人龙虎百家乐 · 老虎机 · 飞行员 · 28 · 棋牌</div>'
   +'<span class="promo-count" id="promoCountdown">'+esc(promoCountdownText(p))+'</span></div>'
   +'<div class="promo-card"><h4>🎁 新人首充 · 每100送18</h4>'+firstHtml+'</div>'
-  +'<div class="promo-card"><h4>📅 开业7天签到</h4>'+signHtml+'</div>'
+  +'<div class="promo-card"><h4>📅 每日签到 · 进行中</h4>'+signHtml+'</div>'
   +'<div class="promo-card"><h4>🤝 邀请好友 · 合营返水</h4><p>邀请好友注册绑定下级：自身流水返水0.9% + 下级流水返水0.4%，还有58扶持赠送名额。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'partner\')">合营模式</button><button class="btn sec" style="flex:1" onclick="showTab(\'support\')">58扶持</button></div></div>'
   +'<div class="promo-card"><h4>🎭 大舞台晒单</h4><p>晒出你的爆奖截图，赢打赏礼物（槟榔/芙蓉王/中华…），评论区置顶打赏榜等你上榜。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'stage\')">去大舞台</button></div></div>'
-  +'<div class="promo-card"><h4>🛟 亏损救援 · 共享奖金</h4><p>老虎机累计净输每满 ¥5,000 排队一次救援补偿；全员共享奖金池累计净输达 ¥250,000 瓜分 ¥100,000。</p>'
+  +'<div class="promo-card"><h4>🛟 亏损救援 · 共享奖金</h4><p>老虎机累计净输每满 ¥5,000 排队一次救援补偿；全员共享奖金池（真人+人机共同推进）累计净输达 ¥250,000 瓜分 ¥100,000，按投注比例分配。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'game\')">去游戏</button></div></div>'
   +'<div class="promo-card"><h4>♛ VIP特权 · 每日返水</h4><p>VIP晋级奖+每月8/18日月礼，流水越高等级越高；每日返水自动结算到账。</p>'
   +'<div class="row" style="gap:8px;margin-top:11px"><button class="btn" style="flex:1" onclick="showTab(\'vip\')">VIP特权</button></div></div>';
@@ -7595,7 +7604,7 @@ function renderPromo(){
     body:JSON.stringify({action:"signin"})});
    PromoWalletState.data={promo:data.promo,wallet:data.wallet};
    applyServerState(data);renderPromo();renderWalletPage();
-   toast("签到成功","+"+fmtCents(data.amountCents)+" 已到账",2800);
+   toast("签到成功","+"+fmtCents(data.amountCents+(data.streakBonusCents||0))+" 已到账"+(data.streakBonusCents?"（含连签7天 ¥8.8）":""),3200);
   }catch(e){toast("签到失败",e.message||"请稍后再试",3000);sb.disabled=false;}
   finally{PromoWalletState.busy=false;}
  };
@@ -8669,6 +8678,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-bot-speech";</script>
+<script>window.SSS_BUILD="20270102-checkin-pool";</script>
 </body>
 </html>
