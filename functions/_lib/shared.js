@@ -317,6 +317,18 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_announcement_audit_time ON announcement_audit(created_at DESC)"),
+        // 账号封禁审计：id=requestId 幂等，记录封禁清零金额与自动拒绝的待处理兑换。
+        db.prepare(`CREATE TABLE IF NOT EXISTS user_ban_audit (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          action TEXT NOT NULL CHECK (action IN ('ban','unban')),
+          reason TEXT,
+          cleared_cents INTEGER NOT NULL DEFAULT 0,
+          rejected_exchange_count INTEGER NOT NULL DEFAULT 0,
+          rejected_exchange_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_user_ban_audit_user ON user_ban_audit(user_id, created_at DESC)"),
         // 自有卡密（替代 T3）：服务器只存 SHA256 哈希，生成时明文仅当次返回后台。
         db.prepare(`CREATE TABLE IF NOT EXISTS own_cards (
           id TEXT PRIMARY KEY,
@@ -726,6 +738,9 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "users", "mf_free_left", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "users", "mf_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "users", "mf_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
+      // 账号封禁迁移：banned_at 非空即封禁，ban_reason 为后台填写原因（可空）。
+      await addColumnIfMissing(db, "users", "banned_at", "INTEGER");
+      await addColumnIfMissing(db, "users", "ban_reason", "TEXT");
       await db
         .prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL")
         .run();
@@ -1495,7 +1510,123 @@ export function publicUser(user) {
     mfFreeLeft: Number(user.mf_free_left || 0),
     mfFreeBetCents: Number(user.mf_free_bet_cents || 0),
     mfFreeWinCents: Number(user.mf_free_win_cents || 0),
+    banned: Boolean(user.banned_at),
+    bannedAt: user.banned_at ? new Date(Number(user.banned_at)).toISOString() : null,
+    banReason: user.banned_at ? (user.ban_reason || "") : "",
   };
+}
+
+export function isBanned(user) {
+  return Boolean(user?.banned_at);
+}
+
+/** 封禁拦截：下注/充值/兑换/大舞台互动/扶持赠送等动作统一返回此错误。 */
+export function requireNotBanned(user) {
+  if (!isBanned(user)) return null;
+  const reason = String(user.ban_reason || "").trim();
+  return apiError(
+    "BANNED",
+    `账号已被封禁，资金已清零，不能游戏、充值、兑换 CG 币或发布大舞台${reason ? `（原因：${reason}）` : ""}，如有疑问请联系管理员`,
+    403,
+  );
+}
+
+/**
+ * 后台封禁（原子 batch）：清零余额+三款免费旋转、写 ledger ban_clear、
+ * 待处理兑换自动拒绝且不退款（资金已清零）、写审计。requestId 幂等；
+ * 已封禁时不重复清零（封禁后已结算派彩入账冻结，不可兑换/游戏）。
+ * ban_clear 不计流水（game_rounds 口径）、不计充值（只认 redeem）、
+ * 不计返水/庄家成本（只认指定 type），不污染统计。
+ */
+export async function banUser(db, userId, reason, requestId) {
+  await ensureSchema(db);
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  const existing = await db.prepare("SELECT * FROM user_ban_audit WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.user_id !== userId || existing.action !== "ban") return { conflict: true };
+    return { duplicate: true, audit: existing };
+  }
+  const target = await getUserById(db, userId);
+  if (!target) return { notFound: true };
+  if (isBanned(target)) return { alreadyBanned: true, user: target };
+  const now = Date.now();
+  const metadata = JSON.stringify({ note: "账号封禁，资金清零", reason: cleanReason || null, admin: true });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO user_ban_audit
+         (id, user_id, action, reason, cleared_cents, rejected_exchange_count, rejected_exchange_cents, created_at)
+       SELECT ?, id, 'ban', ?, balance_cents,
+              (SELECT COUNT(*) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
+              (SELECT COALESCE(SUM(points_cents),0) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
+              ?
+       FROM users WHERE id = ? AND banned_at IS NULL
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, cleanReason || null, now, userId),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, id, 'ban_clear', -balance_cents, 0, ?, ?, ?
+       FROM users WHERE id = ? AND banned_at IS NULL
+         AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = users.id)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`ban-clear:${requestId}`, requestId, metadata, now, userId, requestId),
+    db.prepare(
+      `UPDATE exchange_requests
+       SET status = 'rejected', admin_note = '账号封禁自动拒绝（资金已清零，不退款）',
+           processed_at = ?, updated_at = ?
+       WHERE user_id = ? AND status = 'pending'
+         AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = ?)`,
+    ).bind(now, now, userId, requestId, userId),
+    db.prepare(
+      `UPDATE users
+       SET balance_cents = 0, free_left = 0, free_bet_cents = 0, free_win_cents = 0,
+           mj_free_left = 0, mj_free_bet_cents = 0, mj_free_win_cents = 0,
+           mf_free_left = 0, mf_free_bet_cents = 0, mf_free_win_cents = 0,
+           banned_at = ?, ban_reason = ?, updated_at = ?
+       WHERE id = ? AND banned_at IS NULL
+         AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = users.id)`,
+    ).bind(now, cleanReason || null, now, userId, requestId),
+  ]);
+  const audit = await db.prepare("SELECT * FROM user_ban_audit WHERE id = ?").bind(requestId).first();
+  if (!audit) {
+    const fresh = await getUserById(db, userId);
+    if (isBanned(fresh)) return { alreadyBanned: true, user: fresh };
+    return { conflict: true };
+  }
+  return { duplicate: false, audit, user: await getUserById(db, userId) };
+}
+
+/** 后台解封：只解除封禁状态，不恢复已清零资金。requestId 幂等，写审计。 */
+export async function unbanUser(db, userId, reason, requestId) {
+  await ensureSchema(db);
+  const cleanReason = String(reason || "").trim().slice(0, 200);
+  const existing = await db.prepare("SELECT * FROM user_ban_audit WHERE id = ?").bind(requestId).first();
+  if (existing) {
+    if (existing.user_id !== userId || existing.action !== "unban") return { conflict: true };
+    return { duplicate: true, audit: existing };
+  }
+  const target = await getUserById(db, userId);
+  if (!target) return { notFound: true };
+  if (!isBanned(target)) return { notBanned: true, user: target };
+  const now = Date.now();
+  await db.batch([
+    db.prepare(
+      `INSERT INTO user_ban_audit (id, user_id, action, reason, cleared_cents, created_at)
+       SELECT ?, id, 'unban', ?, 0, ? FROM users WHERE id = ? AND banned_at IS NOT NULL
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, cleanReason || null, now, userId),
+    db.prepare(
+      `UPDATE users SET banned_at = NULL, ban_reason = NULL, updated_at = ?
+       WHERE id = ? AND banned_at IS NOT NULL
+         AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = users.id)`,
+    ).bind(now, userId, requestId),
+  ]);
+  const audit = await db.prepare("SELECT * FROM user_ban_audit WHERE id = ?").bind(requestId).first();
+  if (!audit) {
+    const fresh = await getUserById(db, userId);
+    if (!isBanned(fresh)) return { notBanned: true, user: fresh };
+    return { conflict: true };
+  }
+  return { duplicate: false, audit, user: await getUserById(db, userId) };
 }
 
 export function requireCgBound(user) {
@@ -2556,8 +2687,9 @@ async function downlineTurnoverCents(db, parentId, start, end) {
   return Number(row?.n || 0);
 }
 
-async function settleRebateOne(db, userId, dateKey, type, turnoverCents, bps) {
-  const amountCents = Math.floor((turnoverCents * bps) / 10000);
+async function settleRebateOne(db, userId, dateKey, type, turnoverCents, bps, forfeit = false) {
+  // 封禁期间返水记零额结算（防解封后补发）；流水口径仍记录。
+  const amountCents = forfeit ? 0 : Math.floor((turnoverCents * bps) / 10000);
   const claimId = randomId("rebate_");
   const now = Date.now();
   const ledgerId = `rebate:${userId}:${dateKey}:${type}`;
@@ -2626,11 +2758,11 @@ export async function settleRebates(db, user, depth = 0) {
           const { start, end } = shanghaiDateBounds(key);
           if (!types.has("rebate_self")) {
             const turnover = await userTurnoverCents(db, user.id, start, end);
-            await settleRebateOne(db, user.id, key, "rebate_self", turnover, REBATE_SELF_BPS);
+            await settleRebateOne(db, user.id, key, "rebate_self", turnover, REBATE_SELF_BPS, isBanned(user));
           }
           if (!types.has("rebate_downline")) {
             const turnover = await downlineTurnoverCents(db, user.id, start, end);
-            await settleRebateOne(db, user.id, key, "rebate_downline", turnover, REBATE_DOWNLINE_BPS);
+            await settleRebateOne(db, user.id, key, "rebate_downline", turnover, REBATE_DOWNLINE_BPS, isBanned(user));
           }
         }
         key = shiftDateKey(key, 1);
@@ -2646,6 +2778,8 @@ export async function settleRebates(db, user, depth = 0) {
 /** 自动奖励：下级累计充值满 ¥600 且自身流水 > ¥3,000 → 288 余额 + 20 名额，只发一次。 */
 export async function checkReferralAutoReward(db, userId) {
   if (!userId) return false;
+  const rewardUser = await getUserById(db, userId);
+  if (isBanned(rewardUser)) return false; // 封禁期间不发自动奖励
   const existing = await db
     .prepare("SELECT user_id FROM referral_auto_rewards WHERE user_id = ?")
     .bind(userId)
@@ -2780,6 +2914,9 @@ export async function giftSupport58(db, fromUser, toUid, requestId) {
   if (toUser.id === fromUser.id) return { error: apiError("SELF_GIFT", "不能给自己赠送扶持", 400) };
   if (toUser.parent_id !== fromUser.id) {
     return { error: apiError("NOT_DOWNLINE", "只能给自己的直属下级赠送扶持", 403) };
+  }
+  if (isBanned(toUser)) {
+    return { error: apiError("BANNED", "该下级账号已被封禁，不能赠送扶持", 403) };
   }
   const existing = await db
     .prepare("SELECT * FROM support_grants WHERE id = ?")
@@ -3849,7 +3986,8 @@ export async function stageMe(db, user) {
     turnoverCents,
     requiredTurnoverCents: STAGE_POST_TURNOVER_CENTS,
     remainingTurnoverCents: Math.max(0, STAGE_POST_TURNOVER_CENTS - turnoverCents),
-    canPost: turnoverCents >= STAGE_POST_TURNOVER_CENTS,
+    canPost: !isBanned(user) && turnoverCents >= STAGE_POST_TURNOVER_CENTS,
+    banned: isBanned(user),
   };
 }
 
@@ -4120,6 +4258,7 @@ export async function tipStagePost(db, fromUser, postId, amountCents, requestId)
   }
   const author = await getUserById(db, post.user_id);
   if (!author) return { error: apiError("POST_NOT_FOUND", "帖子作者不存在", 404) };
+  if (isBanned(author)) return { error: apiError("BANNED", "帖子作者账号已被封禁，不能打赏", 403) };
   const claimId = randomId("stagetip_");
   const marker = `stage-tip:${requestId}`;
   const now = Date.now();
