@@ -2,7 +2,12 @@
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
 import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
-  botBigWinSpec, botById, botCommentText, botCountRange, botEngagementPlan, botImpliedStats, botJoinedDays, botOnlineCounts, botPoolSample, botRng, botStakeCents, botStageSpec, isBotId, pickRoundBots,
+  BOT_SPEECH_BUILTIN, BOT_SPEECH_CATEGORY_NAMES, BOT_SPEECH_PLACEHOLDERS, BOT_SPEECH_POST_CATEGORIES,
+  botBigWinSpec, botById, botCommentText, botCountRange, botEngagementPlan, botImpliedStats, botJoinedDays,
+  botOnlineCounts, botPoolSample, botRng, botShotImage, botSpeechBannedHit, botSpeechDefaultConfig,
+  botSpeechEffectiveTemplates, botSpeechPreview, botStakeCents, botStakeTierYuan, botStageSpec,
+  isBotId, normalizeBotSpeechConfig, pickBotSpeechTemplate, pickRoundBots, renderBotSpeech,
+  validateBotSpeechTemplate,
 } from "./bots.js";
 export { BOT_PROFILES, botById, botOnlineCounts, isBotId };
 
@@ -4667,6 +4672,267 @@ export async function setBotStageEnabled(db, enabled, requestId, now = Date.now(
   return { enabled: next.enabled && next.games.stage };
 }
 
+/* ---------- 人机言论库（bot-speech 后台控制） ----------
+   配置存 app_settings.bot_speech_v1（模式/分类占比/禁词/内置override/自定义模板），
+   内存缓存3秒；审计写 stage_admin_audit(action='bot_speech')；玩家端不下发模板库，
+   只看到生成后的帖子/评论。禁词命中模板自动停用；网址/联系方式模板保存拦截。 */
+let botSpeechCache = { value: null, expiresAt: 0 };
+export async function getBotSpeechConfig(db) {
+  const now = Date.now();
+  if (botSpeechCache.value && botSpeechCache.expiresAt > now) return botSpeechCache.value;
+  let value = botSpeechDefaultConfig();
+  try {
+    const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_speech_v1'").first();
+    if (row?.value) value = normalizeBotSpeechConfig(JSON.parse(row.value));
+  } catch { /* 表未建时用默认 */ }
+  botSpeechCache = { value, expiresAt: now + 3000 };
+  return value;
+}
+async function saveBotSpeechConfig(db, config, requestId, detail, now = Date.now()) {
+  await ensureSchema(db);
+  const stored = normalizeBotSpeechConfig(config);
+  await db.batch([
+    db.prepare(`INSERT INTO app_settings (key, value) VALUES ('bot_speech_v1', ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(stored)),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_speech', 'bot_speech', ?, ?)`)
+      .bind(`stage-admin:${requestId}`, JSON.stringify(detail || {}), now),
+  ]);
+  botSpeechCache = { value: stored, expiresAt: now + 3000 };
+  return stored;
+}
+/** 后台言论库数据：配置 + 生效模板（分组）+ 分类/占位符说明。 */
+export async function botSpeechAdminData(db) {
+  const config = await getBotSpeechConfig(db);
+  const templates = botSpeechEffectiveTemplates(config);
+  const totalWeight = BOT_SPEECH_POST_CATEGORIES
+    .reduce((sum, c) => sum + (config.categoryWeights[c] || 0), 0) || 1;
+  return {
+    mode: config.mode,
+    categoryWeights: config.categoryWeights,
+    categoryPct: Object.fromEntries(BOT_SPEECH_POST_CATEGORIES
+      .map((c) => [c, Math.round((config.categoryWeights[c] || 0) / totalWeight * 100)])),
+    bannedWords: config.bannedWords,
+    categories: BOT_SPEECH_CATEGORY_NAMES,
+    postCategories: BOT_SPEECH_POST_CATEGORIES,
+    placeholders: BOT_SPEECH_PLACEHOLDERS,
+    templates,
+    counts: {
+      builtin: templates.filter((t) => t.source === "builtin").length,
+      custom: templates.filter((t) => t.source === "custom").length,
+      enabled: templates.filter((t) => t.enabled && t.weight > 0 && !t.bannedHit).length,
+      banned: templates.filter((t) => t.bannedHit).length,
+    },
+  };
+}
+/** 保存模式/分类占比/禁词；新禁词命中的模板自动停用并返回清单。 */
+export async function setBotSpeechSettings(db, input = {}, requestId, now = Date.now()) {
+  const before = await getBotSpeechConfig(db);
+  const next = normalizeBotSpeechConfig({
+    ...before,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
+    ...(input.categoryWeights !== undefined ? { categoryWeights: input.categoryWeights } : {}),
+    ...(input.bannedWords !== undefined ? { bannedWords: input.bannedWords } : {}),
+  });
+  if (input.mode !== undefined && !["mixed", "custom", "builtin"].includes(input.mode)) {
+    return { error: apiError("BAD_SPEECH", "模式需为 mixed/custom/builtin", 400) };
+  }
+  // 禁词命中自动停用（自定义改 enabled，内置写 override）。
+  const autoDisabled = [];
+  for (const t of botSpeechEffectiveTemplates(next)) {
+    if (!t.bannedHit || !t.enabled) continue;
+    autoDisabled.push({ id: t.id, text: t.text, bannedHit: t.bannedHit });
+    if (t.source === "custom") {
+      next.custom = next.custom.map((c) => (c.id === t.id ? { ...c, enabled: false } : c));
+    } else {
+      next.overrides[t.id] = { ...(next.overrides[t.id] || {}), enabled: false, weight: t.weight };
+    }
+  }
+  const saved = await saveBotSpeechConfig(db, next, requestId, {
+    op: "settings", mode: next.mode, categoryWeights: next.categoryWeights,
+    bannedWords: next.bannedWords, autoDisabled: autoDisabled.map((x) => x.id),
+  }, now);
+  return { config: saved, autoDisabled, speech: await botSpeechAdminData(db) };
+}
+/** 新增/编辑模板（自定义或内置override）；bulkTexts 逐行批量新增。禁词命中自动停用+提示。 */
+export async function saveBotSpeechTemplates(db, input = {}, requestId, now = Date.now()) {
+  const config = normalizeBotSpeechConfig(await getBotSpeechConfig(db));
+  const kind = ["post", "comment", "reply"].includes(input.kind) ? input.kind : "post";
+  const category = kind === "post"
+    ? (BOT_SPEECH_POST_CATEGORIES.includes(input.category) ? input.category : "daily") : kind;
+  const weight = Math.max(0, Math.min(10, Math.round(Number(input.weight ?? 5)) || 0));
+  const enabled = input.enabled !== false;
+  const warnings = [];
+  const savedIds = [];
+  // 编辑已有（内置写 override；自定义改字段）。input.id 存在且无 bulkTexts 时走编辑。
+  const bulkLines = typeof input.bulkTexts === "string"
+    ? input.bulkTexts.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+    : (Array.isArray(input.bulkTexts) ? input.bulkTexts.map((x) => String(x || "").trim()).filter(Boolean) : null);
+  if (input.id && !bulkLines) {
+    const checked = validateBotSpeechTemplate(input.text, config.bannedWords);
+    if (!checked.ok) return { error: apiError("BAD_TEMPLATE", checked.error, 400) };
+    const finalEnabled = enabled && !checked.bannedHit;
+    if (checked.bannedHit) warnings.push(`命中禁词「${checked.bannedHit}」，已自动停用`);
+    const builtin = BOT_SPEECH_BUILTIN.find((t) => t.id === input.id);
+    if (builtin) {
+      config.overrides[builtin.id] = {
+        enabled: finalEnabled, weight,
+        ...(checked.text !== builtin.text ? { text: checked.text } : {}),
+      };
+      savedIds.push(builtin.id);
+    } else {
+      const idx = config.custom.findIndex((t) => t.id === input.id);
+      if (idx < 0) return { error: apiError("TEMPLATE_NOT_FOUND", "模板不存在", 404) };
+      config.custom[idx] = {
+        ...config.custom[idx], kind, category, text: checked.text,
+        game: input.game || config.custom[idx].game || null,
+        shot: input.shot === true, weight, enabled: finalEnabled,
+      };
+      savedIds.push(input.id);
+    }
+  } else {
+    const lines = bulkLines || [String(input.text || "").trim()].filter(Boolean);
+    if (!lines.length) return { error: apiError("BAD_TEMPLATE", "模板不能为空（逐行一条）", 400) };
+    if (lines.length > 100) return { error: apiError("BAD_TEMPLATE", "一次最多批量新增 100 条", 400) };
+    for (const line of lines) {
+      const checked = validateBotSpeechTemplate(line, config.bannedWords);
+      if (!checked.ok) return { error: apiError("BAD_TEMPLATE", `「${line.slice(0, 30)}」${checked.error}`, 400) };
+    }
+    lines.forEach((line, i) => {
+      const checked = validateBotSpeechTemplate(line, config.bannedWords);
+      const id = `custom:${now.toString(36)}:${i}:${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const finalEnabled = enabled && !checked.bannedHit;
+      if (checked.bannedHit) warnings.push(`「${line.slice(0, 20)}」命中禁词「${checked.bannedHit}」，已自动停用`);
+      config.custom.push({
+        id, kind, category, game: input.game || null, text: checked.text,
+        shot: input.shot === true, source: "custom", weight, enabled: finalEnabled,
+      });
+      savedIds.push(id);
+    });
+  }
+  await saveBotSpeechConfig(db, config, requestId, {
+    op: input.id && !bulkLines ? "template_edit" : "template_add", ids: savedIds, kind, category,
+  }, now);
+  return { savedIds, warnings, speech: await botSpeechAdminData(db) };
+}
+/** 删除自定义模板；内置模板删除=停用（可恢复默认）。 */
+export async function deleteBotSpeechTemplate(db, templateId, requestId, now = Date.now()) {
+  const config = normalizeBotSpeechConfig(await getBotSpeechConfig(db));
+  const builtin = BOT_SPEECH_BUILTIN.find((t) => t.id === templateId);
+  if (builtin) {
+    const eff = botSpeechEffectiveTemplates(config).find((t) => t.id === templateId);
+    config.overrides[builtin.id] = { ...(config.overrides[builtin.id] || {}), enabled: false, weight: eff?.weight ?? 5 };
+    await saveBotSpeechConfig(db, config, requestId, { op: "template_disable_builtin", id: templateId }, now);
+    return { disabledBuiltin: true, speech: await botSpeechAdminData(db) };
+  }
+  const before = config.custom.length;
+  config.custom = config.custom.filter((t) => t.id !== templateId);
+  if (config.custom.length === before) return { error: apiError("TEMPLATE_NOT_FOUND", "模板不存在", 404) };
+  await saveBotSpeechConfig(db, config, requestId, { op: "template_delete", id: templateId }, now);
+  return { deleted: true, speech: await botSpeechAdminData(db) };
+}
+/** 恢复默认：传 templateId 只恢复该内置；不传恢复全部内置（自定义保留，模式/占比/禁词保留）。 */
+export async function restoreBotSpeechDefaults(db, templateId, requestId, now = Date.now()) {
+  const config = normalizeBotSpeechConfig(await getBotSpeechConfig(db));
+  if (templateId) {
+    if (!BOT_SPEECH_BUILTIN.some((t) => t.id === templateId)) {
+      return { error: apiError("TEMPLATE_NOT_FOUND", "内置模板不存在", 404) };
+    }
+    delete config.overrides[templateId];
+  } else {
+    config.overrides = {};
+  }
+  await saveBotSpeechConfig(db, config, requestId, { op: "restore_defaults", id: templateId || "all" }, now);
+  return { speech: await botSpeechAdminData(db) };
+}
+/** 预览 5 条示例（不写库）。 */
+export async function previewBotSpeech(db, input = {}) {
+  const config = await getBotSpeechConfig(db);
+  const kind = ["post", "comment", "reply"].includes(input.kind) ? input.kind : "post";
+  const category = kind === "post" && BOT_SPEECH_POST_CATEGORIES.includes(input.category)
+    ? input.category : null;
+  const examples = botSpeechPreview(config, kind, category, 5, input.seed || String(Date.now()));
+  if (!examples.length) {
+    return { error: apiError("NO_TEMPLATE", "当前模式/分类下没有可用模板（检查启停/权重/禁词）", 400) };
+  }
+  return { examples };
+}
+/**
+ * 立即以人机身份发一条：发大舞台帖，或评论到指定帖（postId）。
+ * 可指定 botId/分类/模板，或传预览确认的 exact text；requestId 幂等，审计标记。
+ */
+export async function publishBotSpeechNow(db, input = {}, now = Date.now()) {
+  await ensureSchema(db);
+  const requestId = String(input.requestId || "").trim();
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const config = await getBotSpeechConfig(db);
+  const rng = botRng(`bot-speech-publish:${requestId}`);
+  const bot = input.botId ? botById(input.botId) : botPoolSample(rng, 1)[0];
+  if (!bot) return { error: apiError("BOT_NOT_FOUND", "人机不存在（botId 形如 bot:01 或 bot:v123）", 404) };
+  const isComment = Boolean(input.postId);
+  const kind = isComment
+    ? (input.kind === "reply" ? "reply" : "comment")
+    : "post";
+  const category = kind === "post" && BOT_SPEECH_POST_CATEGORIES.includes(input.category)
+    ? input.category : null;
+  let text = String(input.text || "").trim();
+  let image = null; let amountYuan = null; let templateId = input.templateId || null;
+  if (text) {
+    const checked = validateBotSpeechTemplate(text, config.bannedWords);
+    if (!checked.ok) return { error: apiError("BAD_TEMPLATE", checked.error, 400) };
+    if (checked.bannedHit) {
+      return { error: apiError("BANNED_WORD", `内容命中禁词「${checked.bannedHit}」，已拦截未发布`, 400) };
+    }
+    // 预览文本已渲染；若仍含占位符则按该人机 VIP 渲染。
+    const rendered = renderBotSpeech({ text, game: input.game || null }, bot, rng);
+    text = rendered.text; amountYuan = rendered.amountYuan;
+    if (input.shot === true && !isComment) {
+      const [, tierHi] = botStakeTierYuan(bot);
+      amountYuan = Math.min(tierHi * 7, Math.max(10, Math.round(Number(input.amountYuan) || amountYuan)));
+      image = botShotImage(rendered.game, amountYuan, rng);
+    }
+  } else {
+    const template = templateId
+      ? botSpeechEffectiveTemplates(config).find((t) => t.id === templateId && t.enabled && !t.bannedHit)
+      : pickBotSpeechTemplate(rng, config, kind, category);
+    if (!template) return { error: apiError("NO_TEMPLATE", "当前模式/分类下没有可用模板", 400) };
+    templateId = template.id;
+    const rendered = renderBotSpeech(template, bot, rng);
+    text = rendered.text; amountYuan = rendered.amountYuan;
+    if (template.shot && !isComment) image = botShotImage(rendered.game, amountYuan, rng);
+  }
+  if (isComment) {
+    const post = await stagePostRow(db, input.postId);
+    if (!post || post.status !== "active") return { error: apiError("POST_NOT_FOUND", "帖子不存在或已删除", 404) };
+    const commentId = `botcomment:manual:${requestId}`;
+    const existing = await db.prepare("SELECT id FROM stage_comments WHERE id = ?").bind(commentId).first();
+    if (existing) return { duplicate: true, commentId, botId: bot.id, botName: bot.name, text };
+    await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO stage_comments (id, post_id, user_id, text, status, is_bot, is_boost, created_at)
+        VALUES (?, ?, ?, ?, 'active', 1, 1, ?)`).bind(commentId, post.id, bot.id, text, now),
+      db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+        VALUES (?, 'bot_speech_publish', ?, ?, ?)`)
+        .bind(`stage-admin:${requestId}`, post.id, JSON.stringify({
+          kind, botId: bot.id, templateId, commentId, manual: true,
+        }), now),
+    ]);
+    return { duplicate: false, commentId, postId: post.id, botId: bot.id, botName: bot.name, vip: bot.vip, text };
+  }
+  const postId = `botpost:manual:${requestId}`;
+  const existing = await db.prepare("SELECT id FROM stage_posts WHERE id = ?").bind(postId).first();
+  if (existing) return { duplicate: true, postId, botId: bot.id, botName: bot.name, text };
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO stage_posts (id, user_id, text, image_data, status, is_bot, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'active', 1, ?, ?)`).bind(postId, bot.id, text, image, now, now),
+    db.prepare(`INSERT OR IGNORE INTO stage_admin_audit (id, action, target_id, detail, created_at)
+      VALUES (?, 'bot_speech_publish', ?, ?, ?)`)
+      .bind(`stage-admin:${requestId}`, postId, JSON.stringify({
+        kind, category, botId: bot.id, templateId, amountYuan, manual: true,
+      }), now),
+  ]);
+  return { duplicate: false, postId, botId: bot.id, botName: bot.name, vip: bot.vip, category, amountYuan, text };
+}
+
 export async function ensureBotStageActivity(db, now = Date.now()) {
   const control = await getBotControl(db);
   if (!control.enabled || !control.games.stage || control.activityScale <= 0) return { skipped: "disabled" };
@@ -4677,7 +4943,8 @@ export async function ensureBotStageActivity(db, now = Date.now()) {
   const eveningFactor = hour >= 18 || hour < 1 ? 0.7 : hour >= 2 && hour < 7 ? 1.5 : 1;
   const slotMs = Math.max(4 * 60000, Math.round(BOT_STAGE_SLOT_MS * eveningFactor / control.activityScale));
   const slot = Math.floor(now / slotMs);
-  const spec = botStageSpec(slot, slotMs);
+  const speech = await getBotSpeechConfig(db);
+  const spec = botStageSpec(slot, slotMs, speech);
   const day = shanghaiDateBounds(shanghaiDateKey(now));
   const dailyCap = Math.max(1, Math.round(BOT_STAGE_DAILY_CAP * control.activityScale));
   const todayBot = await db.prepare(
@@ -4705,7 +4972,7 @@ export async function ensureBotStageActivity(db, now = Date.now()) {
   let likesAdded = 0; let commentsAdded = 0;
   for (const post of recent?.results || []) {
     if (statements.length > 500) break;
-    const plan = botEngagementPlan(post.id, post.user_id, control.activityScale);
+    const plan = botEngagementPlan(post.id, post.user_id, control.activityScale, speech);
     const dueLikes = plan.likes.filter((l) => Number(post.created_at) + l.delayMs <= now);
     if (Number(post.bot_likes || 0) < dueLikes.length) {
       for (const like of dueLikes) {
@@ -6746,11 +7013,12 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
   likeBots.forEach((bot, i) => items.push({
     id: `${requestId}:like:${i}`, botId: bot.id, kind: "like", scheduledAt: scheduledAt(),
   }));
-  // 评论：人机随机分配；自定义逐条优先，不足用模板补。
+  // 评论：人机随机分配；自定义逐条优先，不足用言论库模板补。
+  const speechConfig = await getBotSpeechConfig(db);
   const commentBots = shuffledBots(rng, post.user_id, Math.max(1, spec.commentCount));
   commentBots.forEach((bot, i) => items.push({
     id: `${requestId}:comment:${i}`, botId: bot.id, kind: "comment",
-    text: spec.customComments[i] || botCommentText(rng), scheduledAt: scheduledAt(),
+    text: spec.customComments[i] || botCommentText(rng, speechConfig, bot), scheduledAt: scheduledAt(),
   }));
   // 打赏：拆分到多个人机不规则（礼物按件拆、自定义按 ¥0.5 单位拆）。
   if (spec.tip.mode !== "none") {
