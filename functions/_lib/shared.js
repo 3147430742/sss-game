@@ -750,6 +750,25 @@ export async function ensureSchema(db) {
           created_at INTEGER NOT NULL
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_vip_claims_user_time ON vip_claims(user_id, created_at DESC)"),
+        // 场馆制钱包（20270102-venue）：主余额 users.balance_cents + 五个场馆钱包。
+        // 游戏扣款/派彩只动对应场馆；充值/返水/VIP/58/288/打赏/兑换/手动上分仍走主余额。
+        db.prepare(`CREATE TABLE IF NOT EXISTS venue_wallets (
+          user_id TEXT NOT NULL,
+          venue TEXT NOT NULL CHECK (venue IN ('cjb','live','qipai','lottery','pilot')),
+          balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+          updated_at INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (user_id, venue)
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS venue_transfer_audit (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          venue TEXT NOT NULL,
+          direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          applied INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_venue_transfer_audit_user ON venue_transfer_audit(user_id, created_at DESC)"),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -787,6 +806,8 @@ export async function ensureSchema(db) {
       await addColumnIfMissing(db, "users", "mf_free_bet_cents", "INTEGER NOT NULL DEFAULT 0");
       await addColumnIfMissing(db, "users", "mf_free_win_cents", "INTEGER NOT NULL DEFAULT 0");
       // 账号封禁迁移：banned_at 非空即封禁，ban_reason 为后台填写原因（可空）。
+      await addColumnIfMissing(db, "user_ban_audit", "detail_json", "TEXT");
+      await addColumnIfMissing(db, "balance_clear_audit", "detail_json", "TEXT");
       await addColumnIfMissing(db, "users", "banned_at", "INTEGER");
       await addColumnIfMissing(db, "users", "ban_reason", "TEXT");
       await db
@@ -1581,10 +1602,283 @@ export function requireNotBanned(user) {
   );
 }
 
+
+// ================= 场馆制钱包（20270102-venue） =================
+// cjb=CJB电子（nr/mj/mf 老虎机）；live=真人视讯（龙虎直播+百家乐直播）；
+// qipai=棋牌（炸金花/德州/麻将房/牛牛/骰宝，含多人房带入带出）；
+// lottery=彩票（28 + shannxi28）；pilot=CG飞行员。
+// 进入场馆默认主余额全额转入；退出时场馆余额全额转回主余额（有未结算/进行中状态时拦截）。
+// 转账 ledger type venue_transfer_in/out：不计充值（只认 redeem）、不计流水
+// （game_rounds 口径）、不计返水/庄家成本（只认指定 type），不污染统计。
+export const VENUES = {
+  cjb: { name: "CJB电子" },
+  live: { name: "真人视讯" },
+  qipai: { name: "棋牌" },
+  lottery: { name: "彩票" },
+  pilot: { name: "CG飞行员" },
+};
+export const GAME_VENUE = {
+  nr: "cjb", mj: "cjb", mf: "cjb", "nr-buy": "cjb", "mf-buy": "cjb",
+  dragonTiger: "live", baccarat: "live",
+  zhajinhua: "qipai", holdem: "qipai", niuniu: "qipai", sicbo: "qipai",
+  "mahjong-tuidaohu": "qipai", "mahjong-hongzhong": "qipai", "mahjong-xuezhan": "qipai",
+  g28: "lottery", shannxi28: "lottery",
+  pilot: "pilot",
+};
+export function isVenue(venue) {
+  return Object.prototype.hasOwnProperty.call(VENUES, String(venue || ""));
+}
+export function venueName(venue) {
+  return VENUES[venue]?.name || String(venue || "");
+}
+export function venueInsufficientMessage(venue) {
+  return `${venueName(venue)}场馆余额不足，请点悬浮球从主余额转入后再玩`;
+}
+export async function ensureVenueWallet(db, userId, venue) {
+  await ensureSchema(db);
+  await db
+    .prepare("INSERT OR IGNORE INTO venue_wallets (user_id, venue, balance_cents, updated_at) VALUES (?, ?, 0, ?)")
+    .bind(userId, venue, Date.now())
+    .run();
+}
+export async function venueBalance(db, userId, venue) {
+  await ensureSchema(db);
+  const row = await db
+    .prepare("SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = ?")
+    .bind(userId, venue)
+    .first();
+  return Number(row?.balance_cents || 0);
+}
+/** 钱包总览：{ mainCents, totalCents, venues:{cjb:{name,balanceCents},...} }。userOrId 可传 users 行或 id。 */
+export async function getWallets(db, userOrId) {
+  await ensureSchema(db);
+  const userId = typeof userOrId === "string" ? userOrId : userOrId?.id;
+  const venues = {};
+  for (const [key, def] of Object.entries(VENUES)) venues[key] = { name: def.name, balanceCents: 0 };
+  if (!userId) return { mainCents: 0, totalCents: 0, venues };
+  const [userRow, rows] = await Promise.all([
+    db.prepare("SELECT balance_cents FROM users WHERE id = ?").bind(userId).first(),
+    db.prepare("SELECT venue, balance_cents FROM venue_wallets WHERE user_id = ?").bind(userId).all(),
+  ]);
+  const mainCents = Number(userRow?.balance_cents ?? (typeof userOrId === "object" ? userOrId?.balance_cents : 0) ?? 0);
+  let venueTotal = 0;
+  for (const row of rows?.results || []) {
+    if (venues[row.venue]) {
+      venues[row.venue].balanceCents = Number(row.balance_cents || 0);
+      venueTotal += venues[row.venue].balanceCents;
+    }
+  }
+  return { mainCents, totalCents: mainCents + venueTotal, venues };
+}
+async function venueTransferExisting(db, requestId, userId, venue, direction) {
+  const existing = await db.prepare("SELECT * FROM venue_transfer_audit WHERE id = ?").bind(requestId).first();
+  if (!existing) return null;
+  if (existing.user_id !== userId || existing.venue !== venue || existing.direction !== direction) {
+    return { error: apiError("REQUEST_CONFLICT", "请求编号冲突，请重试", 409) };
+  }
+  if (Number(existing.applied) === 1) {
+    return { amountCents: Number(existing.amount_cents || 0), duplicate: true, wallets: await getWallets(db, userId) };
+  }
+  return { pending: true, existing };
+}
 /**
- * 后台封禁（原子 batch）：清零余额+三款免费旋转、写 ledger ban_clear、
- * 待处理兑换自动拒绝且不退款（资金已清零）、写审计。requestId 幂等；
- * 已封禁时不重复清零（封禁后已结算派彩入账冻结，不可兑换/游戏）。
+ * 主余额 -> 场馆钱包。amountCents 为 null/undefined 时全额转入。
+ * 返回 { amountCents, wallets, duplicate } 或 { error: apiError Response }。
+ * 原子 batch：审计占位(applied=0) -> 扣主余额 -> 场馆入账(UPSERT) -> ledger -> applied=1；
+ * 同 requestId 重复提交不重复转账。封禁账号不可转入。
+ */
+export async function transferMainToVenue(db, userId, venue, amountCents, requestId) {
+  await ensureSchema(db);
+  if (!isVenue(venue)) return { error: apiError("BAD_VENUE", "场馆不正确", 400) };
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const dup = await venueTransferExisting(db, requestId, userId, venue, "in");
+  if (dup && !dup.pending) return dup;
+  const user = await getUserById(db, userId);
+  if (!user) return { error: apiError("UNAUTHORIZED", "请先登录账号", 401) };
+  if (isBanned(user)) return { error: requireNotBanned(user) };
+  const mainCents = Number(user.balance_cents || 0);
+  const amount = amountCents === null || amountCents === undefined ? mainCents : Number(amountCents);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return { error: apiError("BAD_AMOUNT", amountCents == null ? "主余额为 0，无可转入金额，请先充值" : "转入金额不正确", 400) };
+  }
+  if (amount > mainCents) return { error: apiError("INSUFFICIENT_BALANCE", "主余额不足，无法转入该金额", 402) };
+  const now = Date.now();
+  const venueBefore = await venueBalance(db, userId, venue);
+  const metadata = JSON.stringify({
+    venue, venueName: venueName(venue),
+    note: `主余额转入${venueName(venue)}场馆`,
+    mainAfterCents: mainCents - amount, venueAfterCents: venueBefore + amount,
+  });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO venue_transfer_audit (id, user_id, venue, direction, amount_cents, applied, created_at)
+       SELECT ?, id, ?, 'in', ?, 0, ? FROM users
+       WHERE id = ? AND banned_at IS NULL AND balance_cents >= ?
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, venue, amount, now, userId, amount),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents - ?, updated_at = ?
+       WHERE id = ? AND balance_cents >= ?
+         AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = users.id AND applied = 0)`,
+    ).bind(amount, now, userId, amount, requestId),
+    db.prepare(
+      `INSERT INTO venue_wallets (user_id, venue, balance_cents, updated_at)
+       SELECT ?, ?, ?, ? WHERE EXISTS (
+         SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)
+       ON CONFLICT(user_id, venue) DO UPDATE SET
+         balance_cents = venue_wallets.balance_cents + excluded.balance_cents,
+         updated_at = excluded.updated_at`,
+    ).bind(userId, venue, amount, now, requestId, userId),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, user_id, 'venue_transfer_in', ?, balance_cents, ?, ?, ?
+       FROM venue_wallets WHERE user_id = ? AND venue = ?
+         AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`venue-in:${requestId}`, amount, requestId, metadata, now, userId, venue, requestId, userId),
+    db.prepare(
+      `UPDATE venue_transfer_audit SET applied = 1
+       WHERE id = ? AND applied = 0 AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(requestId, `venue-in:${requestId}`),
+  ]);
+  const audit = await db.prepare("SELECT * FROM venue_transfer_audit WHERE id = ?").bind(requestId).first();
+  if (!audit || Number(audit.applied) !== 1) {
+    const again = await venueTransferExisting(db, requestId, userId, venue, "in");
+    if (again && !again.pending) return again;
+    const fresh = await getUserById(db, userId);
+    if (isBanned(fresh)) return { error: requireNotBanned(fresh) };
+    if (Number(fresh?.balance_cents || 0) < amount) {
+      return { error: apiError("INSUFFICIENT_BALANCE", "主余额不足，无法转入该金额", 402) };
+    }
+    return { error: apiError("STATE_CONFLICT", "转账状态已变化，请重试", 409) };
+  }
+  return { amountCents: Number(audit.amount_cents || 0), duplicate: false, wallets: await getWallets(db, userId) };
+}
+/** 退出场馆拦截原因（无拦截返回 null）。表未建（rooms/baccarat 自建表）时按无拦截处理。 */
+export async function venueExitBlocker(db, user, venue) {
+  await ensureSchema(db);
+  const userId = typeof user === "string" ? user : user?.id;
+  if (!userId || !isVenue(venue)) return null;
+  const count = async (sql) => {
+    try {
+      const row = await db.prepare(sql).bind(userId).first();
+      return Number(row?.n || 0);
+    } catch { return 0; }
+  };
+  if (venue === "cjb") {
+    const fresh = (await getUserById(db, userId)) || user;
+    const free = Number(fresh?.free_left || 0) + Number(fresh?.mj_free_left || 0) + Number(fresh?.mf_free_left || 0);
+    if (free > 0) return "CJB电子还有免费旋转未用完，用完后才能退出场馆（余额转回主余额）";
+  } else if (venue === "live") {
+    if (await count("SELECT COUNT(*) AS n FROM dt_bets WHERE user_id = ? AND status = 'active'") > 0) {
+      return "真人视讯龙虎斗还有未结算下注，结算后才能退出场馆";
+    }
+    if (await count("SELECT COUNT(*) AS n FROM baccarat_bets WHERE user_id = ? AND status = 'active'") > 0) {
+      return "真人视讯百家乐还有未结算下注，结算后才能退出场馆";
+    }
+  } else if (venue === "qipai") {
+    if (await count("SELECT COUNT(*) AS n FROM room_players WHERE user_id = ?") > 0) {
+      return "你还在棋牌房间内，离桌带出筹码后才能退出场馆";
+    }
+  } else if (venue === "lottery") {
+    if (await count("SELECT COUNT(*) AS n FROM sx28_bets WHERE user_id = ? AND status = 'active'") > 0) {
+      return "彩票 shannxi28 还有未结算下注，结算后才能退出场馆";
+    }
+  } else if (venue === "pilot") {
+    if (await count("SELECT COUNT(*) AS n FROM pilot_bets WHERE user_id = ? AND status = 'active'") > 0) {
+      return "CG飞行员还有未结算投注，结算后才能退出场馆";
+    }
+  }
+  return null;
+}
+/**
+ * 场馆钱包 -> 主余额（全额退出）。有未结算/进行中状态时返回 { blocked, error } 不转账；
+ * 场馆余额为 0 时直接成功（amountCents=0，不写审计/ledger）。封禁账号余额已清零，同样走 0 路径。
+ */
+export async function exitVenueToMain(db, userId, venue, requestId) {
+  await ensureSchema(db);
+  if (!isVenue(venue)) return { error: apiError("BAD_VENUE", "场馆不正确", 400) };
+  if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
+  const dup = await venueTransferExisting(db, requestId, userId, venue, "out");
+  if (dup && !dup.pending) return dup;
+  const user = await getUserById(db, userId);
+  if (!user) return { error: apiError("UNAUTHORIZED", "请先登录账号", 401) };
+  const blocker = await venueExitBlocker(db, user, venue);
+  if (blocker) return { blocked: blocker, error: apiError("VENUE_EXIT_BLOCKED", blocker, 409) };
+  const amount = await venueBalance(db, userId, venue);
+  if (amount <= 0) return { amountCents: 0, duplicate: false, wallets: await getWallets(db, userId) };
+  const now = Date.now();
+  const metadata = JSON.stringify({
+    venue, venueName: venueName(venue),
+    note: `${venueName(venue)}场馆余额转回主余额`,
+    mainAfterCents: Number(user.balance_cents || 0) + amount, venueAfterCents: 0,
+  });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO venue_transfer_audit (id, user_id, venue, direction, amount_cents, applied, created_at)
+       SELECT ?, user_id, venue, 'out', balance_cents, 0, ?
+       FROM venue_wallets WHERE user_id = ? AND venue = ? AND balance_cents > 0
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(requestId, now, userId, venue),
+    db.prepare(
+      `UPDATE venue_wallets SET balance_cents = 0, updated_at = ?
+       WHERE user_id = ? AND venue = ?
+         AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)`,
+    ).bind(now, userId, venue, requestId, userId),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents + (
+         SELECT amount_cents FROM venue_transfer_audit WHERE id = ?), updated_at = ?
+       WHERE id = ?
+         AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = users.id AND applied = 0)`,
+    ).bind(requestId, now, userId, requestId),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, user_id, 'venue_transfer_out',
+              -(SELECT amount_cents FROM venue_transfer_audit WHERE id = ?),
+              0, ?, ?, ?
+       FROM venue_wallets WHERE user_id = ? AND venue = ?
+         AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`venue-out:${requestId}`, requestId, requestId, metadata, now, userId, venue, requestId, userId),
+    db.prepare(
+      `UPDATE venue_transfer_audit SET applied = 1
+       WHERE id = ? AND applied = 0 AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
+    ).bind(requestId, `venue-out:${requestId}`),
+  ]);
+  const audit = await db.prepare("SELECT * FROM venue_transfer_audit WHERE id = ?").bind(requestId).first();
+  if (!audit || Number(audit.applied) !== 1) {
+    const again = await venueTransferExisting(db, requestId, userId, venue, "out");
+    if (again && !again.pending) return again;
+    if ((await venueBalance(db, userId, venue)) <= 0) {
+      return { amountCents: 0, duplicate: false, wallets: await getWallets(db, userId) };
+    }
+    return { error: apiError("STATE_CONFLICT", "退出场馆状态已变化，请重试", 409) };
+  }
+  return { amountCents: Number(audit.amount_cents || 0), duplicate: false, wallets: await getWallets(db, userId) };
+}
+/** 进入场馆：主余额全额转入（主余额为 0 时直接进入，不报错）。封禁不可进入。 */
+export async function enterVenue(db, user, venue, requestId) {
+  await ensureSchema(db);
+  if (!isVenue(venue)) return { error: apiError("BAD_VENUE", "场馆不正确", 400) };
+  const userId = typeof user === "string" ? user : user?.id;
+  const fresh = userId ? await getUserById(db, userId) : null;
+  if (!fresh) return { error: apiError("UNAUTHORIZED", "请先登录账号", 401) };
+  if (isBanned(fresh)) return { error: requireNotBanned(fresh) };
+  const dup = validRequestId(requestId)
+    ? await venueTransferExisting(db, requestId, userId, venue, "in")
+    : null;
+  if (dup && !dup.pending) return dup;
+  if (Number(fresh.balance_cents || 0) <= 0) {
+    return { amountCents: 0, duplicate: false, wallets: await getWallets(db, userId) };
+  }
+  return transferMainToVenue(db, userId, venue, null, requestId);
+}
+
+/**
+ * 后台封禁（原子 batch）：清零主余额+全部场馆钱包+三款免费旋转、写 ledger ban_clear
+ * （负额为总资产，metadata 拆分主/各场馆）、待处理兑换自动拒绝且不退款、
+ * 写审计（cleared_cents=总资产，detail_json 拆分）。requestId 幂等；
+ * 已封禁时不重复清零（封禁后已结算派彩入场馆冻结，不可兑换/游戏）。
  * ban_clear 不计流水（game_rounds 口径）、不计充值（只认 redeem）、
  * 不计返水/庄家成本（只认指定 type），不污染统计。
  */
@@ -1600,21 +1894,28 @@ export async function banUser(db, userId, reason, requestId) {
   if (!target) return { notFound: true };
   if (isBanned(target)) return { alreadyBanned: true, user: target };
   const now = Date.now();
-  const metadata = JSON.stringify({ note: "账号封禁，资金清零", reason: cleanReason || null, admin: true });
+  const wallets = await getWallets(db, userId);
+  const breakdown = {
+    mainCents: wallets.mainCents,
+    venues: Object.fromEntries(Object.entries(wallets.venues).map(([k, v]) => [k, v.balanceCents])),
+    totalCents: wallets.totalCents,
+  };
+  const metadata = JSON.stringify({ note: "账号封禁，资金清零", reason: cleanReason || null, admin: true, breakdown });
+  const totalSql = `(balance_cents + COALESCE((SELECT SUM(balance_cents) FROM venue_wallets WHERE user_id = users.id), 0))`;
   await db.batch([
     db.prepare(
       `INSERT INTO user_ban_audit
-         (id, user_id, action, reason, cleared_cents, rejected_exchange_count, rejected_exchange_cents, created_at)
-       SELECT ?, id, 'ban', ?, balance_cents,
+         (id, user_id, action, reason, cleared_cents, rejected_exchange_count, rejected_exchange_cents, detail_json, created_at)
+       SELECT ?, id, 'ban', ?, ${totalSql},
               (SELECT COUNT(*) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
               (SELECT COALESCE(SUM(points_cents),0) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
-              ?
+              ?, ?
        FROM users WHERE id = ? AND banned_at IS NULL
        ON CONFLICT(id) DO NOTHING`,
-    ).bind(requestId, cleanReason || null, now, userId),
+    ).bind(requestId, cleanReason || null, JSON.stringify(breakdown), now, userId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-       SELECT ?, id, 'ban_clear', -balance_cents, 0, ?, ?, ?
+       SELECT ?, id, 'ban_clear', -${totalSql}, 0, ?, ?, ?
        FROM users WHERE id = ? AND banned_at IS NULL
          AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = users.id)
        ON CONFLICT(id) DO NOTHING`,
@@ -1626,6 +1927,11 @@ export async function banUser(db, userId, reason, requestId) {
        WHERE user_id = ? AND status = 'pending'
          AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = ?)`,
     ).bind(now, now, userId, requestId, userId),
+    db.prepare(
+      `UPDATE venue_wallets SET balance_cents = 0, updated_at = ?
+       WHERE user_id = ?
+         AND EXISTS (SELECT 1 FROM user_ban_audit WHERE id = ? AND user_id = ?)`,
+    ).bind(now, userId, requestId, userId),
     db.prepare(
       `UPDATE users
        SET balance_cents = 0, free_left = 0, free_bet_cents = 0, free_win_cents = 0,
@@ -1642,15 +1948,15 @@ export async function banUser(db, userId, reason, requestId) {
     if (isBanned(fresh)) return { alreadyBanned: true, user: fresh };
     return { conflict: true };
   }
-  return { duplicate: false, audit, user: await getUserById(db, userId) };
+  return { duplicate: false, audit, breakdown, user: await getUserById(db, userId) };
 }
 
 /**
- * 后台清空余额（原子 batch）：只清 balance_cents，不清免费旋转、不封禁、
+ * 后台清空余额（原子 batch）：清主余额+全部场馆钱包，不清免费旋转、不封禁、
  * 不动待处理兑换（已扣款待发保持，审计记录其笔数/金额供管理员另行处理）。
- * ledger admin_clear 负额：不计充值（只认 redeem）、不计流水（game_rounds）、
- * 不计庄家成本/返水（只认指定 type），不污染统计。requestId 幂等；
- * 余额已为 0 时不写审计/ledger，返回 alreadyZero。
+ * ledger admin_clear 负额为总资产（metadata 拆分）；审计 cleared_cents=总资产，
+ * detail_json 拆分。主+各场馆全为 0 时不写审计/ledger，返回 alreadyZero。
+ * 不计充值（只认 redeem）、不计流水（game_rounds）、不计庄家成本/返水，不污染统计。
  */
 export async function clearUserBalance(db, userId, reason, requestId) {
   await ensureSchema(db);
@@ -1662,40 +1968,53 @@ export async function clearUserBalance(db, userId, reason, requestId) {
   }
   const target = await getUserById(db, userId);
   if (!target) return { notFound: true };
-  if (Number(target.balance_cents || 0) <= 0) return { alreadyZero: true, user: target };
+  const wallets = await getWallets(db, userId);
+  if (wallets.totalCents <= 0) return { alreadyZero: true, user: target };
   const now = Date.now();
-  const metadata = JSON.stringify({ note: "管理员清空余额", reason: cleanReason || null, admin: true });
+  const breakdown = {
+    mainCents: wallets.mainCents,
+    venues: Object.fromEntries(Object.entries(wallets.venues).map(([k, v]) => [k, v.balanceCents])),
+    totalCents: wallets.totalCents,
+  };
+  const metadata = JSON.stringify({ note: "管理员清空余额", reason: cleanReason || null, admin: true, breakdown });
+  const totalSql = `(balance_cents + COALESCE((SELECT SUM(balance_cents) FROM venue_wallets WHERE user_id = users.id), 0))`;
+  const positiveSql = `(balance_cents > 0 OR EXISTS (SELECT 1 FROM venue_wallets WHERE user_id = users.id AND balance_cents > 0))`;
   await db.batch([
     db.prepare(
       `INSERT INTO balance_clear_audit
-         (id, user_id, reason, cleared_cents, pending_exchange_count, pending_exchange_cents, created_at)
-       SELECT ?, id, ?, balance_cents,
+         (id, user_id, reason, cleared_cents, pending_exchange_count, pending_exchange_cents, detail_json, created_at)
+       SELECT ?, id, ?, ${totalSql},
               (SELECT COUNT(*) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
               (SELECT COALESCE(SUM(points_cents),0) FROM exchange_requests WHERE user_id = users.id AND status = 'pending'),
-              ?
-       FROM users WHERE id = ? AND balance_cents > 0
+              ?, ?
+       FROM users WHERE id = ? AND ${positiveSql}
        ON CONFLICT(id) DO NOTHING`,
-    ).bind(requestId, cleanReason || null, now, userId),
+    ).bind(requestId, cleanReason || null, JSON.stringify(breakdown), now, userId),
     db.prepare(
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-       SELECT ?, id, 'admin_clear', -balance_cents, 0, ?, ?, ?
-       FROM users WHERE id = ? AND balance_cents > 0
+       SELECT ?, id, 'admin_clear', -${totalSql}, 0, ?, ?, ?
+       FROM users WHERE id = ? AND ${positiveSql}
          AND EXISTS (SELECT 1 FROM balance_clear_audit WHERE id = ? AND user_id = users.id)
        ON CONFLICT(id) DO NOTHING`,
     ).bind(`admin-clear:${requestId}`, requestId, metadata, now, userId, requestId),
     db.prepare(
+      `UPDATE venue_wallets SET balance_cents = 0, updated_at = ?
+       WHERE user_id = ?
+         AND EXISTS (SELECT 1 FROM balance_clear_audit WHERE id = ? AND user_id = ?)`,
+    ).bind(now, userId, requestId, userId),
+    db.prepare(
       `UPDATE users SET balance_cents = 0, updated_at = ?
-       WHERE id = ? AND balance_cents > 0
+       WHERE id = ? AND ${positiveSql}
          AND EXISTS (SELECT 1 FROM balance_clear_audit WHERE id = ? AND user_id = users.id)`,
     ).bind(now, userId, requestId),
   ]);
   const audit = await db.prepare("SELECT * FROM balance_clear_audit WHERE id = ?").bind(requestId).first();
   if (!audit) {
     const fresh = await getUserById(db, userId);
-    if (Number(fresh?.balance_cents || 0) <= 0) return { alreadyZero: true, user: fresh };
+    if ((await getWallets(db, userId)).totalCents <= 0) return { alreadyZero: true, user: fresh };
     return { conflict: true };
   }
-  return { duplicate: false, audit, user: await getUserById(db, userId) };
+  return { duplicate: false, audit, breakdown, user: await getUserById(db, userId) };
 }
 
 /** 后台解封：只解除封禁状态，不恢复已清零资金。requestId 幂等，写审计。 */
@@ -1825,7 +2144,9 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
         `INSERT INTO slot_room_payouts
           (id, cycle_id, user_id, amount_cents, bet_cents, total_bet_cents,
            status, claim_id, balance_after_cents, created_at, updated_at, paid_at)
-         SELECT ?, ?, ?, 0, ?, ?, 'paid', NULL, balance_cents, ?, ?, ?
+         SELECT ?, ?, ?, 0, ?, ?, 'paid', NULL,
+                COALESCE((SELECT balance_cents FROM venue_wallets WHERE user_id = users.id AND venue = 'cjb'), 0),
+                ?, ?, ?
          FROM users WHERE id = ?
          ON CONFLICT(cycle_id, user_id) DO NOTHING`,
       )
@@ -1887,8 +2208,12 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
     totalBetCents,
     prizeCents: Number(cycle.prize_cents || SLOT_ROOM_PRIZE_CENTS),
     thresholdCents: Number(cycle.threshold_cents || SLOT_ROOM_THRESHOLD_CENTS),
+    venue: "cjb",
   });
   await db.batch([
+    db
+      .prepare("INSERT OR IGNORE INTO venue_wallets (user_id, venue, balance_cents, updated_at) VALUES (?, 'cjb', 0, ?)")
+      .bind(allocation.userId, now),
     db
       .prepare(
         `INSERT INTO slot_room_payouts
@@ -1910,8 +2235,8 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
       ),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
-         WHERE id = ? AND EXISTS (
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'cjb' AND EXISTS (
            SELECT 1 FROM slot_room_payouts
            WHERE id = ? AND claim_id = ? AND status = 'pending'
          )`,
@@ -1921,9 +2246,9 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
       .prepare(
         `INSERT INTO ledger
           (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, id, 'slot_room_prize', ?, balance_cents, ?, ?, ?
-         FROM users
-         WHERE id = ? AND EXISTS (
+         SELECT ?, user_id, 'slot_room_prize', ?, balance_cents, ?, ?, ?
+         FROM venue_wallets
+         WHERE user_id = ? AND venue = 'cjb' AND EXISTS (
            SELECT 1 FROM slot_room_payouts
            WHERE id = ? AND claim_id = ? AND status = 'pending'
          )
@@ -1943,7 +2268,7 @@ async function paySlotRoomPrize(db, cycle, allocation, totalBetCents) {
       .prepare(
         `UPDATE slot_room_payouts
          SET status = 'paid',
-             balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?),
+             balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'cjb'),
              paid_at = ?, updated_at = ?
          WHERE id = ? AND claim_id = ? AND status = 'pending'
            AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
@@ -2386,8 +2711,12 @@ export async function processSlotLossCompensationForRound(db, requestId) {
     thresholdCents: SLOT_LOSS_COMPENSATION_THRESHOLD_CENTS,
     jackpot: rolled.jackpot,
     paidRequestId: requestId,
+    venue: "cjb",
   });
   await db.batch([
+    db
+      .prepare("INSERT OR IGNORE INTO venue_wallets (user_id, venue, balance_cents, updated_at) VALUES (?, 'cjb', 0, ?)")
+      .bind(slotRound.user_id, now),
     db
       .prepare(
         `INSERT INTO slot_loss_compensation_events
@@ -2420,8 +2749,8 @@ export async function processSlotLossCompensationForRound(db, requestId) {
       .bind(rolled.amountCents, rolled.jackpot ? 1 : 0, requestId, claimId, now, now, pending.id, requestId, pending.id, claimId),
     db
       .prepare(
-        `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
-         WHERE id = ? AND EXISTS (
+        `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+         WHERE user_id = ? AND venue = 'cjb' AND EXISTS (
            SELECT 1 FROM slot_loss_compensations
            WHERE id = ? AND status = 'paid' AND claim_id = ? AND paid_request_id = ?
          )`,
@@ -2431,9 +2760,9 @@ export async function processSlotLossCompensationForRound(db, requestId) {
       .prepare(
         `INSERT INTO ledger
           (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, id, 'slot_loss_compensation', ?, balance_cents, ?, ?, ?
-         FROM users
-         WHERE id = ? AND EXISTS (
+         SELECT ?, user_id, 'slot_loss_compensation', ?, balance_cents, ?, ?, ?
+         FROM venue_wallets
+         WHERE user_id = ? AND venue = 'cjb' AND EXISTS (
            SELECT 1 FROM slot_loss_compensations
            WHERE id = ? AND status = 'paid' AND claim_id = ? AND paid_request_id = ?
          )
@@ -2443,14 +2772,14 @@ export async function processSlotLossCompensationForRound(db, requestId) {
     db
       .prepare(
         `UPDATE slot_loss_compensations
-         SET balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+         SET balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'cjb'), updated_at = ?
          WHERE id = ? AND claim_id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
       .bind(slotRound.user_id, now, pending.id, claimId, ledgerId),
     db
       .prepare(
         `UPDATE slot_loss_compensation_events
-         SET balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?), updated_at = ?
+         SET balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = 'cjb'), updated_at = ?
          WHERE request_id = ? AND claim_id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)`,
       )
       .bind(slotRound.user_id, now, requestId, claimId, ledgerId),
@@ -3603,11 +3932,13 @@ export async function liteStateForUser(db, user) {
   await checkReferralAutoReward(db, user.id);
   if (user.parent_id) await checkReferralAutoReward(db, user.parent_id);
   const freshUser = (await getUserById(db, user.id)) || user;
+  const wallets = await getWallets(db, freshUser);
   return {
     ok: true,
     lite: true,
     authenticated: true,
-    user: publicUser(freshUser),
+    user: { ...publicUser(freshUser), wallets },
+    wallets,
     supportUnread: await supportUnreadForUser(db, user.id),
     vip: await vipSummary(db, freshUser),
     serverNow: Date.now(),
@@ -3627,6 +3958,7 @@ export async function stateForUser(db, user) {
       exchangeRequests: [],
       slotRoom,
       referral: null,
+      wallets: null,
     };
   }
   // 懒结算返水与自动奖励（幂等），确保打开游戏/结算后最终发放。
@@ -3713,10 +4045,12 @@ export async function stateForUser(db, user) {
     });
   }
 
+  const wallets = await getWallets(db, freshUser);
   return {
     ok: true,
     authenticated: true,
-    user: publicUser(freshUser),
+    user: { ...publicUser(freshUser), wallets },
+    wallets,
     orders,
     g28History,
     cardGameHistory,
@@ -3769,7 +4103,9 @@ export async function commitRound(db, options) {
     newMfFreeWinCents,
     ledgerType,
     metadata = {},
+    venue = null,
   } = options;
+  const venueKey = venue && isVenue(venue) ? venue : null;
   const now = Date.now();
   const resultJson = JSON.stringify(result);
 
@@ -3827,18 +4163,8 @@ export async function commitRound(db, options) {
       expectedMfFreeBetCents ?? Number(user.mf_free_bet_cents || 0),
     );
   }
-  const userBind = [
-    deltaCents,
-    ...freeSetBind,
-    requestId,
-    now,
-    user.id,
-    requireBalanceCents,
-    requestId,
-    ...freeGuardBind,
-  ];
-
-  await db.batch([
+  const ledgerMetadata = JSON.stringify(venueKey ? { ...metadata, venue: venueKey } : metadata);
+  const statements = [
     db
       .prepare(
         `INSERT INTO game_rounds
@@ -3848,57 +4174,110 @@ export async function commitRound(db, options) {
          ON CONFLICT(request_id) DO NOTHING`,
       )
       .bind(requestId, user.id, game, betCents, winCents, deltaCents, resultJson, now, now),
-    db
-      .prepare(
-        `UPDATE users
-         SET balance_cents = balance_cents + ?,
-             ${freeSets.length ? `${freeSets.join(", ")},` : ""}
-             last_round_id = ?,
-             updated_at = ?
-         WHERE id = ? AND balance_cents >= ?
-           AND EXISTS (
-             SELECT 1 FROM game_rounds
-             WHERE request_id = ? AND user_id = users.id AND applied = 0 AND status = 'pending'
-           )${freeGuard}`,
-      )
-      .bind(...userBind),
-    db
-      .prepare(
-        `UPDATE game_rounds
-         SET applied = 1, status = 'applied',
-             balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?),
-             updated_at = ?
-         WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
-           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
-      )
-      .bind(user.id, now, requestId, user.id, user.id, requestId),
-    db
-      .prepare(
-        `INSERT INTO ledger
-          (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
-         SELECT ?, ?, ?, ?, balance_cents, ?, ?, ?
-         FROM users
-         WHERE id = ? AND last_round_id = ?
-           AND EXISTS (
-             SELECT 1 FROM game_rounds
-             WHERE request_id = ? AND user_id = ? AND applied = 1
-           )
-         ON CONFLICT(id) DO NOTHING`,
-      )
-      .bind(
-        requestId,
-        user.id,
-        ledgerType,
-        deltaCents,
-        requestId,
-        JSON.stringify(metadata),
-        now,
-        user.id,
-        requestId,
-        requestId,
-        user.id,
-      ),
-  ]);
+  ];
+  if (venueKey) {
+    // 场馆局：delta 只动场馆钱包；users 只写免费旋转状态 + last_round_id 认领标记。
+    // requireBalanceCents 守卫场馆余额；game_rounds/ledger 的 balance_after 为场馆后余额。
+    statements.push(
+      db
+        .prepare("INSERT OR IGNORE INTO venue_wallets (user_id, venue, balance_cents, updated_at) VALUES (?, ?, 0, ?)")
+        .bind(user.id, venueKey, now),
+      db
+        .prepare(
+          `UPDATE users
+           SET ${freeSets.length ? `${freeSets.join(", ")},` : ""}
+               last_round_id = ?,
+               updated_at = ?
+           WHERE id = ?
+             AND EXISTS (SELECT 1 FROM venue_wallets WHERE user_id = users.id AND venue = ? AND balance_cents >= ?)
+             AND EXISTS (
+               SELECT 1 FROM game_rounds
+               WHERE request_id = ? AND user_id = users.id AND applied = 0 AND status = 'pending'
+             )${freeGuard}`,
+        )
+        .bind(...freeSetBind, requestId, now, user.id, venueKey, requireBalanceCents, requestId, ...freeGuardBind),
+      db
+        .prepare(
+          `UPDATE venue_wallets SET balance_cents = balance_cents + ?, updated_at = ?
+           WHERE user_id = ? AND venue = ? AND balance_cents >= ?
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+             AND EXISTS (
+               SELECT 1 FROM game_rounds
+               WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
+             )`,
+        )
+        .bind(deltaCents, now, user.id, venueKey, requireBalanceCents, user.id, requestId, requestId, user.id),
+      db
+        .prepare(
+          `UPDATE game_rounds
+           SET applied = 1, status = 'applied',
+               balance_after_cents = (SELECT balance_cents FROM venue_wallets WHERE user_id = ? AND venue = ?),
+               updated_at = ?
+           WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
+        )
+        .bind(user.id, venueKey, now, requestId, user.id, user.id, requestId),
+      db
+        .prepare(
+          `INSERT INTO ledger
+            (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+           SELECT ?, user_id, ?, ?, balance_cents, ?, ?, ?
+           FROM venue_wallets
+           WHERE user_id = ? AND venue = ?
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)
+             AND EXISTS (
+               SELECT 1 FROM game_rounds
+               WHERE request_id = ? AND user_id = ? AND applied = 1
+             )
+           ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(requestId, ledgerType, deltaCents, requestId, ledgerMetadata, now,
+          user.id, venueKey, user.id, requestId, requestId, user.id),
+    );
+  } else {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE users
+           SET balance_cents = balance_cents + ?,
+               ${freeSets.length ? `${freeSets.join(", ")},` : ""}
+               last_round_id = ?,
+               updated_at = ?
+           WHERE id = ? AND balance_cents >= ?
+             AND EXISTS (
+               SELECT 1 FROM game_rounds
+               WHERE request_id = ? AND user_id = users.id AND applied = 0 AND status = 'pending'
+             )${freeGuard}`,
+        )
+        .bind(deltaCents, ...freeSetBind, requestId, now, user.id, requireBalanceCents, requestId, ...freeGuardBind),
+      db
+        .prepare(
+          `UPDATE game_rounds
+           SET applied = 1, status = 'applied',
+               balance_after_cents = (SELECT balance_cents FROM users WHERE id = ?),
+               updated_at = ?
+           WHERE request_id = ? AND user_id = ? AND applied = 0 AND status = 'pending'
+             AND EXISTS (SELECT 1 FROM users WHERE id = ? AND last_round_id = ?)`,
+        )
+        .bind(user.id, now, requestId, user.id, user.id, requestId),
+      db
+        .prepare(
+          `INSERT INTO ledger
+            (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+           SELECT ?, ?, ?, ?, balance_cents, ?, ?, ?
+           FROM users
+           WHERE id = ? AND last_round_id = ?
+             AND EXISTS (
+               SELECT 1 FROM game_rounds
+               WHERE request_id = ? AND user_id = ? AND applied = 1
+             )
+           ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(requestId, user.id, ledgerType, deltaCents, requestId, ledgerMetadata, now,
+          user.id, requestId, requestId, user.id),
+    );
+  }
+  await db.batch(statements);
 
   const round = await getRound(db, requestId);
   if (!round || round.user_id !== user.id) return { conflict: true };
