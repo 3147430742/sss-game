@@ -137,6 +137,8 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .stage-head{display:flex;align-items:center;gap:10px}
 .stage-avatar{flex:none;width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#8b4dff,#ff8ad4);color:#fff;display:grid;place-items:center;font-weight:900;font-size:16px}
 .stage-name{font-weight:900;font-size:14px;color:#2d2145}
+.stage-pin-badge{display:inline-block;background:linear-gradient(90deg,#f59e0b,#ef4444);color:#fff;font-size:11px;font-weight:900;border-radius:999px;padding:2px 8px;vertical-align:2px;margin-left:6px}
+.stage-post.pinned{border:1.5px solid #f59e0b}
 .stage-meta{font-size:11px;color:#9a8fb5;margin-top:1px}
 .stage-text{margin:10px 0 0;font-size:14px;line-height:1.65;color:#3b3355;white-space:pre-wrap;word-break:break-word}
 .stage-img{width:100%;border-radius:12px;margin-top:10px;display:block}
@@ -7065,8 +7067,8 @@ function stagePostHtml(p){
   return '<div class="stage-comment">'+profileLink(c.authorKey,(c.avatar&&!/^data:image\//.test(c.avatar)?esc(c.avatar)+' ':'')+'<b>'+esc(c.username)+'</b>')+(c.vip?' <span style="color:#b45309;font-weight:900">VIP'+c.vip+'</span>':'')+(c.uidTail?' <span style="color:#c4b8dd">UID…'+esc(c.uidTail)+'</span>':"")+'：'+esc(c.text)+
    (canDel?' <button class="del" data-stage-del-comment="'+esc(c.id)+'">删除</button>':"")+'</div>';
  }).join("");
- return '<div class="stage-post" data-stage-post="'+esc(p.id)+'">'+
-  '<div class="stage-head">'+profileLink(p.authorKey,'<div class="stage-avatar"'+(p.avatarColor?' style="background:'+esc(p.avatarColor)+'"':'')+'>'+avatar+'</div>')+'<div style="flex:1;min-width:0"><div class="stage-name">'+profileLink(p.authorKey,esc(p.username))+(p.vip?' <span style="font-size:11px;color:#b45309;font-weight:900">VIP'+p.vip+'</span>':'')+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+'</div>'+
+ return '<div class="stage-post'+(p.pinned?" pinned":"")+'" data-stage-post="'+esc(p.id)+'">'+
+  '<div class="stage-head">'+profileLink(p.authorKey,'<div class="stage-avatar"'+(p.avatarColor?' style="background:'+esc(p.avatarColor)+'"':'')+'>'+avatar+'</div>')+'<div style="flex:1;min-width:0"><div class="stage-name">'+profileLink(p.authorKey,esc(p.username))+(p.vip?' <span style="font-size:11px;color:#b45309;font-weight:900">VIP'+p.vip+'</span>':'')+(p.uidTail?' <span style="font-size:11px;color:#c4b8dd;font-weight:700">UID…'+esc(p.uidTail)+'</span>':"")+(p.pinned?'<span class="stage-pin-badge">📌 置顶</span>':"")+'</div>'+
   '<div class="stage-meta">'+esc(stageTime(p.createdAt))+'</div></div>'+
   (p.mine?'<button class="mini-btn ghost" data-stage-del-post="'+esc(p.id)+'">删帖</button>':"")+'</div>'+
   (p.text?'<div class="stage-text">'+esc(p.text)+'</div>':"")+img+tips+
@@ -8443,6 +8445,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-profile-gifts";</script>
+<script>window.SSS_BUILD="20270102-bot-boost";</script>
 </body>
 </html>

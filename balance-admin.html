@@ -324,10 +324,11 @@ details>div{padding-bottom:12px}
 
 <section class="card" id="stageAdminCard">
 <details data-collapsible data-group-key="stage-admin">
-<summary>🎭 大舞台管理 <span class="sum-meta">· 最近帖子 / 删帖删评论</span></summary>
+<summary>🎭 大舞台管理 <span class="sum-meta">· 置顶 / 人机运营点赞评论打赏 / 删帖删评论</span></summary>
 <div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机：约每 3 小时发一帖（每日上限 8）、不规则点赞评论；人机帖/评论带「人机」标记；人机可被打赏礼物，金额进庄家待结算（单独标注人机打赏收入），不入任何真人账号。</div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">📌 每帖可置顶（多帖按置顶时间排序，官方公告仍在最上），并可展开「🤖 人机运营」控制人机给该帖点赞（0-48 不重复）、评论（0-20，模板或自定义逐行）、打赏（礼物总数量或自定义总金额，拆分到多个人机；单次总额上限 ¥5,000）。真人帖打赏由庄家出资入作者余额（标注人机运营打赏成本），人机帖打赏进庄家。可选立即或未来 N 小时内陆续到达，未到达计划可撤销。</div>
 <button class="subbtn" id="botStageToggleBtn" style="margin:10px 8px 10px 0">人机大舞台：加载中…</button><button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
 <div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
 </div>
@@ -1032,6 +1033,10 @@ function renderHouse(data){
         return "真人净额 / 清零合计 "+signedMoney(s);
       },
       renderItem:function(r){
+        if(r.botBoostCost)return '<div class="record">🤖 人机运营打赏成本 '+signedMoney(-num(r.botBoostCostCents))
+          +'<br><span class="muted">庄家出资入作者余额 · 计入待结算扣减 · '+esc(fmtTime(r.createdAt))+'</span></div>';
+        if(r.botBoostToHouse)return '<div class="record">🤖 人机运营打赏人机帖收入 '+signedMoney(r.botBoostCents)
+          +'<br><span class="muted">左手倒右手 · 计入待结算 · '+esc(fmtTime(r.createdAt))+'</span></div>';
         if(r.botGift)return '<div class="record">🎁 人机打赏收入 '+signedMoney(r.botGiftCents)
           +'<br><span class="muted">计入待结算 · '+esc(fmtTime(r.createdAt))+'</span></div>';
         if(r.settlement)return '<div class="record">✅ 已结算清零 '+signedMoney(r.clearedCents)
@@ -1294,42 +1299,164 @@ $("announceClearBtn").onclick=function(){
 };
 $("announceRefreshBtn").onclick=function(){loadAnnouncement(this);};
 
-/* ---------- 大舞台管理 ---------- */
+/* ---------- 大舞台管理（含置顶 + 人机运营） ---------- */
+var stageGifts=[
+  {id:"betel1",icon:"🌰",name:"槟榔一颗",priceCents:50},
+  {id:"furong1",icon:"🚬",name:"芙蓉王一根",priceCents:100},
+  {id:"zhonghua1",icon:"🚬",name:"中华一根",priceCents:200},
+  {id:"yuxiPack",icon:"🚬",name:"玉溪一包",priceCents:2300},
+  {id:"xuanheBox",icon:"🚬",name:"炫赫门一盒",priceCents:2000},
+  {id:"furongBox",icon:"🚬",name:"芙蓉王一盒",priceCents:2500},
+  {id:"zhonghuaBox",icon:"🚬",name:"中华一盒",priceCents:4500},
+  {id:"betelPack",icon:"🌰",name:"槟榔一包",priceCents:5000}
+];
+function boostPlanHtml(plan){
+  var st=plan.status==="pending"?"进行中":plan.status==="done"?"已完成":"已撤销";
+  return '<div class="record" style="margin-left:14px">🤖 运营计划 · '+esc(st)
+    +' · 点赞 '+esc(num(plan.likeCount))+' · 评论 '+esc(num(plan.commentCount))
+    +' · 打赏 '+esc(num(plan.tipBotCount))+' 人 '+esc(money(plan.tipTotalCents))
+    +(plan.pendingCount?' · 待到达 '+esc(num(plan.pendingCount))+' 项':'')
+    +'<br><span class="muted">'+esc(fmtTime(plan.createdAt))
+    +(num(plan.delayHours)>0?' · '+esc(num(plan.delayHours))+' 小时内陆续到达':' · 立即')+'</span> '
+    +(plan.status==="pending"?'<button class="danger" data-boost-cancel="'+esc(plan.id)+'">撤销未到达</button>':"")
+    +'</div>';
+}
+function boostPanelHtml(post){
+  if(post.status==="deleted")return "";
+  var giftOpts=stageGifts.map(function(g){
+    return '<option value="'+esc(g.id)+'">'+esc(g.icon+" "+g.name+" ¥"+(g.priceCents/100))+'</option>';
+  }).join("");
+  return '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">🤖 人机运营（点赞 / 评论 / 打赏）</summary>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">'
+    +'<label>人机点赞数（0-48）<input type="number" min="0" max="48" value="0" data-boost-like></label>'
+    +'<label>人机评论数（0-20）<input type="number" min="0" max="20" value="0" data-boost-comment></label>'
+    +'</div>'
+    +'<label>自定义评论（逐行一条，最多 20 条；留空用模板随机）<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
+    +'<label>打赏方式<select data-boost-tipmode><option value="none">不打赏</option><option value="gift">礼物</option><option value="custom">自定义金额</option></select></label>'
+    +'<label>打赏人机数<input type="number" min="0" max="48" value="3" data-boost-tipbots></label>'
+    +'<label>礼物种类<select data-boost-gift>'+giftOpts+'</select></label>'
+    +'<label>礼物总数量<input type="number" min="1" max="999" value="3" data-boost-qty></label>'
+    +'<label>自定义总金额（元，0.5 步进）<input type="number" min="0" step="0.5" value="0" data-boost-customamt></label>'
+    +'<label>到达方式<select data-boost-delay><option value="0">立即到达</option><option value="1">1 小时内陆续</option><option value="3">3 小时内陆续</option><option value="6">6 小时内陆续</option><option value="12">12 小时内陆续</option><option value="24">24 小时内陆续</option><option value="72">72 小时内陆续</option></select></label>'
+    +'</div>'
+    +'<div class="muted" data-boost-preview style="margin:8px 0;font-size:13px"></div>'
+    +'<button class="main" data-boost-run="'+esc(post.id)+'" data-boost-authorbot="'+(post.isBot?"1":"0")+'">一键执行人机运营</button>'
+    +'</details>';
+}
 function renderStageAdmin(data){
+  if(data&&Array.isArray(data.gifts)&&data.gifts.length)stageGifts=data.gifts;
   var posts=(data&&data.posts)||[];
   if(!posts.length){$("stageAdminList").innerHTML='<div class="empty">暂无大舞台帖子</div>';return;}
   $("stageAdminList").innerHTML=posts.map(function(post){
     var comments=(post.comments||[]).map(function(c){
-      return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>'+(c.isBot?' <span class="badge">🤖 人机</span>':'')+'：'+esc(c.text)
+      return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>'
+        +(c.isBoost?' <span class="badge">🤖 运营</span>':c.isBot?' <span class="badge">🤖 人机</span>':'')+'：'+esc(c.text)
         +'<br><span class="muted">'+esc(fmtTime(c.createdAt))+'</span> '
         +'<button class="subbtn" data-stage-del-comment="'+esc(c.id)+'">删评论</button></div>';
     }).join("");
+    var plans=(post.boostPlans||[]).map(boostPlanHtml).join("");
     return '<div class="record"><b>'+esc(post.username)+'</b>'+(post.isBot?' <span class="badge">🤖 人机</span>':'（UID '+esc(post.uid||"—")+'）')
+      +(post.pinned?' <span class="badge">📌 置顶</span>':"")
       +(post.status==="deleted"?' <span class="badge">已删除</span>':"")
       +(post.hasImage?' · 🖼️ 有截图':"")
       +'<br>'+esc(post.text||"（无文字）")
       +'<br><span class="muted">'+esc(fmtTime(post.createdAt))+' · ❤️ '+esc(num(post.likeCount))
+      +(num(post.boostLikeCount)?'（运营 '+esc(num(post.boostLikeCount))+'）':"")
       +' · 💬 '+esc(num(post.commentCount))+' · 🧧 打赏 '+esc(money(post.tipTotalCents))+'</span> '
-      +(post.status!=="deleted"?'<button class="danger" data-stage-del-post="'+esc(post.id)+'">删帖</button>':"")
-      +comments+'</div>';
+      +(post.status!=="deleted"
+        ?'<button class="subbtn" data-stage-pin="'+esc(post.id)+'" data-pinned="'+(post.pinned?"1":"0")+'">'
+          +(post.pinned?"取消置顶":"📌 置顶")+'</button> '
+          +'<button class="danger" data-stage-del-post="'+esc(post.id)+'">删帖</button>':"")
+      +boostPanelHtml(post)+plans+comments+'</div>';
   }).join("");
+  function refreshFrom(data){renderStageAdmin(data);showMsg(data.message||"已处理");}
   $("stageAdminList").querySelectorAll("[data-stage-del-post]").forEach(function(btn){
     btn.onclick=async function(){
       if(!confirm("删除这篇大舞台帖子？"))return;
       setLoading(btn,true,"删除中…");
-      try{
-        var data=await api({action:"stageDeletePost",targetId:btn.dataset.stageDelPost,requestId:requestId()});
-        renderStageAdmin(data);showMsg(data.message||"帖子已删除");
-      }catch(e){showMsg(e.message,true);setLoading(btn,false);}
+      try{refreshFrom(await api({action:"stageDeletePost",targetId:btn.dataset.stageDelPost,requestId:requestId()}));}
+      catch(e){showMsg(e.message,true);setLoading(btn,false);}
     };
   });
   $("stageAdminList").querySelectorAll("[data-stage-del-comment]").forEach(function(btn){
     btn.onclick=async function(){
       if(!confirm("删除这条评论？"))return;
       setLoading(btn,true,"删除中…");
+      try{refreshFrom(await api({action:"stageDeleteComment",targetId:btn.dataset.stageDelComment,requestId:requestId()}));}
+      catch(e){showMsg(e.message,true);setLoading(btn,false);}
+    };
+  });
+  $("stageAdminList").querySelectorAll("[data-stage-pin]").forEach(function(btn){
+    btn.onclick=async function(){
+      var pinned=btn.dataset.pinned!=="1";
+      if(!confirm(pinned?"置顶这篇帖子？（多帖可置顶，官方公告仍在最上）":"取消置顶这篇帖子？"))return;
+      setLoading(btn,true,"处理中…");
+      try{refreshFrom(await api({action:"stagePinPost",postId:btn.dataset.stagePin,pinned:pinned,requestId:requestId()}));}
+      catch(e){showMsg(e.message,true);setLoading(btn,false);}
+    };
+  });
+  $("stageAdminList").querySelectorAll("[data-boost-cancel]").forEach(function(btn){
+    btn.onclick=async function(){
+      if(!confirm("撤销该计划未到达的人机点赞/评论/打赏？已到达的保留。"))return;
+      setLoading(btn,true,"撤销中…");
+      try{refreshFrom(await api({action:"botBoostCancel",planId:btn.dataset.boostCancel,requestId:requestId()}));}
+      catch(e){showMsg(e.message,true);setLoading(btn,false);}
+    };
+  });
+  $("stageAdminList").querySelectorAll("[data-boost-run]").forEach(function(btn){
+    var panel=btn.closest("details");
+    function readBoost(){
+      var q=function(sel){return panel.querySelector(sel);};
+      var mode=q("[data-boost-tipmode]").value;
+      var gift=stageGifts.find(function(g){return g.id===q("[data-boost-gift]").value;})||stageGifts[0];
+      var qty=Math.max(0,Math.floor(num(q("[data-boost-qty]").value)));
+      var customYuan=num(q("[data-boost-customamt]").value);
+      var totalCents=mode==="gift"?gift.priceCents*qty:mode==="custom"?Math.round(customYuan*100):0;
+      return {
+        likeCount:Math.floor(num(q("[data-boost-like]").value)),
+        commentCount:Math.floor(num(q("[data-boost-comment]").value)),
+        customComments:q("[data-boost-custom]").value,
+        tipMode:mode,giftId:gift.id,giftName:gift.name,tipQty:qty,
+        tipCustomAmountCents:Math.round(customYuan*100),
+        tipBotCount:Math.floor(num(q("[data-boost-tipbots]").value)),
+        delayHours:num(q("[data-boost-delay]").value),
+        totalCents:totalCents
+      };
+    }
+    function paintPreview(){
+      var b=readBoost();
+      var cost=b.totalCents<=0?"无打赏成本"
+        :btn.dataset.boostAuthorbot==="1"?"打赏人机帖："+money(b.totalCents)+" 进庄家（左手倒右手）"
+        :"庄家出资成本 "+money(b.totalCents)+"，入作者主余额";
+      panel.querySelector("[data-boost-preview]").textContent=
+        "预览：点赞 "+b.likeCount+" · 评论 "+b.commentCount
+        +(b.tipMode!=="none"?" · 打赏 "+b.tipBotCount+" 个人机共 "+money(b.totalCents)
+          +(b.tipMode==="gift"?"（"+b.giftName+" x"+b.tipQty+" 拆分）":"（自定义拆分）"):"")
+        +" · "+(b.delayHours>0?b.delayHours+" 小时内不规则陆续到达":"立即到达")+" · "+cost
+        +(b.totalCents>500000?" · ⚠️ 超过单次上限 ¥5,000":"");
+    }
+    panel.querySelectorAll("input,select,textarea").forEach(function(el){
+      el.addEventListener("input",paintPreview);el.addEventListener("change",paintPreview);
+    });
+    paintPreview();
+    btn.onclick=async function(){
+      var b=readBoost();
+      if(b.totalCents>500000){showMsg("单次人机运营打赏总额不能超过 ¥5,000",true);return;}
+      var confirmText="确认执行人机运营？\n点赞 "+b.likeCount+" · 评论 "+b.commentCount
+        +(b.tipMode!=="none"?"\n打赏 "+b.tipBotCount+" 个人机共 "+money(b.totalCents)
+          +(btn.dataset.boostAuthorbot==="1"?"（进庄家）":"（庄家出资，入作者余额）"):"")
+        +"\n"+(b.delayHours>0?b.delayHours+" 小时内陆续到达，未到达可撤销":"立即到达");
+      if(!confirm(confirmText))return;
+      setLoading(btn,true,"执行中…");
       try{
-        var data=await api({action:"stageDeleteComment",targetId:btn.dataset.stageDelComment,requestId:requestId()});
-        renderStageAdmin(data);showMsg(data.message||"评论已删除");
+        refreshFrom(await api({
+          action:"botBoostCreate",postId:btn.dataset.boostRun,requestId:requestId(),
+          likeCount:b.likeCount,commentCount:b.commentCount,customComments:b.customComments,
+          tipMode:b.tipMode,giftId:b.giftId,tipQty:b.tipQty,
+          tipCustomAmountCents:b.tipCustomAmountCents,tipBotCount:b.tipBotCount,
+          delayHours:b.delayHours
+        }));
       }catch(e){showMsg(e.message,true);setLoading(btn,false);}
     };
   });
