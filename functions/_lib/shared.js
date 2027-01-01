@@ -74,6 +74,91 @@ export function apiError(code, message, status = 400) {
   return json({ ok: false, code, message }, status);
 }
 
+// ---- 边缘缓存 + 公开接口防爬（20270102-edge-cache）----
+// 只缓存无个人数据的公开部分（桌状态/爆奖/公告）；余额/我的下注/后台/客服
+// 永远直读且响应 no-store。cache key 只含接口名+时间桶，绝不含 token/用户/IP。
+// Cache API 按数据中心共享；进程内 Map 作同 isolate 快路与本地测试替身。
+const edgeMemCache = new Map();
+export function edgeCacheKey(scope, now, bucketMs) {
+  return `${scope}-${Math.floor(now / bucketMs)}`;
+}
+function edgeCacheRequest(key) {
+  return new Request(`https://edge-cache.sss.internal/${encodeURIComponent(key)}`);
+}
+export async function edgeCacheGet(key) {
+  const mem = edgeMemCache.get(key);
+  if (mem && mem.expiresAt > Date.now()) return mem.value;
+  if (mem) edgeMemCache.delete(key);
+  try {
+    const cache = globalThis.caches?.default;
+    if (!cache) return null;
+    const hit = await cache.match(edgeCacheRequest(key));
+    if (!hit) return null;
+    const value = await hit.json();
+    edgeMemCache.set(key, { value, expiresAt: Date.now() + 1000 });
+    return value;
+  } catch { return null; }
+}
+export async function edgeCachePut(key, value, ttlSec) {
+  if (edgeMemCache.size > 500) edgeMemCache.clear();
+  edgeMemCache.set(key, { value, expiresAt: Date.now() + Math.max(250, ttlSec * 1000) });
+  try {
+    const cache = globalThis.caches?.default;
+    if (!cache) return;
+    await cache.put(edgeCacheRequest(key), new Response(JSON.stringify(value), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, s-maxage=${ttlSec}, max-age=0`,
+      },
+    }));
+  } catch { /* 缓存失败不影响业务 */ }
+}
+export function publicJson(data, ttlSec, hit = false) {
+  return json(data, 200, {
+    "Cache-Control": `public, s-maxage=${ttlSec}, max-age=0`,
+    "X-SSS-Edge": hit ? "HIT" : "MISS",
+  });
+}
+// 从完整状态剥离个人字段，得到可共享缓存的公开部分。
+export function publicStatePart(state) {
+  const part = { ...state };
+  delete part.user; delete part.wallets; delete part.balanceCents;
+  delete part.myBets; delete part.myTotals; delete part.myHistory;
+  delete part.authenticated;
+  if (part.lastSettled) {
+    part.lastSettled = { ...part.lastSettled };
+    delete part.lastSettled.myBetCents;
+    delete part.lastSettled.myPayoutCents;
+    delete part.lastSettled.myTotalsByZone;
+  }
+  if (part.limits) {
+    part.limits = { ...part.limits };
+    delete part.limits.houseDailyNetCents;
+  }
+  return part;
+}
+const CRAWLER_UA_RE = /(bot\b|bot\/|crawler|spider|slurp|bingpreview|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|discordbot|googlebot|bingbot|baiduspider|yandex|sogou|360spider|bytespider|gptbot|claudebot|ccbot|ahrefs|semrush|mj12bot|dotbot|petalbot|applebot|duckduckbot|headlesschrome|phantomjs|python-requests|python-urllib|curl\/|wget\/|scrapy|httpclient|okhttp|go-http-client|java\/|libwww)/i;
+export function isCrawlerRequest(request) {
+  const ua = request.headers.get("User-Agent") || "";
+  return !ua || CRAWLER_UA_RE.test(ua);
+}
+// 公开接口 IP 速率限制（进程内固定窗，宽松阈值防误伤共享 NAT）：
+// 默认 3600 次/分钟/IP/接口 ≈ 60 次/秒，玩家正常轮询约 1-2 次/秒。
+const publicRateBuckets = new Map();
+export function publicApiGuard(request, scope, limitPerMin = 3600, now = Date.now()) {
+  if (isCrawlerRequest(request)) {
+    return apiError("FORBIDDEN", "请求被拒绝", 403);
+  }
+  const key = `${scope}:${clientIp(request)}:${Math.floor(now / 60000)}`;
+  const count = (publicRateBuckets.get(key) || 0) + 1;
+  if (publicRateBuckets.size > 5000) publicRateBuckets.clear();
+  publicRateBuckets.set(key, count);
+  if (count > limitPerMin) {
+    return apiError("RATE_LIMIT", "请求过于频繁，请稍后再试", 429);
+  }
+  return null;
+}
+
 export function requireSameOrigin(request) {
   const url = new URL(request.url);
   const origin = request.headers.get("Origin");
