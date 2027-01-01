@@ -52,6 +52,31 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .grid-menu{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
 .gm{border:0;background:#fff;border-radius:14px;padding:12px 6px;box-shadow:0 4px 14px rgba(80,40,160,.08);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#3b3355;cursor:pointer}
 .gm i{font-style:normal;font-size:20px}
+.gm{position:relative}
+.cs-badge{position:absolute;top:6px;right:8px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#e0245e;color:#fff;font-size:11px;font-weight:900;line-height:18px;text-align:center;box-sizing:border-box}
+.cs-wrap{display:flex;flex-direction:column;height:calc(100dvh - 210px);min-height:420px;background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(80,40,160,.08);overflow:hidden}
+.cs-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.cs-head b{font-size:15px}
+.cs-dot{width:9px;height:9px;border-radius:50%;background:#22b573;flex:none}
+.cs-dot.off{background:#b8b0cc}
+.cs-status{font-size:12px;color:#7b7098}
+.cs-msgs{flex:1;overflow-y:auto;padding:14px 12px;background:#f6f3ff;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.cs-row{display:flex;flex-direction:column;max-width:82%}
+.cs-row.me{align-self:flex-end;align-items:flex-end}
+.cs-row.them{align-self:flex-start;align-items:flex-start}
+.cs-bubble{padding:10px 12px;border-radius:16px;font-size:14px;line-height:1.6;word-break:break-word;white-space:pre-wrap;box-sizing:border-box}
+.cs-row.me .cs-bubble{background:linear-gradient(135deg,#8b4dff,#6a2be2);color:#fff;border-bottom-right-radius:4px}
+.cs-row.them .cs-bubble{background:#fff;color:#3b3355;border-bottom-left-radius:4px;box-shadow:0 2px 8px rgba(80,40,160,.08)}
+.cs-bubble img{max-width:100%;border-radius:10px;display:block;margin-top:6px}
+.cs-time{font-size:10.5px;color:#a79cc4;margin-top:3px}
+.cs-quick{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 0}
+.cs-quick button{border:1px solid var(--line);background:#faf8ff;color:#6a2be2;border-radius:99px;padding:7px 12px;font-size:12.5px;font-weight:800;cursor:pointer}
+.cs-inputbar{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;border-top:1px solid var(--line);box-sizing:border-box}
+.cs-inputbar textarea{flex:1;min-width:0;border:1px solid var(--line);background:#faf8ff;border-radius:12px;padding:10px 12px;font-size:14px;font-family:inherit;resize:none;max-height:96px;box-sizing:border-box}
+.cs-imgbtn{flex:none;width:42px;height:42px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:19px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.cs-preview{display:flex;align-items:center;gap:8px;padding:8px 12px 0}
+.cs-preview img{height:52px;border-radius:8px}
+.cs-preview button{border:0;background:#ffe1dc;color:#b42318;border-radius:99px;padding:5px 11px;font-weight:800;cursor:pointer}
 .article{border-radius:16px;padding:14px;color:#fff;background:linear-gradient(120deg,#6a2be2,#a24bff 55%,#ff8ad4)}
 .article h2{margin:0;font-size:19px}
 .article p{margin:6px 0 0;font-size:12px;opacity:.9}
@@ -989,9 +1014,10 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="gm" id="gmRegister"><i>👤</i>注册登录</button>
 <button class="gm" id="gmExchange"><i>🪙</i>兑换 CG 币</button>
 </div>
-<div class="grid-menu" style="grid-template-columns:repeat(2,1fr);margin-top:8px">
+<div class="grid-menu" style="grid-template-columns:repeat(3,1fr);margin-top:8px">
 <button class="gm" id="gmPartner"><i>🤝</i>合营模式</button>
 <button class="gm" id="gmSupport"><i>🎁</i>58扶持</button>
+<button class="gm" id="gmCs"><i>💬</i>客服<span class="cs-badge" id="csBadgeHome" hidden>0</span></button>
 </div>
 <div class="panel">
 <h3>选择游戏</h3>
@@ -1172,6 +1198,25 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 </section>
 
+<section id="tab-cs" hidden>
+<div class="cs-wrap">
+<div class="cs-head"><span class="cs-dot" id="csDot"></span><b>💬 SSS娱乐客服</b><span class="cs-status" id="csStatus">加载中…</span></div>
+<div class="cs-msgs" id="csMsgs"><div style="text-align:center;color:#8a839e;font-size:13px;padding:24px 0">加载中…</div></div>
+<div class="cs-quick" id="csQuick">
+<button data-cs-q="充值没到账：我的账号是，充值卡面额是，充值时间是，请帮我核查。">充值没到账</button>
+<button data-cs-q="兑换问题：我的账号是，兑换份数是，提交时间是，请帮我看处理进度。">兑换问题</button>
+<button data-cs-q="账号问题：我的账号是，遇到的问题是">账号问题</button>
+<button data-cs-q="游戏问题：我的账号是，游戏名称是，遇到的问题是">游戏问题</button>
+</div>
+<div class="cs-preview" id="csPreview" hidden><img id="csPreviewImg" alt="待发送截图"><button id="csPreviewDel" type="button">移除截图</button></div>
+<div class="cs-inputbar">
+<label class="cs-imgbtn" title="发送截图">🖼️<input type="file" id="csFile" accept="image/*" hidden></label>
+<textarea id="csInput" rows="1" maxlength="1000" placeholder="请输入问题，可附截图…"></textarea>
+<button class="btn ok" id="csSend" style="flex:none">发送</button>
+</div>
+</div>
+</section>
+
 <section id="tab-recharge" hidden>
 <div class="panel">
 <h3>卡密充值</h3>
@@ -1214,6 +1259,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="row" style="gap:8px;margin:8px 0">
 <button class="btn" id="minePartnerBtn" style="flex:1">🤝 合营模式</button>
 <button class="btn ok" id="mineSupportBtn" style="flex:1">🎁 58扶持</button>
+<button class="btn sec" id="mineCsBtn" style="flex:1;position:relative">💬 客服<span class="cs-badge" id="csBadgeMine" hidden>0</span></button>
 </div>
 <div id="referralInfo" style="font-size:12.5px;color:#6b5d87;line-height:1.8">登录后查看 UID、邀请链接和下级</div>
 <div class="row" style="gap:8px;margin-top:8px">
@@ -2070,7 +2116,7 @@ window.AnimFX=AnimFX;
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null};
+var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0};
 var rtLastFullApplyAt=0; /* 最近一次完整状态/结算应用时刻，防旧 lite 快照覆盖新余额 */
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
@@ -2138,6 +2184,7 @@ function applyServerState(data){
  if(Array.isArray(data.exchangeRequests))ServerState.exchangeRequests=data.exchangeRequests;
  if(data.slotRoom&&typeof data.slotRoom==="object")ServerState.slotRoom=data.slotRoom;
  if(Object.prototype.hasOwnProperty.call(data,"referral"))ServerState.referral=data.referral||null;
+ if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
  ServerState.loaded=true;
  syncOuter();
 }
@@ -2257,6 +2304,8 @@ function syncOuter(){
  else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
  if(window.G28&&G28.booted)g28RenderBets();
  if(window.CardGames&&CardGames.booted)CardGames.render();
+ var csUnread=isLoggedIn()?Number(ServerState.supportUnread||0):0;
+ ["csBadgeHome","csBadgeMine"].forEach(function(id){var el=$(id);if(el){el.hidden=csUnread<=0;el.textContent=csUnread>99?"99+":String(csUnread);}});
  renderSlotRoom();
  renderOrders();
  renderExchange();
@@ -2517,15 +2566,16 @@ function renderOrders(){
  }).join("");
 }
 function showTab(name){
- ["home","game","stage","recharge","mine","support","partner"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ ["home","game","stage","recharge","mine","support","partner","cs"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
- var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式"};
+ var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式",cs:"客服"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
  if(name==="game"){renderSlotRoom();refreshServerState(false);}
  if(name==="stage"){loadStage(true);}
  if(name==="mine"){renderExchange();renderReferral();loadHistory(true);refreshServerState(false);}
  if(name==="support"){loadSupport(true);}
  if(name==="partner"){loadPartner(true);}
+ if(name==="cs"){csOpen();}else{csStopPoll();}
 }
 function savedInviteCode(){
  try{
@@ -2699,6 +2749,7 @@ function rtApplyLite(data){
   var before=ServerState.user?Number(ServerState.user.balanceCents||0):null;
   ServerState.authenticated=true;
   ServerState.user=data.user;
+  if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
   syncOuter();
   /* 龙虎桌内余额由 dtPoll + 乐观视图对账，这里只同步大厅/我的等外层显示 */
   if(before!==null&&before!==Number(data.user.balanceCents||0)&&typeof DT!=="undefined"&&DT.open&&$("dtBalance")){
@@ -5782,6 +5833,110 @@ function stageInit(){
  setInterval(function(){if(!document.hidden)loadBigwinTicker();},60000);
 }
 
+/* ================= 客服（玩家端聊天） =================
+   封禁账号也可联系客服申诉：这里只查登录，不走 requireLogin 的封禁/CG 拦截。
+   打开时每 3 秒轮询；未读红点由 state/lite 的 supportUnread 驱动。 */
+var CsState={messages:[],online:true,status:"open",imageData:null,pending:null,pollTimer:null,loading:false,lastCount:0};
+function csTime(iso){
+ var d=new Date(iso);if(isNaN(d))return "";
+ return d.toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
+}
+function csRender(scrollBottom){
+ var box=$("csMsgs");if(!box)return;
+ var nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<120;
+ if(!isLoggedIn()){
+  box.innerHTML='<div style="text-align:center;color:#5a4a7a;font-size:14px;line-height:1.9;padding:28px 12px">请先登录账号<br>登录后即可联系客服，客服回复会保留在这里。<br><button class="btn" id="csLoginBtn" style="margin-top:12px">注册 / 登录</button></div>';
+  var lb=$("csLoginBtn");if(lb)lb.onclick=openRegister;
+  return;
+ }
+ if(!CsState.messages.length){
+  box.innerHTML='<div style="text-align:center;color:#8a839e;font-size:13px;padding:24px 0">暂无消息，描述您的问题发给客服吧 💬</div>';
+  return;
+ }
+ box.innerHTML=CsState.messages.map(function(m){
+  var me=m.sender==="user";
+  var img=(m.image&&/^data:image\/(jpeg|png|webp);base64,/.test(m.image))?'<img src="'+m.image+'" alt="截图">':"";
+  var who=m.sender==="system"?"客服":(me?"我":"客服");
+  return '<div class="cs-row '+(me?"me":"them")+'"><div class="cs-bubble">'+(m.text?esc(m.text):"")+img+'</div><div class="cs-time">'+who+" · "+esc(csTime(m.createdAt))+'</div></div>';
+ }).join("");
+ if(scrollBottom||nearBottom)box.scrollTop=box.scrollHeight;
+}
+function csRenderHead(){
+ var dot=$("csDot"),st=$("csStatus");if(!dot||!st)return;
+ dot.className="cs-dot"+(CsState.online?"":" off");
+ st.textContent=(CsState.online?"客服在线":"客服离线 · 可留言，上线后回复")
+  +(CsState.status==="resolved"?" · 本次问题已标记解决，发新消息自动重开":"");
+}
+async function csLoad(scrollBottom){
+ if(CsState.loading||!isLoggedIn()){csRender(false);csRenderHead();return;}
+ CsState.loading=true;
+ try{
+  var data=await apiRequest("/api/support",{method:"GET"});
+  CsState.messages=data.messages||[];
+  CsState.online=data.online!==false;
+  CsState.status=data.status||"open";
+  ServerState.supportUnread=0;syncOuter();
+  csRenderHead();
+  csRender(scrollBottom||CsState.messages.length!==CsState.lastCount);
+  CsState.lastCount=CsState.messages.length;
+ }catch(e){
+  if(!$("tab-cs").hidden)toast("客服加载失败",e.message||"请稍后再试",2600);
+ }finally{CsState.loading=false;}
+}
+function csStopPoll(){if(CsState.pollTimer){clearInterval(CsState.pollTimer);CsState.pollTimer=null;}}
+function csOpen(){
+ csRenderHead();csLoad(true);
+ csStopPoll();
+ CsState.pollTimer=setInterval(function(){
+  if(document.hidden||$("tab-cs").hidden)return;
+  csLoad(false);
+ },3000);
+}
+async function csSend(){
+ if(!isLoggedIn()){toast("请先登录","登录后即可联系客服",2400);openRegister();return;}
+ var text=$("csInput").value.trim();
+ if(!text&&!CsState.imageData){toast("请输入问题或选择截图");return;}
+ if(!CsState.pending)CsState.pending={requestId:newRequestId()};
+ var btn=$("csSend");btn.disabled=true;btn.textContent="发送中…";
+ try{
+  var data=await apiRequest("/api/support",{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({action:"send",text:text,image:CsState.imageData||undefined,requestId:CsState.pending.requestId})
+  });
+  CsState.pending=null;
+  $("csInput").value="";CsState.imageData=null;
+  $("csPreview").hidden=true;$("csFile").value="";
+  if(data.message&&!CsState.messages.some(function(m){return m.id===data.message.id;})){
+   CsState.messages.push(data.message);CsState.lastCount=CsState.messages.length;
+  }
+  CsState.status="open";csRenderHead();csRender(true);
+ }catch(e){
+  toast("发送失败",e.message||"请稍后再试",2800);
+ }finally{btn.disabled=false;btn.textContent="发送";}
+}
+function csInit(){
+ $("gmCs").onclick=function(){showTab("cs");};
+ var mine=$("mineCsBtn");if(mine)mine.onclick=function(){showTab("cs");};
+ $("csSend").onclick=csSend;
+ $("csInput").addEventListener("keydown",function(e){
+  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();csSend();}
+ });
+ document.querySelectorAll("#csQuick button").forEach(function(b){
+  b.onclick=function(){$("csInput").value=b.dataset.csQ;$("csInput").focus();};
+ });
+ $("csFile").addEventListener("change",async function(){
+  var file=this.files&&this.files[0];if(!file)return;
+  try{
+   CsState.imageData=await stageCompressImage(file);
+   $("csPreviewImg").src=CsState.imageData;
+   $("csPreview").hidden=false;
+  }catch(e){toast("截图处理失败",e.message||"请换一张",3000);this.value="";}
+ });
+ $("csPreviewDel").onclick=function(){
+  CsState.imageData=null;$("csPreview").hidden=true;$("csFile").value="";
+ };
+}
+
 /* ================= 58扶持独立页 + 合营模式 =================
    参考图浅色紫白风；数据全部服务端聚合（/api/referral?view=support|partner）。
    扶持每名直属下级限赠一次；合营全部/直属/团队递归统计下级流水充值。 */
@@ -6736,10 +6891,11 @@ $("launchMf").onclick=function(){openGame("mf");};
  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
  stageInit();
  partnerSupportInit();
+ csInit();
  syncOuter();showTab("home");refreshServerState(false);
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-ban";</script>
+<script>window.SSS_BUILD="20270101-support";</script>
 </body>
 </html>

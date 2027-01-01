@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SSS娱乐 · 客服工作台</title>
+<style>
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#151b3d,#0b1026);color:#eef2ff;min-height:100dvh}
+.wrap{max-width:640px;margin:0 auto;padding:14px 12px 28px;min-width:0}
+h1{font-size:22px;margin:4px 0 6px}
+.sub{color:#aebcf0;font-size:12.5px;line-height:1.7;margin-bottom:12px}
+.card{background:rgba(255,255,255,.065);border:1px solid rgba(255,209,92,.3);border-radius:16px;padding:15px;margin-bottom:12px;min-width:0}
+label{display:block;font-size:13px;font-weight:800;color:#d7e2ff;margin:12px 0 6px}
+input,select,textarea{width:100%;min-width:0;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.32);color:#fff;font-size:16px;font-family:inherit}
+textarea{resize:vertical;line-height:1.6}
+button{border:0;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:900;cursor:pointer;font-family:inherit}
+button:disabled{opacity:.55}
+.main{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404;width:100%}
+.subbtn{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.28)}
+.okbtn{background:linear-gradient(180deg,#38d39f,#22b573);color:#fff}
+.hidden{display:none!important}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:13px;background:rgba(0,0,0,.35);border-radius:12px;padding:11px;color:#d9f5e3;margin-top:10px}
+.msg.error{color:#ffd0c7}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap}
+.toolbar button{flex:1 1 100px;width:auto;padding:11px 8px;font-size:13.5px}
+.seg{display:flex;gap:8px;margin:10px 0}
+.seg button{flex:1;background:rgba(255,255,255,.08);color:#c9d5ff;border:1px solid rgba(255,255,255,.2);padding:10px 4px;font-size:14px}
+.seg button.on{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404;border-color:transparent}
+.thread{display:block;width:100%;text-align:left;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px;margin:9px 0;color:#eef2ff;min-width:0}
+.thread .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.thread .name{font-size:16px;font-weight:900;color:#ffd873;overflow-wrap:anywhere}
+.thread .meta{font-size:12px;color:#aebcf0;line-height:1.7;margin-top:3px;overflow-wrap:anywhere}
+.thread .last{font-size:13.5px;color:#dfe7ff;line-height:1.6;margin-top:5px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;background:#e0245e;color:#fff;font-weight:900;font-size:12px}
+.badge.resolved{background:rgba(56,211,159,.22);color:#7cf7c8}
+.badge.banned{background:#b42318;color:#fff}
+.badge.wait{background:rgba(255,209,92,.25);color:#ffd873}
+.empty{color:#aebcf0;padding:16px 0;line-height:1.8;text-align:center}
+.chat-wrap{display:flex;flex-direction:column;height:calc(100dvh - 150px);min-height:440px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16);border-radius:16px;overflow:hidden}
+.chat-head{padding:11px 13px;border-bottom:1px solid rgba(255,255,255,.14);line-height:1.65;min-width:0;overflow-wrap:anywhere}
+.chat-head b{color:#ffd873;font-size:16px}
+.chat-head .meta{font-size:12px;color:#aebcf0}
+.msgs{flex:1;overflow-y:auto;padding:13px 11px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.row{display:flex;flex-direction:column;max-width:84%}
+.row.me{align-self:flex-end;align-items:flex-end}
+.row.them{align-self:flex-start;align-items:flex-start}
+.bubble{padding:10px 12px;border-radius:16px;font-size:14.5px;line-height:1.6;word-break:break-word;white-space:pre-wrap;box-sizing:border-box}
+.row.me .bubble{background:linear-gradient(135deg,#38d39f,#22b573);color:#fff;border-bottom-right-radius:4px}
+.row.them .bubble{background:rgba(255,255,255,.12);color:#eef2ff;border-bottom-left-radius:4px}
+.bubble img{max-width:100%;border-radius:10px;display:block;margin-top:6px}
+.time{font-size:10.5px;color:#8fa0d8;margin-top:3px}
+.quick{display:flex;gap:7px;flex-wrap:wrap;padding:9px 11px 0}
+.quick button{border:1px solid rgba(255,209,92,.5);background:rgba(255,209,92,.12);color:#ffd873;border-radius:99px;padding:7px 11px;font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview{display:flex;align-items:center;gap:8px;padding:8px 11px 0}
+.preview img{height:52px;border-radius:8px}
+.preview button{background:#ffe1dc;color:#b42318;border-radius:99px;padding:5px 11px;font-size:13px}
+.inputbar{display:flex;gap:8px;align-items:flex-end;padding:10px 11px;border-top:1px solid rgba(255,255,255,.14);box-sizing:border-box}
+.inputbar textarea{flex:1;min-width:0;max-height:96px;font-size:15px}
+.imgbtn{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);font-size:19px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.switch-row{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:14px;font-weight:800}
+.switch-row input{width:22px;height:22px;accent-color:#ffd873}
+a{color:#ffd873}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>💬 SSS娱乐 · 客服工作台</h1>
+<div class="sub">专为手机回复玩家问题设计。用余额后台同一个管理员密码登录；新消息会自动刷新，未读会在标题显示。资金处理请去 <a href="balance-admin.html">余额后台</a>，这里只回复消息。</div>
+
+<section class="card" id="loginCard">
+<label for="password">管理员密码</label>
+<input id="password" type="password" autocomplete="current-password" placeholder="请输入管理员密码">
+<button class="main" id="loginBtn" style="margin-top:14px">登录客服工作台</button>
+<div class="msg" id="loginMsg">正在检查登录状态…</div>
+</section>
+
+<main id="main" class="hidden">
+<div id="listView">
+<section class="card">
+<div class="toolbar">
+<button class="subbtn" id="refreshBtn">刷新</button>
+<button class="subbtn" id="settingsBtn">⚙️ 客服设置</button>
+<button class="subbtn" id="soundBtn">🔔 提醒：开</button>
+<button class="subbtn" id="logoutBtn">退出登录</button>
+</div>
+<div class="seg" id="statusSeg">
+<button data-status="" class="on">全部</button>
+<button data-status="open">处理中</button>
+<button data-status="resolved">已解决</button>
+</div>
+<input id="search" placeholder="搜索玩家用户名 / UID" autocomplete="off">
+<div class="msg" id="listMsg">加载中…</div>
+<div id="threadList"></div>
+</section>
+
+<section class="card hidden" id="settingsCard">
+<h2 style="margin:0 0 4px;font-size:17px">⚙️ 客服设置</h2>
+<div class="switch-row"><input type="checkbox" id="cfgOnline"><span>客服在线（关=玩家端显示离线留言）</span></div>
+<label for="cfgWelcome">欢迎语（新玩家首次打开客服时自动发送）</label>
+<textarea id="cfgWelcome" rows="4" maxlength="1000"></textarea>
+<label for="cfgQuick">快捷回复（每行一条，回复时点选填入）</label>
+<textarea id="cfgQuick" rows="7"></textarea>
+<button class="main" id="cfgSave" style="margin-top:14px">保存设置</button>
+<div class="msg hidden" id="cfgMsg"></div>
+</section>
+</div>
+
+<div id="chatView" class="hidden">
+<div class="toolbar" style="margin-bottom:10px">
+<button class="subbtn" id="backBtn">← 会话列表</button>
+<button class="okbtn" id="resolveBtn">✅ 标记已解决</button>
+</div>
+<div class="chat-wrap">
+<div class="chat-head" id="chatHead">加载中…</div>
+<div class="msgs" id="msgs"></div>
+<div class="quick" id="quick"></div>
+<div class="preview hidden" id="preview"><img id="previewImg" alt="待发送截图"><button id="previewDel" type="button">移除截图</button></div>
+<div class="inputbar">
+<label class="imgbtn" title="发送截图">🖼️<input type="file" id="file" accept="image/*" hidden></label>
+<textarea id="input" rows="1" maxlength="1000" placeholder="回复玩家…"></textarea>
+<button class="okbtn" id="sendBtn" style="flex:none">发送</button>
+</div>
+</div>
+</div>
+</main>
+</div>
+
+<script>
+(function(){
+"use strict";
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?"":s).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function money(cents){return "¥"+(Number(cents||0)/100).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function fmtTime(iso){var d=new Date(iso);return isNaN(d)?"":d.toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});}
+function waitText(iso){
+ var ms=Date.now()-new Date(iso).getTime();
+ if(!(ms>0))return "刚刚";
+ var min=Math.floor(ms/60000);
+ if(min<1)return "刚刚";
+ if(min<60)return "等待 "+min+" 分钟";
+ var h=Math.floor(min/60);
+ if(h<24)return "等待 "+h+" 小时 "+(min%60)+" 分";
+ return "等待 "+Math.floor(h/24)+" 天";
+}
+function newRequestId(){
+ var a=new Uint8Array(12);crypto.getRandomValues(a);
+ return "cs-"+Array.from(a).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
+}
+async function api(path,payload){
+ var res=await fetch(path,{method:payload?"POST":"GET",cache:"no-store",credentials:"same-origin",
+  headers:payload?{"Content-Type":"application/json","X-SSS-Request":"1"}:{},
+  body:payload?JSON.stringify(payload):undefined});
+ var data=null;try{data=await res.json();}catch(e){}
+ if(!res.ok||!data||data.ok!==true){
+  var err=new Error((data&&data.message)||"服务器暂时不可用");err.status=res.status;err.code=data&&data.code;throw err;
+ }
+ return data;
+}
+var S={status:"",threads:[],config:null,current:null,thread:null,messages:[],imageData:null,pending:null,
+ sound:localStorage.getItem("SSS_CS_SOUND")!=="0",lastUnread:-1,listTimer:null,chatTimer:null,loadingList:false,loadingChat:false};
+
+function beep(){
+ if(!S.sound)return;
+ try{
+  var ctx=beep.ctx||(beep.ctx=new (window.AudioContext||window.webkitAudioContext)());
+  if(ctx.state==="suspended")ctx.resume();
+  var o=ctx.createOscillator(),g=ctx.createGain();
+  o.frequency.value=880;g.gain.setValueAtTime(.12,ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.35);
+  o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.36);
+ }catch(e){}
+ try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}
+}
+function setTitle(unread){
+ document.title=(unread>0?"("+unread+"条未读) ":"")+"SSS娱乐 · 客服工作台";
+ if(S.lastUnread>=0&&unread>S.lastUnread)beep();
+ S.lastUnread=unread;
+}
+function showMain(){
+ $("loginCard").classList.add("hidden");
+ $("main").classList.remove("hidden");
+ loadList();
+ if(S.listTimer)clearInterval(S.listTimer);
+ S.listTimer=setInterval(function(){
+  if(document.hidden)return;
+  if($("chatView").classList.contains("hidden"))loadList(true);
+ },5000);
+}
+function showLogin(msg){
+ $("main").classList.add("hidden");
+ $("loginCard").classList.remove("hidden");
+ if(msg){$("loginMsg").textContent=msg;$("loginMsg").className="msg error";}
+}
+async function loadList(quiet){
+ if(S.loadingList)return;S.loadingList=true;
+ try{
+  var q=$("search").value.trim();
+  var data=await api("/api/support",{action:"adminList",query:q,status:S.status});
+  S.threads=data.threads||[];S.config=data.config||S.config;
+  setTitle(Number(data.unread||0));
+  $("listMsg").className="msg";
+  $("listMsg").textContent="未读 "+Number(data.unread||0)+" 条 · "+Number(data.unreadThreads||0)+" 个会话待回复 · 共显示 "+S.threads.length+" 个会话（未读优先）";
+  renderList();renderSettings();
+ }catch(e){
+  if(e.status===401){showLogin("登录已过期，请重新登录");return;}
+  if(!quiet){$("listMsg").className="msg error";$("listMsg").textContent="加载失败："+e.message;}
+ }finally{S.loadingList=false;}
+}
+function renderList(){
+ var box=$("threadList");
+ if(!S.threads.length){box.innerHTML='<div class="empty">暂无会话<br>玩家在游戏里点「💬 客服」发消息后会出现在这里</div>';return;}
+ box.innerHTML=S.threads.map(function(t){
+  var badges="";
+  if(t.adminUnread>0)badges+='<span class="badge">'+t.adminUnread+' 未读</span> ';
+  if(t.status==="resolved")badges+='<span class="badge resolved">已解决</span> ';
+  else if(t.lastSender==="user")badges+='<span class="badge wait">'+esc(waitText(t.lastMessageAt))+'</span> ';
+  if(t.banned)badges+='<span class="badge banned">🚫 已封禁</span>';
+  var last=(t.lastHasImage?"[截图] ":"")+(t.lastText||"");
+  return '<button class="thread" data-thread="'+esc(t.threadId)+'">'
+   +'<div class="top"><span class="name">'+esc(t.username)+'</span>'+badges+'</div>'
+   +'<div class="meta">UID '+esc(t.uid||"—")+' · 余额 '+money(t.balanceCents)+' · '+esc(fmtTime(t.lastMessageAt))+'</div>'
+   +'<div class="last">'+esc(last)+'</div></button>';
+ }).join("");
+ box.querySelectorAll("[data-thread]").forEach(function(b){
+  b.onclick=function(){openThread(b.dataset.thread);};
+ });
+}
+function renderSettings(){
+ if(!S.config)return;
+ if(document.activeElement!==$("cfgWelcome"))$("cfgWelcome").value=S.config.welcome||"";
+ if(document.activeElement!==$("cfgQuick"))$("cfgQuick").value=(S.config.quickReplies||[]).join("\n");
+ $("cfgOnline").checked=S.config.online!==false;
+}
+async function openThread(threadId){
+ S.current=threadId;
+ $("listView").classList.add("hidden");
+ $("chatView").classList.remove("hidden");
+ await loadThread(true);
+ if(S.chatTimer)clearInterval(S.chatTimer);
+ S.chatTimer=setInterval(function(){
+  if(document.hidden||$("chatView").classList.contains("hidden"))return;
+  loadThread(false);
+ },3000);
+}
+async function loadThread(scrollBottom){
+ if(!S.current||S.loadingChat)return;S.loadingChat=true;
+ try{
+  var data=await api("/api/support",{action:"adminThread",threadId:S.current});
+  S.thread=data.thread;S.messages=data.messages||[];
+  if(data.config)S.config=data.config;
+  renderThread(scrollBottom);
+  api("/api/support",{action:"adminUnread"}).then(function(d){setTitle(Number(d.unread||0));}).catch(function(){});
+ }catch(e){
+  if(e.status===401){showLogin("登录已过期，请重新登录");return;}
+  $("chatHead").textContent="加载失败："+e.message;
+ }finally{S.loadingChat=false;}
+}
+function renderThread(scrollBottom){
+ var t=S.thread;if(!t)return;
+ $("chatHead").innerHTML="<b>"+esc(t.username)+"</b> "
+  +(t.banned?'<span class="badge banned">🚫 已封禁'+(t.banReason?"："+esc(t.banReason):"")+'</span> ':"")
+  +(t.status==="resolved"?'<span class="badge resolved">已解决</span>':"")
+  +'<div class="meta">UID '+esc(t.uid||"—")+" · 余额 "+money(t.balanceCents)
+  +" · CG "+esc(t.cgAddress||"未绑定")+" · 注册 "+esc(fmtTime(t.userCreatedAt))+"</div>";
+ $("resolveBtn").textContent=t.status==="resolved"?"↩️ 重新打开":"✅ 标记已解决";
+ var box=$("msgs");
+ var nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<120;
+ box.innerHTML=S.messages.map(function(m){
+  var me=m.sender==="admin";
+  var img=(m.image&&/^data:image\/(jpeg|png|webp);base64,/.test(m.image))?'<img src="'+m.image+'" alt="截图">':"";
+  var who=me?"客服":(m.sender==="system"?"系统欢迎语":"玩家");
+  return '<div class="row '+(me?"me":"them")+'"><div class="bubble">'+(m.text?esc(m.text):"")+img+'</div>'
+   +'<div class="time">'+who+" · "+esc(fmtTime(m.createdAt))+"</div></div>";
+ }).join("")||'<div class="empty">暂无消息</div>';
+ if(scrollBottom||nearBottom)box.scrollTop=box.scrollHeight;
+ var quick=(S.config&&S.config.quickReplies)||[];
+ $("quick").innerHTML=quick.map(function(q,i){
+  return '<button data-quick="'+i+'" title="'+esc(q)+'">'+esc(q)+"</button>";
+ }).join("");
+ $("quick").querySelectorAll("[data-quick]").forEach(function(b){
+  b.onclick=function(){$("input").value=quick[Number(b.dataset.quick)]||"";$("input").focus();};
+ });
+}
+function compressImage(file){
+ return new Promise(function(resolve,reject){
+  var url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){
+   try{
+    var maxSide=1080,quality=.75,out=null;
+    for(var i=0;i<5;i++){
+     var scale=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+     var canvas=document.createElement("canvas");
+     canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+     canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+     canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+     out=canvas.toDataURL("image/jpeg",quality);
+     if(out.length<=340*1024)break;
+     quality-=.15;maxSide=Math.round(maxSide*.8);
+    }
+    URL.revokeObjectURL(url);
+    if(!out||out.length>350*1024){reject(new Error("截图太大了，请裁剪后再发"));return;}
+    resolve(out);
+   }catch(e){URL.revokeObjectURL(url);reject(e);}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("截图读取失败，请换一张"));};
+  img.src=url;
+ });
+}
+async function send(){
+ var text=$("input").value.trim();
+ if(!text&&!S.imageData){alert("请输入回复或选择截图");return;}
+ if(!S.pending)S.pending={requestId:newRequestId()};
+ var btn=$("sendBtn");btn.disabled=true;btn.textContent="发送中…";
+ try{
+  var data=await api("/api/support",{action:"adminReply",threadId:S.current,
+   text:text,image:S.imageData||undefined,requestId:S.pending.requestId});
+  S.pending=null;$("input").value="";S.imageData=null;
+  $("preview").classList.add("hidden");$("file").value="";
+  if(data.message&&!S.messages.some(function(m){return m.id===data.message.id;}))S.messages.push(data.message);
+  if(S.thread)S.thread.status="open";
+  renderThread(true);
+ }catch(e){alert("发送失败："+e.message);}
+ finally{btn.disabled=false;btn.textContent="发送";}
+}
+
+$("loginBtn").onclick=async function(){
+ var btn=$("loginBtn");btn.disabled=true;btn.textContent="登录中…";
+ try{
+  await api("/api/admin",{action:"login",password:$("password").value});
+  $("password").value="";showMain();
+ }catch(e){
+  $("loginMsg").className="msg error";$("loginMsg").textContent="登录失败："+e.message;
+ }finally{btn.disabled=false;btn.textContent="登录客服工作台";}
+};
+$("password").addEventListener("keydown",function(e){if(e.key==="Enter")$("loginBtn").click();});
+$("logoutBtn").onclick=async function(){
+ try{await api("/api/admin",{action:"logout"});}catch(e){}
+ showLogin("已退出登录");
+};
+$("refreshBtn").onclick=function(){loadList();};
+$("settingsBtn").onclick=function(){$("settingsCard").classList.toggle("hidden");renderSettings();};
+$("soundBtn").textContent=S.sound?"🔔 提醒：开":"🔕 提醒：关";
+$("soundBtn").onclick=function(){
+ S.sound=!S.sound;localStorage.setItem("SSS_CS_SOUND",S.sound?"1":"0");
+ $("soundBtn").textContent=S.sound?"🔔 提醒：开":"🔕 提醒：关";
+ if(S.sound)beep();
+};
+$("statusSeg").querySelectorAll("button").forEach(function(b){
+ b.onclick=function(){
+  S.status=b.dataset.status;
+  $("statusSeg").querySelectorAll("button").forEach(function(x){x.classList.toggle("on",x===b);});
+  loadList();
+ };
+});
+var searchTimer=null;
+$("search").addEventListener("input",function(){
+ clearTimeout(searchTimer);searchTimer=setTimeout(function(){loadList(true);},350);
+});
+$("cfgSave").onclick=async function(){
+ var btn=$("cfgSave");btn.disabled=true;btn.textContent="保存中…";
+ try{
+  var data=await api("/api/support",{action:"adminConfigSet",config:{
+   online:$("cfgOnline").checked,
+   welcome:$("cfgWelcome").value.trim(),
+   quickReplies:$("cfgQuick").value.split("\n").map(function(s){return s.trim();}).filter(Boolean)
+  }});
+  S.config=data.config;
+  $("cfgMsg").classList.remove("hidden");$("cfgMsg").className="msg";
+  $("cfgMsg").textContent="设置已保存，玩家端立即生效。";
+ }catch(e){
+  $("cfgMsg").classList.remove("hidden");$("cfgMsg").className="msg error";
+  $("cfgMsg").textContent="保存失败："+e.message;
+ }finally{btn.disabled=false;btn.textContent="保存设置";}
+};
+$("backBtn").onclick=function(){
+ if(S.chatTimer)clearInterval(S.chatTimer);
+ S.current=null;
+ $("chatView").classList.add("hidden");
+ $("listView").classList.remove("hidden");
+ loadList(true);
+};
+$("resolveBtn").onclick=async function(){
+ if(!S.thread)return;
+ var action=S.thread.status==="resolved"?"adminReopen":"adminResolve";
+ try{
+  await api("/api/support",{action:action,threadId:S.current});
+  S.thread.status=action==="adminResolve"?"resolved":"open";
+  renderThread(false);
+ }catch(e){alert("操作失败："+e.message);}
+};
+$("sendBtn").onclick=send;
+$("input").addEventListener("keydown",function(e){
+ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}
+});
+$("file").addEventListener("change",async function(){
+ var file=this.files&&this.files[0];if(!file)return;
+ try{
+  S.imageData=await compressImage(file);
+  $("previewImg").src=S.imageData;
+  $("preview").classList.remove("hidden");
+ }catch(e){alert(e.message||"截图处理失败");this.value="";}
+});
+$("previewDel").onclick=function(){
+ S.imageData=null;$("preview").classList.add("hidden");$("file").value="";
+};
+
+api("/api/support",{action:"adminUnread"}).then(function(){
+ showMain();
+}).catch(function(){
+ $("loginMsg").textContent="请输入管理员密码登录（与余额后台相同）。";
+});
+})();
+</script>
+</body>
+</html>

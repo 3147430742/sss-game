@@ -35,7 +35,7 @@ a{color:#ffd873}
 <body>
 <div class="wrap">
 <h1>☁️ SSS娱乐 · 云更新</h1>
-<div class="sub">在这里上传新的游戏 HTML 文件，固定游戏链接会自动更新为新版本，玩家打开游戏时也会自动检查并刷新到最新版。<br><b>注意：云更新只替换 index.html 和 version.json。</b>balance-admin.html 与 functions/ 下的服务器接口文件不能通过这里更新，必须在 GitHub 仓库中上传/替换后等待 Cloudflare 自动部署。<br>仓库根目录静态文件清单含龙虎斗语音：dt-dragon.mp3、dt-tiger.mp3、dt-dragon-win.mp3、dt-tiger-win.mp3、dt-tie.mp3（与 dt-hand-*.webp、dt-card-*.webp 一样须在 GitHub 上传到根目录）。</div>
+<div class="sub">在这里上传新的游戏 HTML 文件，固定游戏链接会自动更新为新版本，玩家打开游戏时也会自动检查并刷新到最新版。<br><b>注意：云更新只替换 index.html 和 version.json。</b>balance-admin.html、support-admin.html（客服工作台）与 functions/ 下的服务器接口文件不能通过这里更新，必须在 GitHub 仓库中上传/替换后等待 Cloudflare 自动部署。<br>仓库根目录静态文件清单含龙虎斗语音：dt-dragon.mp3、dt-tiger.mp3、dt-dragon-win.mp3、dt-tiger-win.mp3、dt-tie.mp3（与 dt-hand-*.webp、dt-card-*.webp 一样须在 GitHub 上传到根目录）。</div>
 
 <div class="card">
 <label>GitHub 用户名</label>
@@ -203,7 +203,7 @@ function pickFile(f){
     throw new Error("这个 HTML 含有旧版浏览器端卡密密钥，已阻止上传。请改用云端发牌版作为更新基础。");
    }
   }
-  var required=["/api/state","/api/auth","/api/spin","/api/g28","/api/redeem","/api/exchange","/api/history","/api/cardgames","/api/rooms","/api/referral","/api/dragontiger","/api/stage","/api/pilot","/api/shannxi28"];
+  var required=["/api/state","/api/auth","/api/spin","/api/g28","/api/redeem","/api/exchange","/api/history","/api/cardgames","/api/rooms","/api/referral","/api/dragontiger","/api/stage","/api/pilot","/api/shannxi28","/api/support"];
   for(var j=0;j<required.length;j++){
    if(html.indexOf(required[j])<0){
     throw new Error("这个 HTML 缺少服务器接口 "+required[j]+"，已阻止上传，避免覆盖后账号、余额或云端发牌失效。请改用云端发牌版作为更新基础。");

@@ -118,6 +118,7 @@ details>div{padding-bottom:12px}
 <button class="subbtn" id="refreshBtn">刷新数据</button>
 <button class="subbtn" id="expandAllBtn" type="button">全部展开</button>
 <button class="subbtn" id="collapseAllBtn" type="button">全部收起</button>
+<button class="subbtn" id="supportAdminBtn" type="button">💬 客服工作台<span id="supportUnreadBadge"></span></button>
 <button class="subbtn" id="logoutBtn">退出登录</button>
 </div>
 <div class="msg" id="msg" style="margin-top:12px">已登录</div>
@@ -1635,6 +1636,28 @@ $("cardCsvBtn").onclick=function(){
 };
 
 check();
+
+/* 客服工作台入口 + 未读数 */
+(function(){
+ var btn=document.getElementById("supportAdminBtn");
+ if(btn)btn.onclick=function(){location.href="support-admin.html";};
+ async function loadSupportUnread(){
+  try{
+   var res=await fetch("/api/support",{method:"POST",cache:"no-store",credentials:"same-origin",
+    headers:{"Content-Type":"application/json","X-SSS-Request":"1"},
+    body:JSON.stringify({action:"adminUnread"})});
+   var data=await res.json();
+   var badge=document.getElementById("supportUnreadBadge");
+   if(badge&&data&&data.ok){
+    var n=Number(data.unread||0);
+    badge.textContent=n>0?"（"+n+" 未读）":"";
+    badge.style.color="#ff8fab";badge.style.fontWeight="900";
+   }
+  }catch(e){}
+ }
+ loadSupportUnread();
+ setInterval(function(){if(!document.hidden)loadSupportUnread();},15000);
+})();
 </script>
 </body>
 </html>
