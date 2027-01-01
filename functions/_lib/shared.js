@@ -22,6 +22,20 @@ const SESSION_COOKIE = "sss_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 const schemaPromises = new WeakMap();
+// D1 读额度优化（20270102-d1-lean）：进程内 TTL 缓存。Cloudflare isolate
+// 复用时命中缓存零读行；冷启动自动回源。只缓存配置/聚合/路单类慢变数据，
+// 余额/下注/结算等资金路径永远直读。写入方同步更新缓存避免读到旧值。
+const ttlCaches = new Map();
+function ttlGet(key, now = Date.now()) {
+  const hit = ttlCaches.get(key);
+  return hit && hit.expiresAt > now ? hit.value : undefined;
+}
+function ttlSet(key, value, ttlMs, now = Date.now()) {
+  if (ttlCaches.size > 2000) ttlCaches.clear();
+  ttlCaches.set(key, { value, expiresAt: now + ttlMs });
+  return value;
+}
+function ttlDel(key) { ttlCaches.delete(key); }
 
 // 老虎机全员同房间奖金：NEON REELS 与麻将夺宝共用一个周期。
 // 触发口径为“玩家累计净输”（有效投注 - 派彩），达到 ¥250,000 后
@@ -182,7 +196,7 @@ export async function verifyPassword(password, stored) {
 // 背景（20270102-admin-fix）：旧版每次冷启动 1 batch + 40 次 PRAGMA + 索引/回填/种子
 // ≈50 queries，撞 D1 免费版每 invocation 50 queries 上限，实际请求成第 51 个被拒，
 // 全站 DB 接口 HTTP500。新增迁移时必须 bump 此版本，并把新列加进 COLUMN_MIGRATIONS。
-const SCHEMA_VERSION = "20270102-admin-fix2-1";
+const SCHEMA_VERSION = "20270102-d1-lean-1";
 
 // 故障隔离执行一批语句：分块 batch（每块计 1 query），块失败则逐条容错。
 // 背景（admin-fix2）：老库存在重复 cg_address_key='' 时，最终 batch 里
@@ -991,6 +1005,17 @@ export async function ensureSchema(db) {
         db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_pinned ON stage_posts(status, pinned_at DESC, created_at DESC)"),
         db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_uid ON users(uid) WHERE uid IS NOT NULL"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_users_parent ON users(parent_id)"),
+        // D1 读优化覆盖索引：聚合/流水/爆奖/路单走索引免全表扫（行读按索引项计但免回表）。
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_rounds_applied_time_cover ON game_rounds(applied, created_at, game, bet_cents, win_cents, delta_cents, user_id)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_rounds_user_applied_cover ON game_rounds(user_id, applied, created_at, bet_cents, win_cents)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_rounds_applied_game_time ON game_rounds(applied, game, created_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_ledger_time_type ON ledger(created_at, type, amount_cents, user_id)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_ledger_user_type_time ON ledger(user_id, type, created_at, amount_cents)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_house_ledger_time_delta ON house_banker_ledger(created_at, delta_cents)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_stage_posts_bot_time ON stage_posts(is_bot, created_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_users_created_asc ON users(created_at)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_exchange_time_status ON exchange_requests(created_at, status, points_cents, cg_amount)"),
+        db.prepare("CREATE INDEX IF NOT EXISTS idx_dt_rounds_status_round ON dt_rounds(status, round_no DESC)"),
         db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('rate_pepper', ?)")
           .bind(bytesToHex(randomBytes(32))),
         // 飞行员/shannxi28 种子主密钥：只存服务器 app_settings，绝不下发。
@@ -1023,8 +1048,10 @@ export async function ensureSchema(db) {
 }
 
 async function ratePepper(db) {
+  const cached = ttlGet("rate_pepper");
+  if (cached !== undefined) return cached;
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'rate_pepper'").first();
-  return row?.value || "sss-rate-limit";
+  return ttlSet("rate_pepper", row?.value || "sss-rate-limit", 10 * 60 * 1000);
 }
 
 /* ---------- 老虎机概率实时调控 ----------
@@ -1084,16 +1111,18 @@ export function validateSlotTuningPatch(patch) {
 }
 
 export async function getSlotTuning(db) {
+  const cached = ttlGet("slot_tuning");
+  if (cached !== undefined) return cached;
   await ensureSchema(db);
   const row = await db
     .prepare("SELECT value FROM app_settings WHERE key = 'slot_tuning_v1'")
     .first();
   let parsed = null;
   try { parsed = row?.value ? JSON.parse(row.value) : null; } catch { parsed = null; }
-  return {
+  return ttlSet("slot_tuning", {
     tuning: normalizeSlotTuning(parsed?.games),
     updatedAt: Number(parsed?.updatedAt || 0) || null,
-  };
+  }, 10000);
 }
 
 // 百分比 -> 倍率因子（100 -> 1），供引擎使用。
@@ -1143,6 +1172,7 @@ export async function setSlotTuning(db, patch, requestId) {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     ).bind(value),
   ]);
+  ttlSet("slot_tuning", { tuning: next, updatedAt: now }, 10000);
   return { tuning: next, updatedAt: now, duplicate: false };
 }
 
@@ -1164,19 +1194,21 @@ export function validateAnnouncement(title, body) {
   return { title: t, body: b };
 }
 export async function getAnnouncement(db) {
+  const cached = ttlGet("announcement");
+  if (cached !== undefined) return cached;
   await ensureSchema(db);
   const row = await db
     .prepare("SELECT value FROM app_settings WHERE key = 'official_announcement_v1'")
     .first();
-  if (!row?.value) return { ...DEFAULT_ANNOUNCEMENT };
+  if (!row?.value) return ttlSet("announcement", { ...DEFAULT_ANNOUNCEMENT }, 30000);
   let parsed = null;
   try { parsed = JSON.parse(row.value); } catch { parsed = null; }
-  if (!parsed) return { ...DEFAULT_ANNOUNCEMENT };
-  return {
+  if (!parsed) return ttlSet("announcement", { ...DEFAULT_ANNOUNCEMENT }, 30000);
+  return ttlSet("announcement", {
     title: String(parsed.title || ""),
     body: String(parsed.body || ""),
     updatedAt: Number(parsed.updatedAt || 0) || null,
-  };
+  }, 30000);
 }
 export async function setAnnouncement(db, announcement, requestId, now = Date.now()) {
   await ensureSchema(db);
@@ -1199,6 +1231,7 @@ export async function setAnnouncement(db, announcement, requestId, now = Date.no
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     ).bind(JSON.stringify(next)),
   ]);
+  ttlSet("announcement", next, 30000);
   return { announcement: next, duplicate: false };
 }
 
@@ -1267,6 +1300,9 @@ export function houseRangeBounds(rangeKey, now = Date.now()) {
 }
 
 async function houseAggregate(db, start, end) {
+  const cacheKey = `houseAgg:${start}:${Math.floor(end / 30000)}`;
+  const cachedAgg = ttlGet(cacheKey);
+  if (cachedAgg !== undefined) return cachedAgg;
   const [roundsRes, ledgerRes] = await db.batch([
     db.prepare(
       `SELECT ${HOUSE_BUCKET_SQL} AS bucket,
@@ -1318,7 +1354,7 @@ async function houseAggregate(db, start, end) {
   const turnoverCents = houseGames.reduce((s, g) => s + g.turnoverCents, 0);
   const payoutCents = houseGames.reduce((s, g) => s + g.payoutCents, 0);
   const houseNetCents = turnoverCents - payoutCents;
-  return {
+  return ttlSet(cacheKey, {
     games,
     totals: {
       turnoverCents,
@@ -1330,7 +1366,7 @@ async function houseAggregate(db, start, end) {
       comprehensiveNetCents: houseNetCents - costsTotalCents,
       comprehensiveRtp: turnoverCents > 0 ? (payoutCents + costsTotalCents) / turnoverCents : null,
     },
-  };
+  }, 30000);
 }
 
 /** 龙虎直播桌风控档位：按当日庄家净输赢分级（不改牌、不改赔率，只控敞口/限额）。
@@ -1392,22 +1428,25 @@ export async function houseStats(db, rangeKey = "today", now = Date.now()) {
 
 /* ----- 自动运营设置与评估 ----- */
 export async function getHouseAutoOps(db) {
+  const cached = ttlGet("house_auto_ops");
+  if (cached !== undefined) return cached;
   await ensureSchema(db);
   const row = await db
     .prepare("SELECT value FROM app_settings WHERE key = 'house_auto_ops_v1'")
     .first();
   let parsed = null;
   try { parsed = row?.value ? JSON.parse(row.value) : null; } catch { parsed = null; }
-  return {
+  return ttlSet("house_auto_ops", {
     enabled: parsed?.enabled !== false, // 默认开启
     lastAdjustAt: Number(parsed?.lastAdjustAt || 0) || null,
     lastEvalAt: Number(parsed?.lastEvalAt || 0) || null,
     lastDecision: parsed?.lastDecision || null,
     updatedAt: Number(parsed?.updatedAt || 0) || null,
-  };
+  }, 10000);
 }
 
 async function saveHouseAutoOps(db, settings, now) {
+  ttlSet("house_auto_ops", { ...settings, updatedAt: now }, 10000);
   const value = JSON.stringify({ ...settings, updatedAt: now });
   await db.prepare(
     `INSERT INTO app_settings (key, value) VALUES ('house_auto_ops_v1', ?)
@@ -1832,8 +1871,10 @@ export async function getWallets(db, userOrId) {
   const venues = {};
   for (const [key, def] of Object.entries(VENUES)) venues[key] = { name: def.name, balanceCents: 0 };
   if (!userId) return { mainCents: 0, totalCents: 0, venues };
+  const hasBalance = typeof userOrId === "object" && userOrId && userOrId.balance_cents !== undefined;
   const [userRow, rows] = await Promise.all([
-    db.prepare("SELECT balance_cents FROM users WHERE id = ?").bind(userId).first(),
+    hasBalance ? Promise.resolve(null)
+      : db.prepare("SELECT balance_cents FROM users WHERE id = ?").bind(userId).first(),
     db.prepare("SELECT venue, balance_cents FROM venue_wallets WHERE user_id = ?").bind(userId).all(),
   ]);
   const mainCents = Number(userRow?.balance_cents ?? (typeof userOrId === "object" ? userOrId?.balance_cents : 0) ?? 0);
@@ -2806,7 +2847,12 @@ export async function reconcileSlotRoomRounds(db, limit = 100) {
   return { checked: (rowsResult?.results || []).length, accounted, distributions };
 }
 
-export async function maintainSlotRoom(db, nowMs = Date.now()) {
+let lastMaintainSlotRoomAt = 0;
+export async function maintainSlotRoom(db, nowMs = Date.now(), force = false) {
+  // D1 读优化：对账/瓜分/补偿扫描每 isolate 最多每60秒跑一次；
+  // 老虎机结算本身走 accountSlotRoomRound 即时入账+瓜分判定，不受节流影响。
+  if (!force && nowMs - lastMaintainSlotRoomAt < 60000) return { skipped: "throttled" };
+  lastMaintainSlotRoomAt = nowMs;
   const reconciled = await reconcileSlotRoomRounds(db, 100);
   const distribution = await processSlotRoomDistribution(db, null, nowMs);
   const compensationQueues = await reconcileSlotLossCompensationQueues(db);
@@ -3498,12 +3544,24 @@ async function settleRebateOne(db, userId, dateKey, type, turnoverCents, bps, fo
 /** 懒结算已结束日期的返水：本人 0.9% + 下级 0.4%，并顺带结算上级的下级返水。 */
 export async function settleRebates(db, user, depth = 0) {
   if (!user?.id) return;
-  const startedRow = await db
-    .prepare("SELECT value FROM app_settings WHERE key = 'referral_started_at'")
-    .first();
-  const startedAt = Number(startedRow?.value || 0) || Date.now();
+  let startedAt = ttlGet("referral_started_at");
+  if (startedAt === undefined) {
+    const startedRow = await db
+      .prepare("SELECT value FROM app_settings WHERE key = 'referral_started_at'")
+      .first();
+    startedAt = ttlSet("referral_started_at",
+      Number(startedRow?.value || 0) || Date.now(), 10 * 60 * 1000);
+  }
   const firstKey = shanghaiDateKey(Math.max(startedAt, Number(user.created_at || 0)));
   const yesterdayKey = shiftDateKey(shanghaiDateKey(Date.now()), -1);
+  // 已确认昨日双返水结清的用户，今日内不再重复查（isolate 缓存）。
+  if (ttlGet(`rebate_done:${user.id}`) === yesterdayKey) {
+    if (depth === 0 && user.parent_id) {
+      const parent = await getUserById(db, user.parent_id);
+      if (parent) await settleRebates(db, parent, 1);
+    }
+    return;
+  }
   if (firstKey <= yesterdayKey) {
     const done = await db
       .prepare(
@@ -3534,6 +3592,7 @@ export async function settleRebates(db, user, depth = 0) {
         key = shiftDateKey(key, 1);
       }
     }
+    ttlSet(`rebate_done:${user.id}`, yesterdayKey, 6 * 3600 * 1000);
   }
   if (depth === 0 && user.parent_id) {
     const parent = await getUserById(db, user.parent_id);
@@ -3544,13 +3603,15 @@ export async function settleRebates(db, user, depth = 0) {
 /** 自动奖励：下级累计充值满 ¥600 且自身流水 > ¥3,000 → 288 余额 + 20 名额，只发一次。 */
 export async function checkReferralAutoReward(db, userId) {
   if (!userId) return false;
+  const cachedReward = ttlGet(`auto_reward:${userId}`);
+  if (cachedReward !== undefined) return cachedReward;
   const rewardUser = await getUserById(db, userId);
   if (isBanned(rewardUser)) return false; // 封禁期间不发自动奖励
   const existing = await db
     .prepare("SELECT user_id FROM referral_auto_rewards WHERE user_id = ?")
     .bind(userId)
     .first();
-  if (existing) return false;
+  if (existing) return ttlSet(`auto_reward:${userId}`, false, 3600 * 1000);
   const rechargeRow = await db
     .prepare(
       `SELECT COALESCE(SUM(l.amount_cents),0) AS n
@@ -3560,9 +3621,11 @@ export async function checkReferralAutoReward(db, userId) {
     .bind(userId)
     .first();
   const downlineRecharge = Number(rechargeRow?.n || 0);
-  if (downlineRecharge < REFERRAL_AUTO_DOWNLINE_RECHARGE_CENTS) return false;
+  if (downlineRecharge < REFERRAL_AUTO_DOWNLINE_RECHARGE_CENTS)
+    return ttlSet(`auto_reward:${userId}`, false, 5 * 60 * 1000);
   const turnover = await userTurnoverCents(db, userId);
-  if (turnover <= REFERRAL_AUTO_TURNOVER_CENTS) return false;
+  if (turnover <= REFERRAL_AUTO_TURNOVER_CENTS)
+    return ttlSet(`auto_reward:${userId}`, false, 5 * 60 * 1000);
 
   const claimId = randomId("auto_");
   const now = Date.now();
@@ -3614,6 +3677,7 @@ export async function checkReferralAutoReward(db, userId) {
     .prepare("SELECT claim_id FROM referral_auto_rewards WHERE user_id = ?")
     .bind(userId)
     .first();
+  ttlSet(`auto_reward:${userId}`, false, 3600 * 1000);
   return granted?.claim_id === claimId;
 }
 
@@ -4258,6 +4322,25 @@ export async function partnerState(db, user, opts = {}) {
 // 轻量状态：供玩家页面每几秒轮询余额，只返回用户与余额相关字段，
 // 不带订单/历史/兑换/下级等大字段。仍做返水、自动奖励与共享房间瓜分的
 // 懒结算（均幂等），保证外部到账能被轮询及时发现。
+/** lite 轮询专用签到红点：只查今日签到行+今日充值/流水（覆盖索引），
+ *  不跑 promoState 全量（历史签到/首充门槛聚合）。口径与 promoState.signin.canClaim 一致。 */
+export async function signinCanClaimLight(db, user, now = Date.now()) {
+  if (!user || isBanned(user)) return false;
+  const config = await getPromoConfig(db);
+  if (!config.signinEnabled) return false;
+  const todayKey = shanghaiDateKey(now);
+  const today = shanghaiDateBounds(todayKey);
+  const [claimed, todayRecharge, todayTurnover] = await Promise.all([
+    db.prepare("SELECT user_id FROM promo_signins WHERE user_id = ? AND date_key = ?")
+      .bind(user.id, todayKey).first(),
+    userRechargeCentsBetween(db, user.id, today.start, today.end),
+    userTurnoverCents(db, user.id, today.start, today.end),
+  ]);
+  return !claimed
+    && todayRecharge >= PROMO_SIGNIN_RECHARGE_CENTS
+    && todayTurnover >= PROMO_SIGNIN_TURNOVER_CENTS;
+}
+
 export async function liteStateForUser(db, user) {
   if (!user) {
     return { ok: true, lite: true, authenticated: false, user: null, serverNow: Date.now(),
@@ -4277,7 +4360,7 @@ export async function liteStateForUser(db, user) {
     user: { ...publicUser(freshUser), wallets },
     wallets,
     supportUnread: await supportUnreadForUser(db, user.id),
-    signinCanClaim: Boolean((await promoState(db, freshUser)).signin?.canClaim),
+    signinCanClaim: await signinCanClaimLight(db, freshUser),
     vip: await vipSummary(db, freshUser),
     lively: botOnlineCounts(Date.now(), await getBotControl(db)),
     serverNow: Date.now(),
@@ -4827,7 +4910,7 @@ export async function getBotControl(db) {
       }
     }
   } catch { /* 表未建时用默认 */ }
-  botControlCache = { value, expiresAt: now + 3000 };
+  botControlCache = { value, expiresAt: now + 30000 };
   return value;
 }
 export async function setBotControl(db, input, requestId, now = Date.now()) {
@@ -4842,7 +4925,7 @@ export async function setBotControl(db, input, requestId, now = Date.now()) {
       VALUES (?, 'bot_control', 'bot_control', ?, ?)`)
       .bind(`stage-admin:${requestId}`, JSON.stringify({ before: { enabled: before.enabled, countPct: before.countPct, activityPct: before.activityPct, poolPct: before.poolPct, games: before.games }, after: stored }), now),
   ]);
-  botControlCache = { value: next, expiresAt: now + 3000 };
+  botControlCache = { value: next, expiresAt: now + 30000 };
   return next;
 }
 /** 后台预览：各游戏晚间/凌晨人数区间（随数量倍率）。 */
@@ -4887,7 +4970,7 @@ export async function getBotSpeechConfig(db) {
     const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'bot_speech_v1'").first();
     if (row?.value) value = normalizeBotSpeechConfig(JSON.parse(row.value));
   } catch { /* 表未建时用默认 */ }
-  botSpeechCache = { value, expiresAt: now + 3000 };
+  botSpeechCache = { value, expiresAt: now + 30000 };
   return value;
 }
 async function saveBotSpeechConfig(db, config, requestId, detail, now = Date.now()) {
@@ -4900,7 +4983,7 @@ async function saveBotSpeechConfig(db, config, requestId, detail, now = Date.now
       VALUES (?, 'bot_speech', 'bot_speech', ?, ?)`)
       .bind(`stage-admin:${requestId}`, JSON.stringify(detail || {}), now),
   ]);
-  botSpeechCache = { value: stored, expiresAt: now + 3000 };
+  botSpeechCache = { value: stored, expiresAt: now + 30000 };
   return stored;
 }
 /** 后台言论库数据：配置 + 生效模板（分组）+ 分类/占位符说明。 */
@@ -5135,7 +5218,11 @@ export async function publishBotSpeechNow(db, input = {}, now = Date.now()) {
   return { duplicate: false, postId, botId: bot.id, botName: bot.name, vip: bot.vip, category, amountYuan, text };
 }
 
+let lastBotStageActivityAt = 0;
 export async function ensureBotStageActivity(db, now = Date.now()) {
+  // D1 读优化：懒生成扫描每 isolate 最多每45秒一次（发帖槽位以分钟计，不受影响）。
+  if (now - lastBotStageActivityAt < 45000) return { skipped: "throttled" };
+  lastBotStageActivityAt = now;
   const control = await getBotControl(db);
   if (!control.enabled || !control.games.stage || control.activityScale <= 0) return { skipped: "disabled" };
   const statements = [];
@@ -5222,7 +5309,11 @@ export async function stageMe(db, user) {
       remainingTurnoverCents: STAGE_POST_TURNOVER_CENTS, canPost: false,
     };
   }
-  const turnoverCents = await userTurnoverCents(db, user.id);
+  let turnoverCents = ttlGet(`stage_turnover:${user.id}`);
+  if (turnoverCents === undefined) {
+    turnoverCents = ttlSet(`stage_turnover:${user.id}`,
+      await userTurnoverCents(db, user.id), 60000);
+  }
   return {
     authenticated: true,
     username: user.username,
@@ -5238,6 +5329,8 @@ export async function stageMe(db, user) {
 
 export async function bigWins(db, limit = 30) {
   const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
+  const cachedWins = ttlGet(`big_wins:${capped}`);
+  if (cachedWins !== undefined) return cachedWins;
   const rows = await db
     .prepare(
       `SELECT r.game, r.bet_cents, r.win_cents, r.created_at, u.username, u.display_name
@@ -5247,7 +5340,7 @@ export async function bigWins(db, limit = 30) {
     )
     .bind(BIG_WIN_MIN_CENTS, capped)
     .all();
-  return (rows?.results || []).map((row) => ({
+  const wins = (rows?.results || []).map((row) => ({
     player: maskStageName(row.display_name || row.username), // 爆奖保持打码、不跳转主页
     game: row.game,
     gameName: STAGE_GAME_NAMES[row.game] || row.game,
@@ -5255,6 +5348,7 @@ export async function bigWins(db, limit = 30) {
     payoutCents: Number(row.win_cents || 0),
     createdAt: new Date(Number(row.created_at)).toISOString(),
   }));
+  return wins.length ? ttlSet(`big_wins:${capped}`, wins, 30000) : wins;
 }
 
 function publicStagePost(row, userId, comments, recentTips) {
@@ -5927,20 +6021,24 @@ export const SUPPORT_DEFAULT_CONFIG = {
 };
 
 export async function getSupportConfig(db) {
+  const cached = ttlGet("support_config");
+  if (cached !== undefined) return cached;
   await ensureSchema(db);
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'support_config_v1'").first();
-  if (!row?.value) return { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] };
+  if (!row?.value) return ttlSet("support_config",
+    { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] }, 30000);
   try {
     const parsed = JSON.parse(row.value);
-    return {
+    return ttlSet("support_config", {
       online: parsed.online !== false,
       welcome: String(parsed.welcome || SUPPORT_DEFAULT_CONFIG.welcome).slice(0, 1000),
       quickReplies: Array.isArray(parsed.quickReplies)
         ? parsed.quickReplies.map((s) => String(s).slice(0, 500)).filter(Boolean).slice(0, 20)
         : [...SUPPORT_DEFAULT_CONFIG.quickReplies],
-    };
+    }, 30000);
   } catch {
-    return { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] };
+    return ttlSet("support_config",
+      { ...SUPPORT_DEFAULT_CONFIG, quickReplies: [...SUPPORT_DEFAULT_CONFIG.quickReplies] }, 30000);
   }
 }
 
@@ -5960,6 +6058,7 @@ export async function setSupportConfig(db, patch) {
   await db.prepare(
     "INSERT INTO app_settings (key, value) VALUES ('support_config_v1', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).bind(JSON.stringify(next)).run();
+  ttlSet("support_config", next, 30000);
   return { config: next };
 }
 
@@ -6010,14 +6109,20 @@ export async function supportAdminUnread(db) {
   return { unread: Number(row?.total || 0), unreadThreads: Number(row?.threads || 0) };
 }
 
-/** 玩家打开客服：返回配置+会话+最近100条，并把客服消息标已读。 */
-export async function supportPlayerState(db, user) {
+/** 玩家打开客服：返回配置+会话+最近100条，并把客服消息标已读。
+ *  sinceMs>0 时只返回该时刻之后的新消息（轮询增量，省读行）。 */
+export async function supportPlayerState(db, user, sinceMs = 0) {
   const config = await getSupportConfig(db);
   const thread = await supportThreadForUser(db, user, true);
-  const rows = await db.prepare(
-    "SELECT * FROM support_messages WHERE thread_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
-  ).bind(thread.id).all();
-  const messages = (rows?.results || []).reverse().map(publicSupportMessage);
+  const rows = sinceMs > 0
+    ? await db.prepare(
+        "SELECT * FROM support_messages WHERE thread_id = ? AND created_at > ? ORDER BY created_at ASC, id ASC LIMIT 100",
+      ).bind(thread.id, sinceMs).all()
+    : await db.prepare(
+        "SELECT * FROM support_messages WHERE thread_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
+      ).bind(thread.id).all();
+  const messages = (sinceMs > 0 ? (rows?.results || []) : (rows?.results || []).reverse())
+    .map(publicSupportMessage);
   if (Number(thread.user_unread || 0) > 0) {
     await db.prepare("UPDATE support_threads SET user_unread = 0, updated_at = ? WHERE id = ?")
       .bind(Date.now(), thread.id).run();
@@ -6027,6 +6132,7 @@ export async function supportPlayerState(db, user) {
     welcome: config.welcome,
     status: thread.status,
     unread: 0,
+    incremental: sinceMs > 0,
     messages,
   };
 }
@@ -6357,12 +6463,17 @@ export async function vipState(db, user, now = Date.now()) {
 
 /** 轻量摘要（state 用）：等级 + 可领总额，供「我的」徽章与红点。 */
 export async function vipSummary(db, user, now = Date.now()) {
+  // D1 读优化：lite 轮询的 VIP 摘要缓存5分钟（全量累计充值/流水聚合不再每轮扫）；
+  // VIP 页与领奖走 vipState 直读，领奖后失效缓存。
+  const cacheKey = `vip_summary:${user.id}:${shanghaiDateKey(now)}`;
+  const cached = ttlGet(cacheKey, now);
+  if (cached !== undefined) return cached;
   const state = await vipState(db, user, now);
-  return {
+  return ttlSet(cacheKey, {
     level: state.level,
     claimableCents: (state.banned ? 0 : state.claimableUpgradeCents)
       + (state.monthly.claimable ? state.monthly.rewardCents : 0),
-  };
+  }, 300000, now); // 5分钟摊销全历史聚合；领奖直读并失效
 }
 
 async function applyVipClaim(db, user, { claimId, kind, level, periodKey, amountCents, requestId, note }) {
@@ -6399,6 +6510,7 @@ async function applyVipClaim(db, user, { claimId, kind, level, periodKey, amount
  * 或 'monthly'（当期月礼）。封禁不可领；重复领幂等返回 duplicate。
  */
 export async function claimVipReward(db, user, payload = {}, now = Date.now()) {
+  ttlDel(`vip_summary:${user.id}:${shanghaiDateKey(now)}`);
   await ensureSchema(db);
   const bannedError = requireNotBanned(user);
   if (bannedError) return { error: bannedError };
@@ -7189,7 +7301,7 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
   if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
   const existing = await db.prepare("SELECT * FROM bot_boost_plans WHERE id = ?").bind(requestId).first();
   if (existing) {
-    await ensureBotBoostDue(db, now);
+    await ensureBotBoostDue(db, now, true);
     return { duplicate: true, plan: await botBoostPlanSummary(db, requestId) };
   }
   const post = await stagePostRow(db, opts.postId);
@@ -7264,7 +7376,7 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
       }), now),
   ];
   await db.batch(statements);
-  const applied = await ensureBotBoostDue(db, now);
+  const applied = await ensureBotBoostDue(db, now, true);
   return { duplicate: false, applied, plan: await botBoostPlanSummary(db, requestId) };
 }
 
@@ -7386,7 +7498,10 @@ async function applyBotBoostItem(db, item, now) {
 }
 
 /** 懒生成：应用所有已到点的运营明细（打开大舞台/后台列表时触发）。 */
-export async function ensureBotBoostDue(db, now = Date.now()) {
+let lastBotBoostDueAt = 0;
+export async function ensureBotBoostDue(db, now = Date.now(), force = false) {
+  if (!force && now - lastBotBoostDueAt < 45000) return { applied: 0, skipped: "throttled" };
+  lastBotBoostDueAt = now;
   await ensureSchema(db);
   const due = await db.prepare(
     `SELECT i.* FROM bot_boost_items i JOIN bot_boost_plans p ON p.id = i.plan_id
@@ -7470,14 +7585,16 @@ export function promoFirstBonusCents(rechargeCents) {
 }
 
 export async function getPromoConfig(db) {
+  const cached = ttlGet("promo_config");
+  if (cached !== undefined) return cached;
   await ensureSchema(db);
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'promo_config_v1'").first();
   let parsed = {};
   try { parsed = JSON.parse(row?.value || "{}"); } catch { parsed = {}; }
-  return {
+  return ttlSet("promo_config", {
     firstRechargeEnabled: parsed.firstRechargeEnabled !== false,
     signinEnabled: parsed.signinEnabled !== false,
-  };
+  }, 30000);
 }
 
 export async function setPromoConfig(db, patch = {}, requestId, now = Date.now()) {
@@ -7499,6 +7616,7 @@ export async function setPromoConfig(db, patch = {}, requestId, now = Date.now()
       "INSERT INTO promo_audit (id, action, detail_json, created_at) VALUES (?, 'config', ?, ?) ON CONFLICT(id) DO NOTHING",
     ).bind(id, JSON.stringify(next), now),
   ]);
+  ttlSet("promo_config", next, 30000);
   return next;
 }
 
