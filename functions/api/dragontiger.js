@@ -1,6 +1,6 @@
 // SSS娱乐龙虎斗直播桌：24 小时服务器时钟循环（30 秒一局），全桌同局。
 // 周期：下注 15s(0-15) → 发牌开牌 10s(15-25) → 结算展示 5s(25-30)。
-// 牌面在当前局首次被 state/bet 触及时懒创建并落库，offset<23.4s 绝不下发；
+// 牌面懒创建落库；下注截止后龙牌22.6s/虎牌23.3s渐进下发（各自翻牌前800ms，杜绝白牌），结果24.8s下发。
 // 结算懒触发（任何 state/bet 请求先结算到期局），玩家离线也自动派彩。
 // 核心函数 handleDragonTiger(db, user, payload, now, randomInt) 可注入时钟/随机供测试；
 // 生产入口 onRequestPost 只用 Date.now() 与 Web Crypto 随机，不留改时钟/牌面后门。
@@ -38,7 +38,9 @@ import { secureRandomInt } from "../_lib/slot-engine.js";
 export const DT_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0);
 export const DT_CYCLE_MS = 30000;
 export const DT_BETTING_MS = 15000;
-export const DT_REVEAL_OFFSET_MS = 23400; // 眯牌结束、亮牌时刻
+export const DT_REVEAL_OFFSET_MS = 22600; // 龙牌面下发（翻龙23.4s前800ms）
+export const DT_CARD_REVEAL_OFFSETS = { dragon: 22600, tiger: 23300 };
+export const DT_OUTCOME_OFFSET_MS = 24800;
 export const DT_SETTLE_OFFSET_MS = 25000;
 export const DT_MAX_USER_ROUND_CENTS = 1000000; // 单人单局上限 ¥10,000
 export const DT_MAX_TABLE_ROUND_CENTS = 10000000; // 全桌单局上限 ¥100,000（正常档）
@@ -485,9 +487,13 @@ async function buildState(db, user, now, roundRow) {
   }
 
   const wallets = await getWallets(db, freshUser || user);
-  const revealed = info.revealed && roundRow;
+  const outcomeRevealed = Boolean(roundRow && info.offsetMs >= DT_OUTCOME_OFFSET_MS);
+  const partialCards = roundRow && info.offsetMs >= DT_REVEAL_OFFSET_MS ? {
+    dragon: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.dragon ? makeCard(roundRow.dragon_rank, roundRow.dragon_suit) : null,
+    tiger: info.offsetMs >= DT_CARD_REVEAL_OFFSETS.tiger ? makeCard(roundRow.tiger_rank, roundRow.tiger_suit) : null,
+  } : null;
   const housePaused = houseDailyNet <= -DT_HOUSE_DAILY_LOSS_LIMIT_CENTS;
-  const displayBets = dtDisplayBets(roundNo, revealed ? roundRow.outcome : null);
+  const displayBets = dtDisplayBets(roundNo, outcomeRevealed ? roundRow.outcome : null);
   const displayTotals = { dragon: 0, tie: 0, tiger: 0 };
   const displayCounts = { dragon: 0, tie: 0, tiger: 0 };
   for (const b of displayBets) {
@@ -525,15 +531,10 @@ async function buildState(db, user, now, roundRow) {
     displayRecent,
     myBets,
     myTotals,
-    // 开牌前绝不下发牌面与结果（发牌/眯牌阶段同样为 null）。
-    cards: revealed
-      ? {
-          dragon: makeCard(roundRow.dragon_rank, roundRow.dragon_suit),
-          tiger: makeCard(roundRow.tiger_rank, roundRow.tiger_suit),
-        }
-      : null,
-    outcome: revealed ? roundRow.outcome : null,
-    outcomeName: revealed ? OUTCOME_NAMES[roundRow.outcome] : null,
+    // 渐进下发牌面（翻牌前800ms）；结果24.8s后下发。
+    cards: partialCards,
+    outcome: outcomeRevealed ? roundRow.outcome : null,
+    outcomeName: outcomeRevealed ? OUTCOME_NAMES[roundRow.outcome] : null,
     road,
     lastSettled,
     user: { ...publicUser(freshUser || user), wallets },

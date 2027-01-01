@@ -1,9 +1,8 @@
-// SSS娱乐场馆制接口：进入场馆（主余额全转入）/ 转入 / 退出（全额转回）/ 刷新钱包。
+// SSS娱乐场馆制接口：进入场馆（不转账，玩家自选金额转入）/ 转入 / 退出（全额转回）/ 刷新钱包。
 // 响应：{ ok, venue, wallets, user(publicUser, balanceCents=主余额), balanceCents=场馆余额, amountCents }
 import {
   apiError,
   checkRateLimit,
-  enterVenue,
   exitVenueToMain,
   getUserById,
   getWallets,
@@ -61,7 +60,8 @@ export async function onRequestPost({ request, env }) {
     // enter/transferIn 封禁拦截在 shared 内（封禁不可转入）；exit/refresh 封禁可走（余额已清零）。
     let result;
     if (action === "enter") {
-      result = await enterVenue(env.DB, user, venue, payload.requestId);
+      // 玩家自选转入：enter 只确认场馆、绝不默认全转（旧客户端也不会被全转）
+      return venueResponse(env.DB, user.id, venue, 0, { entered: true });
     } else if (action === "transferIn") {
       const amount = payload?.amountCents === undefined || payload?.amountCents === null
         ? null

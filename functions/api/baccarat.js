@@ -1,6 +1,7 @@
 // SSS娱乐百家乐 24 小时直播桌：服务器时钟循环（30 秒一局），全桌同局、无限人数。
 // 周期：下注 15s(0-15) → 发牌开牌 10s(15-25) → 结算展示 5s(25-30)，与龙虎直播桌同节奏。
-// 牌面在当前局首次被 state/bet 触及时按标准补牌规则预定落库，offset<23.4s 绝不下发牌面/结果；
+// 牌面预定落库；下注截止(15s)后按每张翻牌时刻提前800ms渐进下发该张牌面（客户端翻牌前已填好，杜绝白牌），
+// 结果/点数/对子 offset<24.2s 不下发。下注已截止，渐进下发不影响投注公平。
 // 结算懒触发（任何 state/bet 请求先结算到期局），玩家离线也自动派彩入 live 场馆钱包。
 // 赔率（含本金，与旧独立版一致）：庄 1.95、闲 2.00、和 8.00、闲对/庄对 11.00；
 // 开和时庄/闲注全额退回（旧口径，非退一半）。不按注改牌：只用单人/全桌/敞口限额风控
@@ -40,7 +41,10 @@ import { secureRandomInt } from "../_lib/slot-engine.js";
 export const BC_EPOCH_MS = Date.UTC(2026, 11, 31, 16, 0, 0);
 export const BC_CYCLE_MS = 30000;
 export const BC_BETTING_MS = 15000;
-export const BC_REVEAL_OFFSET_MS = 23400;
+export const BC_REVEAL_OFFSET_MS = 19000; // 首张牌面下发（闲1翻牌19.8s前800ms）
+export const BC_CARD_REVEAL_OFFSETS = { player: [19000, 20200, 21800], banker: [19600, 20800, 22800] };
+export const BC_DRAW_REVEAL_OFFSETS = { player: 21200, banker: 22200 }; // 补牌与否（发第三张前800ms）
+export const BC_OUTCOME_OFFSET_MS = 24200;
 export const BC_SETTLE_OFFSET_MS = 25000;
 export const BC_MAX_USER_ROUND_CENTS = 1000000; // 单人单局上限 ¥10,000（正常档，风险档动态）
 export const BC_MAX_TABLE_ROUND_CENTS = 10000000; // 全桌单局上限 ¥100,000（正常档）
@@ -527,8 +531,16 @@ async function buildState(db, user, now, roundRow) {
     };
   }
 
-  const revealed = info.revealed && roundRow;
-  const result = revealed ? roundResultOf(roundRow) : null;
+  const fullResult = roundRow ? roundResultOf(roundRow) : null;
+  const outcomeRevealed = Boolean(fullResult && info.offsetMs >= BC_OUTCOME_OFFSET_MS);
+  const result = outcomeRevealed ? fullResult : null;
+  // 渐进下发：每张牌在各自翻牌时刻前800ms下发，客户端先填牌面再翻，慢网络也只等牌背不白牌
+  const partialCards = fullResult && info.offsetMs >= BC_REVEAL_OFFSET_MS ? {
+    playerCards: fullResult.playerCards.slice(0, BC_CARD_REVEAL_OFFSETS.player.filter((t) => info.offsetMs >= t).length),
+    bankerCards: fullResult.bankerCards.slice(0, BC_CARD_REVEAL_OFFSETS.banker.filter((t) => info.offsetMs >= t).length),
+    playerDraw: info.offsetMs >= BC_DRAW_REVEAL_OFFSETS.player ? fullResult.playerCards.length > 2 : null,
+    bankerDraw: info.offsetMs >= BC_DRAW_REVEAL_OFFSETS.banker ? fullResult.bankerCards.length > 2 : null,
+  } : null;
   const housePaused = houseDailyNet <= -BC_HOUSE_DAILY_LOSS_LIMIT_CENTS;
   const displayBets = baccaratDisplayBets(roundNo, result);
   const displayTotals = { banker: 0, player: 0, tie: 0, bankerPair: 0, playerPair: 0 };
@@ -564,10 +576,8 @@ async function buildState(db, user, now, roundRow) {
     },
     myBets,
     myTotals,
-    // 开牌前绝不下发牌面与结果。
-    cards: result
-      ? { playerCards: result.playerCards, bankerCards: result.bankerCards }
-      : null,
+    // 渐进下发已到翻牌前800ms的牌面；结果字段24.2s后才下发。
+    cards: partialCards,
     playerPoint: result ? result.playerPoint : null,
     bankerPoint: result ? result.bankerPoint : null,
     playerPair: result ? Boolean(result.playerPair) : null,
