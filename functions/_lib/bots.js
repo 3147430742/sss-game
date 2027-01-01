@@ -69,7 +69,10 @@ export const BOT_PROFILES = (() => {
       avatar: AVATARS[Math.floor(rng() * AVATARS.length)],
       color: COLORS[Math.floor(rng() * COLORS.length)],
       vip: Math.floor(Math.pow(rng(), 1.6) * 8), // 0-7，低等级居多
-      joinedDays: 12 + Math.floor(rng() * 340),
+      // 固定加入日期 2026-12-04..2027-01-01 分布：当前显示 <=30 天，
+      // 随日期自然增长（2027-01-11 开业时约 10-38 天）。
+      joinedAtMs: Date.UTC(2026, 11, 4) - 8 * 3600000 + Math.floor(rng() * 29) * 86400000,
+      joinedDays: 0, // 占位，botPublic 按日期现算
       games,
       persona,
       activeStart,
@@ -87,10 +90,13 @@ export const BOT_PROFILES = (() => {
 const BOT_BY_ID = new Map(BOT_PROFILES.map((p) => [p.id, p]));
 export function botById(id) { return BOT_BY_ID.get(String(id || "")) || null; }
 export function isBotId(id) { return String(id || "").startsWith("bot:"); }
-export function botPublic(p) {
+export function botJoinedDays(p, nowMs = Date.now()) {
+  return Math.max(0, Math.floor((Number(nowMs) - Number(p.joinedAtMs || nowMs)) / 86400000));
+}
+export function botPublic(p, nowMs = Date.now()) {
   return {
     botId: p.id, player: p.name, avatar: p.avatar, color: p.color,
-    vip: p.vip, joinedDays: p.joinedDays, persona: p.persona,
+    vip: p.vip, joinedDays: botJoinedDays(p, nowMs), joinedAtMs: p.joinedAtMs, persona: p.persona,
   };
 }
 

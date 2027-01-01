@@ -2,7 +2,7 @@
 // 本文件位于 functions/_lib，不会成为公开路由；其中不包含任何密钥。
 import {
   BOT_PROFILES, BOT_STAGE_DAILY_CAP, BOT_STAGE_SLOT_MS,
-  botById, botCommentText, botEngagementPlan, botRng, botStageSpec, isBotId, pickRoundBots,
+  botById, botCommentText, botEngagementPlan, botJoinedDays, botRng, botStageSpec, isBotId, pickRoundBots,
 } from "./bots.js";
 export { BOT_PROFILES, botById, isBotId };
 
@@ -842,6 +842,29 @@ export async function ensureSchema(db) {
         )`),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_bot_boost_items_due ON bot_boost_items(status, scheduled_at)"),
         db.prepare("CREATE INDEX IF NOT EXISTS idx_bot_boost_items_plan ON bot_boost_items(plan_id, status)"),
+        db.prepare(`CREATE TABLE IF NOT EXISTS promo_first_recharge (
+          user_id TEXT PRIMARY KEY,
+          recharge_cents INTEGER NOT NULL DEFAULT 0,
+          bonus_cents INTEGER NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT '',
+          reason TEXT NOT NULL DEFAULT '',
+          request_id TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS promo_signins (
+          user_id TEXT NOT NULL,
+          date_key TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL DEFAULT 0,
+          turnover_cents INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, date_key)
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS promo_audit (
+          id TEXT PRIMARY KEY,
+          action TEXT NOT NULL,
+          detail_json TEXT,
+          created_at INTEGER NOT NULL
+        )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS sx28_action_requests (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -1890,6 +1913,14 @@ export async function venueExitBlocker(db, user, venue) {
  * 场馆余额为 0 时直接成功（amountCents=0，不写审计/ledger）。封禁账号余额已清零，同样走 0 路径。
  */
 export async function exitVenueToMain(db, userId, venue, requestId) {
+  return transferVenueToMain(db, userId, venue, null, requestId);
+}
+/**
+ * 场馆钱包 -> 主余额（部分转出；amountCents 为 null 时全额）。
+ * 未结算/进行中状态拦截与退出场馆同一口径；金额超场馆余额拒绝；
+ * 原子 batch + requestId 幂等（direction='out'，与全额退出共用审计）。
+ */
+export async function transferVenueToMain(db, userId, venue, amountCents, requestId) {
   await ensureSchema(db);
   if (!isVenue(venue)) return { error: apiError("BAD_VENUE", "场馆不正确", 400) };
   if (!validRequestId(requestId)) return { error: apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400) };
@@ -1899,26 +1930,33 @@ export async function exitVenueToMain(db, userId, venue, requestId) {
   if (!user) return { error: apiError("UNAUTHORIZED", "请先登录账号", 401) };
   const blocker = await venueExitBlocker(db, user, venue);
   if (blocker) return { blocked: blocker, error: apiError("VENUE_EXIT_BLOCKED", blocker, 409) };
-  const amount = await venueBalance(db, userId, venue);
+  const venueCents = await venueBalance(db, userId, venue);
+  const amount = amountCents === null || amountCents === undefined ? venueCents : Number(amountCents);
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    return { error: apiError("BAD_AMOUNT", "转出金额不正确", 400) };
+  }
+  if (amount > venueCents) {
+    return { error: apiError("INSUFFICIENT_BALANCE", `${venueName(venue)}场馆余额不足，无法转出该金额`, 402) };
+  }
   if (amount <= 0) return { amountCents: 0, duplicate: false, wallets: await getWallets(db, userId) };
   const now = Date.now();
   const metadata = JSON.stringify({
     venue, venueName: venueName(venue),
     note: `${venueName(venue)}场馆余额转回主余额`,
-    mainAfterCents: Number(user.balance_cents || 0) + amount, venueAfterCents: 0,
+    mainAfterCents: Number(user.balance_cents || 0) + amount, venueAfterCents: venueCents - amount,
   });
   await db.batch([
     db.prepare(
       `INSERT INTO venue_transfer_audit (id, user_id, venue, direction, amount_cents, applied, created_at)
-       SELECT ?, user_id, venue, 'out', balance_cents, 0, ?
-       FROM venue_wallets WHERE user_id = ? AND venue = ? AND balance_cents > 0
+       SELECT ?, user_id, venue, 'out', ?, 0, ?
+       FROM venue_wallets WHERE user_id = ? AND venue = ? AND balance_cents >= ?
        ON CONFLICT(id) DO NOTHING`,
-    ).bind(requestId, now, userId, venue),
+    ).bind(requestId, amount, now, userId, venue, amount),
     db.prepare(
-      `UPDATE venue_wallets SET balance_cents = 0, updated_at = ?
-       WHERE user_id = ? AND venue = ?
+      `UPDATE venue_wallets SET balance_cents = balance_cents - ?, updated_at = ?
+       WHERE user_id = ? AND venue = ? AND balance_cents >= ?
          AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)`,
-    ).bind(now, userId, venue, requestId, userId),
+    ).bind(amount, now, userId, venue, amount, requestId, userId),
     db.prepare(
       `UPDATE users SET balance_cents = balance_cents + (
          SELECT amount_cents FROM venue_transfer_audit WHERE id = ?), updated_at = ?
@@ -1929,7 +1967,7 @@ export async function exitVenueToMain(db, userId, venue, requestId) {
       `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
        SELECT ?, user_id, 'venue_transfer_out',
               -(SELECT amount_cents FROM venue_transfer_audit WHERE id = ?),
-              0, ?, ?, ?
+              balance_cents, ?, ?, ?
        FROM venue_wallets WHERE user_id = ? AND venue = ?
          AND EXISTS (SELECT 1 FROM venue_transfer_audit WHERE id = ? AND user_id = ? AND applied = 0)
        ON CONFLICT(id) DO NOTHING`,
@@ -6193,7 +6231,7 @@ export async function userProfile(db, viewer, key, now = Date.now()) {
       profile: {
         key: bot.id, isBot: true, isSelf: false,
         displayName: bot.name, avatar: bot.avatar, avatarColor: bot.color,
-        vip: bot.vip, joinedDays: bot.joinedDays, uid: null, accountMasked: null,
+        vip: bot.vip, joinedDays: botJoinedDays(bot, now), uid: null, accountMasked: null,
         profilePublic: true, canTip: true, tipToHouse: true,
         profit: {
           betCents: bets.reduce((s, b) => s + b.betCents, 0),
@@ -6844,4 +6882,352 @@ export async function cancelBotBoostPlan(db, planId, requestId, now = Date.now()
         JSON.stringify({ planId: plan.id }), now),
   ]);
   return { duplicate: false, plan: await botBoostPlanSummary(db, plan.id) };
+}
+
+
+/* ================= 开业活动（2027-01-11 开业） =================
+   新人首充：注册 7 天内首次充值每满 ¥100 送 ¥18，封顶 ¥888，每账号一次；
+   赠送入主余额 ledger promo_first_recharge（不计充值/VIP 充值口径，只认 redeem）；
+   累计流水达到赠送额 x5 前锁定 CG 兑换，防多开套现。
+   开业签到：2027-01-11..17 每日签到随机 ¥1.8-8.8，当日流水 >= ¥100 才可签。
+   活动开关存 app_settings.promo_config_v1，后台可控并写 promo_audit。 */
+export const OPENING_AT_MS = Date.UTC(2027, 0, 11) - 8 * 3600000; // 2027-01-11 00:00 上海
+export const OPENING_END_MS = Date.UTC(2027, 0, 18) - 8 * 3600000; // 庆典至 1.18 00:00
+export const PROMO_FIRST_WINDOW_MS = 7 * 24 * 3600000;
+export const PROMO_FIRST_UNIT_CENTS = 10000; // 每满 ¥100
+export const PROMO_FIRST_BONUS_PER_UNIT_CENTS = 1800; // 送 ¥18
+export const PROMO_FIRST_BONUS_CAP_CENTS = 88800; // 封顶 ¥888
+export const PROMO_FIRST_TURNOVER_MULT = 5; // 流水达赠送额 x5 解锁兑换
+export const PROMO_SIGNIN_START_KEY = "2027-01-11";
+export const PROMO_SIGNIN_END_KEY = "2027-01-17";
+export const PROMO_SIGNIN_TURNOVER_CENTS = 10000; // 当日流水 >= ¥100
+export const PROMO_SIGNIN_MIN_CENTS = 180;
+export const PROMO_SIGNIN_MAX_CENTS = 880;
+
+export function promoFirstBonusCents(rechargeCents) {
+  const units = Math.floor(Math.max(0, Number(rechargeCents || 0)) / PROMO_FIRST_UNIT_CENTS);
+  return Math.min(PROMO_FIRST_BONUS_CAP_CENTS, units * PROMO_FIRST_BONUS_PER_UNIT_CENTS);
+}
+
+export async function getPromoConfig(db) {
+  await ensureSchema(db);
+  const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'promo_config_v1'").first();
+  let parsed = {};
+  try { parsed = JSON.parse(row?.value || "{}"); } catch { parsed = {}; }
+  return {
+    firstRechargeEnabled: parsed.firstRechargeEnabled !== false,
+    signinEnabled: parsed.signinEnabled !== false,
+  };
+}
+
+export async function setPromoConfig(db, patch = {}, requestId, now = Date.now()) {
+  await ensureSchema(db);
+  const current = await getPromoConfig(db);
+  const next = {
+    firstRechargeEnabled: patch.firstRechargeEnabled === undefined
+      ? current.firstRechargeEnabled : patch.firstRechargeEnabled === true,
+    signinEnabled: patch.signinEnabled === undefined
+      ? current.signinEnabled : patch.signinEnabled === true,
+  };
+  const id = validRequestId(requestId) ? requestId : randomId("promo-");
+  await db.batch([
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('promo_config_v1', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).bind(JSON.stringify(next)),
+    db.prepare(
+      "INSERT INTO promo_audit (id, action, detail_json, created_at) VALUES (?, 'config', ?, ?) ON CONFLICT(id) DO NOTHING",
+    ).bind(id, JSON.stringify(next), now),
+  ]);
+  return next;
+}
+
+/**
+ * 首充赠送判定（卡密兑换/手动上分到账后调用）。
+ * priorRedeemCount 排除本次到账的 ledger 行；>0 说明不是首充，直接返回 null。
+ * promo_first_recharge 以 user_id 为主键原子占位：并发/重复调用只发一次；
+ * 首充不满 ¥100、超 7 天、活动关闭、后台勾选不赠、封禁均写 0 元标记，
+ * 该账号首充资格就此用掉，不会因第二次充值补发。
+ */
+export async function maybeFirstRechargeBonus(db, userId, rechargeCents, source, requestId, now = Date.now(), opts = {}) {
+  await ensureSchema(db);
+  const user = await getUserById(db, userId);
+  if (!user) return null;
+  const existing = await db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(userId).first();
+  if (existing) {
+    return { duplicate: true, bonusCents: Number(existing.bonus_cents || 0), reason: existing.reason || "" };
+  }
+  const excludeIds = (opts.excludeLedgerIds || []).filter(Boolean);
+  let priorSql = "SELECT COUNT(*) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'";
+  const priorParams = [userId];
+  if (excludeIds.length) {
+    priorSql += ` AND id NOT IN (${excludeIds.map(() => "?").join(",")})`;
+    priorParams.push(...excludeIds);
+  }
+  const prior = await db.prepare(priorSql).bind(...priorParams).first();
+  if (Number(prior?.n || 0) > 0) return null; // 不是首充（活动上线前已充值过的老账号同样不补）
+  const config = await getPromoConfig(db);
+  const withinWindow = now - Number(user.created_at || 0) <= PROMO_FIRST_WINDOW_MS
+    && now >= Number(user.created_at || 0);
+  let bonus = promoFirstBonusCents(rechargeCents);
+  let reason = "granted";
+  if (isBanned(user)) { bonus = 0; reason = "banned"; }
+  else if (opts.skip) { bonus = 0; reason = "admin_skip"; }
+  else if (!config.firstRechargeEnabled) { bonus = 0; reason = "disabled"; }
+  else if (!withinWindow) { bonus = 0; reason = "expired"; }
+  else if (bonus <= 0) { reason = "below_unit"; }
+  const metadata = JSON.stringify({
+    note: "新人首充赠送（注册7天内首充每满100送18）",
+    rechargeCents: Number(rechargeCents || 0), source: String(source || ""),
+  });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO promo_first_recharge
+         (user_id, recharge_cents, bonus_cents, source, reason, request_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`,
+    ).bind(userId, Number(rechargeCents || 0), bonus, String(source || ""), reason, String(requestId || ""), now),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+       WHERE id = ? AND ? > 0
+         AND EXISTS (SELECT 1 FROM promo_first_recharge WHERE user_id = ? AND request_id = ? AND bonus_cents = ?)`,
+    ).bind(bonus, now, userId, bonus, userId, String(requestId || ""), bonus),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, id, 'promo_first_recharge', ?, balance_cents, ?, ?, ? FROM users
+       WHERE id = ? AND ? > 0
+         AND EXISTS (SELECT 1 FROM promo_first_recharge WHERE user_id = ? AND request_id = ? AND bonus_cents = ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`promo-first:${userId}`, bonus, String(requestId || ""), metadata, now, userId, bonus, userId, String(requestId || ""), bonus),
+  ]);
+  const claim = await db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(userId).first();
+  if (!claim) return null;
+  return {
+    duplicate: claim.request_id !== String(requestId || ""),
+    bonusCents: Number(claim.bonus_cents || 0),
+    reason: claim.reason || "",
+  };
+}
+
+/** 首充赠送兑换锁定：累计流水 < 赠送额 x5 时不可兑换 CG。 */
+export async function promoExchangeGate(db, userId) {
+  await ensureSchema(db);
+  const claim = await db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(userId).first();
+  const bonusCents = Number(claim?.bonus_cents || 0);
+  const requiredTurnoverCents = bonusCents * PROMO_FIRST_TURNOVER_MULT;
+  const turnoverCents = bonusCents > 0 ? await userTurnoverCents(db, userId) : 0;
+  return {
+    bonusCents,
+    requiredTurnoverCents,
+    turnoverCents,
+    remainingTurnoverCents: Math.max(0, requiredTurnoverCents - turnoverCents),
+    blocked: bonusCents > 0 && turnoverCents < requiredTurnoverCents,
+  };
+}
+
+export async function promoState(db, user, now = Date.now()) {
+  await ensureSchema(db);
+  const config = await getPromoConfig(db);
+  const fresh = user ? ((await getUserById(db, user.id)) || user) : null;
+  const todayKey = shanghaiDateKey(now);
+  const today = shanghaiDateBounds(todayKey);
+  let first = null;
+  let signin = null;
+  if (fresh) {
+    const [claim, priorRedeem, todayTurnover, signinRows] = await Promise.all([
+      db.prepare("SELECT * FROM promo_first_recharge WHERE user_id = ?").bind(fresh.id).first(),
+      db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ? AND type = 'redeem'").bind(fresh.id).first(),
+      userTurnoverCents(db, fresh.id, today.start, today.end),
+      db.prepare("SELECT date_key, amount_cents FROM promo_signins WHERE user_id = ? ORDER BY date_key").bind(fresh.id).all(),
+    ]);
+    const deadlineMs = Number(fresh.created_at || 0) + PROMO_FIRST_WINDOW_MS;
+    const gate = await promoExchangeGate(db, fresh.id);
+    first = {
+      enabled: config.firstRechargeEnabled,
+      claimed: Boolean(claim),
+      bonusCents: Number(claim?.bonus_cents || 0),
+      rechargeCents: Number(claim?.recharge_cents || 0),
+      reason: claim?.reason || "",
+      hasRecharged: Number(priorRedeem?.n || 0) > 0,
+      eligible: !claim && Number(priorRedeem?.n || 0) === 0 && now <= deadlineMs && !isBanned(fresh),
+      deadlineMs,
+      remainingMs: Math.max(0, deadlineMs - now),
+      unitCents: PROMO_FIRST_UNIT_CENTS,
+      bonusPerUnitCents: PROMO_FIRST_BONUS_PER_UNIT_CENTS,
+      capCents: PROMO_FIRST_BONUS_CAP_CENTS,
+      turnoverRequiredCents: gate.requiredTurnoverCents,
+      turnoverCents: gate.turnoverCents,
+      turnoverRemainingCents: gate.remainingTurnoverCents,
+      exchangeLocked: gate.blocked,
+    };
+    const claimedDates = (signinRows?.results || []).map((r) => ({
+      dateKey: r.date_key, amountCents: Number(r.amount_cents || 0),
+    }));
+    signin = {
+      enabled: config.signinEnabled,
+      startKey: PROMO_SIGNIN_START_KEY,
+      endKey: PROMO_SIGNIN_END_KEY,
+      todayKey,
+      inPeriod: todayKey >= PROMO_SIGNIN_START_KEY && todayKey <= PROMO_SIGNIN_END_KEY,
+      todayTurnoverCents: todayTurnover,
+      turnoverRequiredCents: PROMO_SIGNIN_TURNOVER_CENTS,
+      claimedToday: claimedDates.some((r) => r.dateKey === todayKey),
+      todayAmountCents: claimedDates.find((r) => r.dateKey === todayKey)?.amountCents || 0,
+      claimedDates,
+      totalCents: claimedDates.reduce((n, r) => n + r.amountCents, 0),
+    };
+  }
+  return {
+    openingAtMs: OPENING_AT_MS,
+    openingEndMs: OPENING_END_MS,
+    serverNowMs: now,
+    phase: now < OPENING_AT_MS ? "countdown" : now < OPENING_END_MS ? "celebration" : "ended",
+    config,
+    firstRecharge: first,
+    signin,
+  };
+}
+
+export async function claimPromoSignin(db, user, now = Date.now(), rollCents = null) {
+  await ensureSchema(db);
+  const fresh = (await getUserById(db, user.id)) || user;
+  if (isBanned(fresh)) return { error: requireNotBanned(fresh) };
+  const config = await getPromoConfig(db);
+  if (!config.signinEnabled) return { error: apiError("PROMO_DISABLED", "签到活动暂未开启", 403) };
+  const dateKey = shanghaiDateKey(now);
+  if (dateKey < PROMO_SIGNIN_START_KEY || dateKey > PROMO_SIGNIN_END_KEY) {
+    return { error: apiError("PROMO_NOT_IN_PERIOD", "开业签到为 1月11日-1月17日，活动期间再来", 403) };
+  }
+  const existing = await db
+    .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
+    .bind(fresh.id, dateKey).first();
+  if (existing) return { duplicate: true, amountCents: Number(existing.amount_cents || 0), dateKey };
+  const bounds = shanghaiDateBounds(dateKey);
+  const turnoverCents = await userTurnoverCents(db, fresh.id, bounds.start, bounds.end);
+  if (turnoverCents < PROMO_SIGNIN_TURNOVER_CENTS) {
+    return {
+      error: apiError(
+        "PROMO_TURNOVER_REQUIRED",
+        `今日流水满 ¥100 才能签到，还差 ¥${((PROMO_SIGNIN_TURNOVER_CENTS - turnoverCents) / 100).toFixed(2)}`,
+        403,
+      ),
+    };
+  }
+  const amountCents = rollCents === null || rollCents === undefined
+    ? PROMO_SIGNIN_MIN_CENTS + Math.floor(cryptoUnit() * (PROMO_SIGNIN_MAX_CENTS - PROMO_SIGNIN_MIN_CENTS + 1))
+    : Math.max(PROMO_SIGNIN_MIN_CENTS, Math.min(PROMO_SIGNIN_MAX_CENTS, Math.round(Number(rollCents) || 0)));
+  const metadata = JSON.stringify({ note: `开业签到 ${dateKey}`, dateKey });
+  await db.batch([
+    db.prepare(
+      `INSERT INTO promo_signins (user_id, date_key, amount_cents, turnover_cents, created_at)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, date_key) DO NOTHING`,
+    ).bind(fresh.id, dateKey, amountCents, turnoverCents, now),
+    db.prepare(
+      `UPDATE users SET balance_cents = balance_cents + ?, updated_at = ?
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM promo_signins WHERE user_id = ? AND date_key = ? AND amount_cents = ?)`,
+    ).bind(amountCents, now, fresh.id, fresh.id, dateKey, amountCents),
+    db.prepare(
+      `INSERT INTO ledger (id, user_id, type, amount_cents, balance_after_cents, ref_id, metadata_json, created_at)
+       SELECT ?, id, 'promo_signin', ?, balance_cents, ?, ?, ? FROM users
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM promo_signins WHERE user_id = ? AND date_key = ? AND amount_cents = ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(`promo-signin:${fresh.id}:${dateKey}`, amountCents, dateKey, metadata, now, fresh.id, fresh.id, dateKey, amountCents),
+  ]);
+  const claim = await db
+    .prepare("SELECT * FROM promo_signins WHERE user_id = ? AND date_key = ?")
+    .bind(fresh.id, dateKey).first();
+  return {
+    duplicate: Number(claim?.amount_cents || 0) !== amountCents,
+    amountCents: Number(claim?.amount_cents || 0),
+    dateKey,
+  };
+}
+
+export async function promoAdminData(db) {
+  await ensureSchema(db);
+  const [config, first, signin] = await Promise.all([
+    getPromoConfig(db),
+    db.prepare(
+      `SELECT COUNT(*) AS claims,
+              COALESCE(SUM(CASE WHEN bonus_cents > 0 THEN 1 ELSE 0 END),0) AS granted_users,
+              COALESCE(SUM(bonus_cents),0) AS bonus_cents,
+              COALESCE(SUM(recharge_cents),0) AS recharge_cents
+       FROM promo_first_recharge`,
+    ).first(),
+    db.prepare(
+      "SELECT COUNT(*) AS claims, COALESCE(SUM(amount_cents),0) AS amount_cents, COUNT(DISTINCT user_id) AS users FROM promo_signins",
+    ).first(),
+  ]);
+  return {
+    config,
+    openingAtMs: OPENING_AT_MS,
+    firstRecharge: {
+      claims: Number(first?.claims || 0),
+      grantedUsers: Number(first?.granted_users || 0),
+      bonusCents: Number(first?.bonus_cents || 0),
+      rechargeCents: Number(first?.recharge_cents || 0),
+    },
+    signin: {
+      claims: Number(signin?.claims || 0),
+      users: Number(signin?.users || 0),
+      amountCents: Number(signin?.amount_cents || 0),
+    },
+    totalCostCents: Number(first?.bonus_cents || 0) + Number(signin?.amount_cents || 0),
+  };
+}
+
+/** 我的钱包数据：各场馆余额/今日盈亏、最近资产变动、待处理兑换、首充进度。 */
+export async function walletState(db, user, now = Date.now()) {
+  await ensureSchema(db);
+  const fresh = (await getUserById(db, user.id)) || user;
+  const wallets = await getWallets(db, fresh);
+  const todayKey = shanghaiDateKey(now);
+  const today = shanghaiDateBounds(todayKey);
+  const [rounds, ledgerRows, exchangeRows, promo] = await Promise.all([
+    db.prepare(
+      `SELECT game, COALESCE(SUM(bet_cents),0) AS bet_cents, COALESCE(SUM(win_cents),0) AS win_cents
+       FROM game_rounds WHERE user_id = ? AND applied = 1 AND created_at >= ? AND created_at < ?
+       GROUP BY game`,
+    ).bind(fresh.id, today.start, today.end).all(),
+    db.prepare(
+      `SELECT id, type, amount_cents, balance_after_cents, metadata_json, created_at
+       FROM ledger WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 10`,
+    ).bind(fresh.id).all(),
+    db.prepare(
+      "SELECT * FROM exchange_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 10",
+    ).bind(fresh.id).all(),
+    promoState(db, fresh, now),
+  ]);
+  const venueToday = {};
+  for (const key of Object.keys(VENUES)) venueToday[key] = { betCents: 0, winCents: 0, netCents: 0 };
+  for (const row of rounds?.results || []) {
+    const venue = GAME_VENUE[row.game];
+    if (!venue || !venueToday[venue]) continue;
+    venueToday[venue].betCents += Number(row.bet_cents || 0);
+    venueToday[venue].winCents += Number(row.win_cents || 0);
+    venueToday[venue].netCents = venueToday[venue].winCents - venueToday[venue].betCents;
+  }
+  const recentLedger = (ledgerRows?.results || []).map((row) => {
+    let metadata = {};
+    try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+    return {
+      id: row.id,
+      type: row.type,
+      amountCents: Number(row.amount_cents || 0),
+      balanceAfterCents: Number(row.balance_after_cents || 0),
+      note: String(metadata.note || ""),
+      createdAt: Number(row.created_at || 0),
+    };
+  });
+  const exchanges = (exchangeRows?.results || []).map(publicExchangeRequest);
+  return {
+    wallets,
+    venueToday,
+    recentLedger,
+    exchangeRequests: exchanges,
+    pendingExchangeCount: exchanges.filter((r) => r.status === "pending").length,
+    firstRecharge: promo.firstRecharge,
+    serverNowMs: now,
+  };
 }
