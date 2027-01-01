@@ -997,6 +997,82 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .vip-table tr.on td{background:#faf5ff;font-weight:900;color:#6d28d9}
 .vip-claim{border:0;background:linear-gradient(90deg,#f59e0b,#f97316);color:#fff;border-radius:99px;padding:6px 13px;font-weight:900;cursor:pointer;font-family:inherit}
 .vip-claim:disabled{background:#e5def2;color:#9a8fb5;cursor:default}
+
+/* ===== 场馆制：分组 / 钱包拆分 / 悬浮球 ===== */
+.venue-head{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:6px;padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(124,58,237,.14),rgba(217,164,65,.16));border:1px solid rgba(124,58,237,.25)}
+.venue-head h3{margin:0;font-size:16px;color:#3b2566}
+.venue-head .venue-sub{font-size:11px;color:#7b7098;font-weight:700}
+.venue-head .venue-bal{margin-left:auto;font-size:12.5px;font-weight:900;color:#6d28d9;white-space:nowrap;font-variant-numeric:tabular-nums}
+.slot-room-card{grid-column:1/-1}
+.wallet-split{margin-top:8px;font-size:11px;line-height:1.7;opacity:.95;font-variant-numeric:tabular-nums;word-break:break-all}
+.mine-wallet-split{margin:2px 0 12px;padding:10px 12px;border-radius:14px;background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.18);font-size:12px;line-height:1.8;color:#4c1d95;font-variant-numeric:tabular-nums;word-break:break-all}
+#venueBall{position:fixed;right:8px;bottom:92px;z-index:950;width:60px;height:60px;border-radius:50%;border:2px solid rgba(255,209,92,.85);background:radial-gradient(circle at 35% 28%,#8b5cf6,#4c1d95 68%,#2e1065);color:#fff;box-shadow:0 10px 24px rgba(30,10,60,.5);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px;box-sizing:border-box;font-family:inherit}
+#venueBall[hidden]{display:none}
+#venueBall .vb-name{font-size:11px;font-weight:900;line-height:1.1;white-space:nowrap}
+#venueBall .vb-bal{font-size:10px;font-weight:800;line-height:1.1;color:#ffe9a8;white-space:nowrap;font-variant-numeric:tabular-nums;max-width:54px;overflow:hidden;text-overflow:ellipsis}
+#venuePanel{position:fixed;right:8px;bottom:160px;z-index:951;width:min(300px,calc(100vw - 16px));background:#fff;border-radius:18px;box-shadow:0 18px 44px rgba(30,10,60,.45);padding:14px;box-sizing:border-box;color:#2d2145}
+#venuePanel[hidden]{display:none}
+#venuePanel h4{margin:0 0 8px;font-size:15px;display:flex;align-items:center;justify-content:space-between}
+#venuePanel .vp-x{border:0;background:#f2eefc;color:#6b5d87;width:28px;height:28px;border-radius:50%;cursor:pointer}
+#venuePanel .vp-rows{font-size:12.5px;line-height:1.9;font-variant-numeric:tabular-nums}
+#venuePanel .vp-rows b{float:right}
+#venuePanel .vp-row{display:flex;gap:8px;margin-top:10px}
+#venuePanel .vp-row input{flex:1;min-width:0;border:1.5px solid #ddd3f5;border-radius:10px;padding:10px;font-size:15px;font-weight:800;outline:none;box-sizing:border-box}
+#venuePanel button.vp-btn{border:0;border-radius:10px;padding:10px 12px;font-weight:900;cursor:pointer;font-family:inherit;background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff}
+#venuePanel button.vp-sec{background:#f2eefc;color:#5a4a7a}
+#venuePanel button.vp-exit{background:linear-gradient(90deg,#e0245e,#b91c1c);width:100%;margin-top:10px;padding:12px}
+#venuePanel button:disabled{opacity:.55;cursor:default}
+#venuePanel .vp-note{font-size:11px;color:#7b7098;line-height:1.6;margin-top:8px}
+/* ===== 百家乐真人直播桌 ===== */
+.bac-root{padding:10px 10px 26px;max-width:560px;margin:0 auto}
+.bac-stage{position:relative;container-type:inline-size;aspect-ratio:390/336}
+.bac-slot{position:absolute;top:29%;width:44cqw;height:34cqw;z-index:2;border:1.6px dashed rgba(255,233,184,.55);border-radius:3cqw;display:flex;align-items:flex-end;justify-content:center;padding-bottom:1cqw;box-sizing:border-box}
+.bac-slot.player{left:3%}.bac-slot.banker{right:3%}
+.bac-slot .bac-slot-word{font-size:8.5cqw;font-weight:900;color:rgba(255,233,184,.30);text-shadow:0 .4cqw 1cqw rgba(0,0,0,.4)}
+.bac-slot-tag{position:absolute;top:-5.2cqw;left:50%;transform:translateX(-50%);font-size:4.4cqw;font-weight:900;color:#ffe9b8;white-space:nowrap;text-shadow:0 .3cqw 1cqw #000}
+.bac-points{position:absolute;top:65%;transform:translateX(-50%);z-index:8;background:rgba(0,0,0,.55);border:1.5px solid #ffd75e;color:#ffd75e;font-weight:900;font-size:4.6cqw;border-radius:99px;padding:.6cqw 3.4cqw;white-space:nowrap}
+.bac-points.player{left:25%}.bac-points.banker{left:75%}
+.bac-card{position:absolute;top:30%;width:19cqw;height:27cqw;z-index:4;perspective:160cqw;will-change:transform,opacity}
+.bac-card .dt-print .dt-rank{font-size:4.8cqw;left:1cqw;top:.8cqw}
+.bac-card .dt-print .dt-rank small{font-size:3.4cqw}
+.bac-card .dt-print .dt-rank.br{left:auto;top:auto;right:1cqw;bottom:.8cqw}
+.bac-card .dt-pip{font-size:5.6cqw}
+.bac-card .dt-ace{font-size:13cqw}
+.bac-card .dt-ace-ring{width:13.5cqw;height:13.5cqw}
+.bac-card .dt-court .letter{font-size:8.4cqw}
+.bac-card .dt-court .csuit{font-size:5cqw}
+.bac-card .dt-court .mirror{font-size:4cqw}
+.bac-card .dt-court .crown{font-size:3.2cqw}
+.bac-card.win{filter:drop-shadow(0 0 2.6cqw rgba(255,205,70,.95))}
+.bac-card.lose{filter:brightness(.74) saturate(.72)}
+.bac-bets{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px}
+.bac-bet{grid-column:span 2;border:2px solid rgba(255,255,255,.22);border-radius:16px;padding:11px 2px 9px;color:#fff;cursor:pointer;position:relative;font-family:inherit}
+.bac-bet.pair{grid-column:span 3;padding:9px 2px 8px}
+.bac-bet:active{transform:scale(.97)}
+.bac-bet.player{background:linear-gradient(165deg,#2568d8,#123f86)}
+.bac-bet.banker{background:linear-gradient(165deg,#d21f38,#7d0d20)}
+.bac-bet.tie{background:linear-gradient(165deg,#159a55,#0a5c30)}
+.bac-bet.playerPair{background:linear-gradient(165deg,#3b4a9e,#1c2456)}
+.bac-bet.bankerPair{background:linear-gradient(165deg,#8e2a4e,#4d0d2e)}
+.bac-bet .nm{font-size:26px;font-weight:900;line-height:1.05;white-space:nowrap;text-shadow:0 2px 6px rgba(0,0,0,.5)}
+.bac-bet.pair .nm{font-size:19px}
+.bac-bet .od{font-size:12px;font-weight:800;opacity:.92}
+.bac-bet .tot{font-size:11.5px;margin-top:4px;color:#ffe9b8;font-weight:800;min-height:15px;font-variant-numeric:tabular-nums}
+.bac-bet .mine{position:absolute;top:-9px;right:-4px;background:#ffd75e;color:#5e3c00;font-size:12px;font-weight:900;border-radius:99px;padding:2px 8px;box-shadow:0 4px 10px rgba(0,0,0,.35)}
+.bac-bet.win{box-shadow:0 0 0 3px #ffd75e,0 0 22px rgba(255,200,60,.8)}
+.bac-bet:disabled{opacity:.55;cursor:not-allowed}
+.bac-roadwrap{background:rgba(10,20,16,.72);border:1px solid rgba(233,200,122,.4);border-radius:14px;padding:8px 10px;margin-top:10px;color:#cfe0d8}
+.bac-roadwrap h5{margin:0 0 6px;font-size:12px;color:#ffe9b8}
+.bac-bigroad{display:flex;gap:3px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.bac-bigroad::-webkit-scrollbar{display:none}
+.bac-bigcol{display:flex;flex-direction:column;gap:3px;flex:none}
+.bac-cell{width:21px;height:21px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:900;color:#fff;position:relative;box-sizing:border-box;flex:none}
+.bac-cell.player{background:#1d5fc8}.bac-cell.banker{background:#c8102e}.bac-cell.tie{background:#128a4a}
+.bac-cell .tie-mark{position:absolute;right:-3px;top:-5px;background:#128a4a;border:1.5px solid #fff;border-radius:99px;font-size:8.5px;line-height:1;padding:1px 3px}
+.bac-bead{display:grid;grid-template-rows:repeat(6,21px);grid-auto-flow:column;grid-auto-columns:21px;gap:3px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.bac-bead::-webkit-scrollbar{display:none}
+.bac-road-empty{font-size:12px;color:#9fb8a8}
+@media(max-width:380px){.bac-bet .nm{font-size:22px}.bac-bet.pair .nm{font-size:17px}}
 </style>
 </head>
 <body>
@@ -1046,6 +1122,8 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div>
 <div style="font-size:12px;opacity:.9" id="homeAccount">未登录</div>
 <strong id="homeBalance">¥ 0.00</strong>
+<div style="font-size:11px;opacity:.9">主余额</div>
+<div class="wallet-split" id="homeWalletSplit"></div>
 </div>
 <span style="background:rgba(255,255,255,.22);padding:4px 8px;border-radius:99px;font-size:10.5px">试玩</span>
 </div>
@@ -1072,6 +1150,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 
 <section id="tab-game" hidden>
 <div class="game-launch">
+<div class="venue-head" data-venue-head="cjb"><div><h3>🎰 CJB电子</h3><div class="venue-sub">全新电子游戏 · 主余额进入时全额转入</div></div><span class="venue-bal" data-venue-balance="cjb">场馆余额 ¥0.00</span></div>
 <div class="slot-room-card" id="slotRoomCard" aria-live="polite">
 <div class="slot-room-head"><h3>🎰 全员共享房间奖金</h3><span class="slot-room-cycle" id="slotRoomCycle">第 1 周期</span></div>
 <div class="slot-room-rule">玩家累计净输达到 <b id="slotRoomThreshold">¥250,000</b><br>自动瓜分 <b id="slotRoomPrize">¥100,000</b> · 按投注比例分配</div>
@@ -1103,34 +1182,21 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="slot-room-mini" data-slot-room-mini>全员共享房间奖金 · 当前进度 0.00%</div>
 <span class="play">开始游戏</span>
 </div>
-<div class="launch-card g28" id="launch28">
-<h3>🎲 大小单双 · 28游戏</h3>
-<p>三个 0~9 数字相加得 0~27 · 大 14~27 / 小 0~13 · 单双 · 大单大双小单小双组合 · 可多区同时投注</p>
-<span class="play">开始游戏</span>
-</div>
+<div class="venue-head" data-venue-head="live"><div><h3>🎥 真人视讯</h3><div class="venue-sub">龙虎斗 / 百家乐直播桌</div></div><span class="venue-bal" data-venue-balance="live">场馆余额 ¥0.00</span></div>
 <div class="launch-card dragonTiger" id="launchDragonTiger">
 <h3>🐉 龙虎斗 · 直播桌</h3>
 <p>24小时全球同桌 · 每局30秒 · 真人荷官双手发牌开牌 · 点开直接下注</p>
 <span class="play">开始游戏</span>
 </div>
-<div class="launch-card pilot" id="launchPilot">
-<h3>✈️ CG飞行员</h3>
-<p>24小时全桌同局 · 投注8秒起飞 · 倍数指数增长随时跳伞提现 · 最高1000倍</p>
-<span class="play">开始游戏</span>
-</div>
-<div class="launch-card sx28" id="launchShannxi28">
-<h3>🎲 shannxi28</h3>
-<p>陕西28 · 每期60秒24小时不间断 · 大小单双组合极大极小豹子色波和值特码 · 开奖刮刮乐刮开</p>
-<span class="play">开始游戏</span>
-</div>
 <div class="launch-card baccarat" id="launchBaccarat">
-<h3>🃏 百家乐</h3>
-<p>多人同步下注 · 标准补牌 · 庄 1.95 / 闲 2.00 / 和 8.00</p>
+<h3>🃏 百家乐 · 真人直播桌</h3>
+<p>24小时全球同桌 · 每局30秒 · 荷官双手发牌补牌 · 庄 1.95 / 闲 2.00 / 和 8.00 / 闲对庄对 11.00</p>
 <span class="play">开始游戏</span>
 </div>
+<div class="venue-head" data-venue-head="qipai"><div><h3>🀄 棋牌游戏</h3><div class="venue-sub">牛牛 / 骰宝 / 炸金花 / 德州 / 麻将</div></div><span class="venue-bal" data-venue-balance="qipai">场馆余额 ¥0.00</span></div>
 <div class="launch-card niuniu" id="launchNiuniu">
 <h3>🐂 牛牛</h3>
-<p>多人轮流坐庄 · 牛牛3倍 · 五花4倍 · 炸弹5倍 · 五小6倍</p>
+<p>棋牌场馆 · 多人轮流坐庄 · 牛牛3倍 · 五花4倍 · 炸弹5倍 · 五小6倍</p>
 <span class="play">开始游戏</span>
 </div>
 <div class="launch-card sicbo" id="launchSicbo">
@@ -1152,6 +1218,23 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <h3>🀄 麻将 · 多人房</h3>
 <p>推倒胡 / 红中麻将 / 血战到底 · 四人房 · 机器人补位</p>
 <span class="play">进入大厅</span>
+</div>
+<div class="venue-head" data-venue-head="lottery"><div><h3>🎲 彩票游戏</h3><div class="venue-sub">28 / shannxi28</div></div><span class="venue-bal" data-venue-balance="lottery">场馆余额 ¥0.00</span></div>
+<div class="launch-card g28" id="launch28">
+<h3>🎲 大小单双 · 28游戏</h3>
+<p>三个 0~9 数字相加得 0~27 · 大 14~27 / 小 0~13 · 单双 · 大单大双小单小双组合 · 可多区同时投注</p>
+<span class="play">开始游戏</span>
+</div>
+<div class="launch-card sx28" id="launchShannxi28">
+<h3>🎲 shannxi28</h3>
+<p>陕西28 · 每期60秒24小时不间断 · 大小单双组合极大极小豹子色波和值特码 · 开奖刮刮乐刮开</p>
+<span class="play">开始游戏</span>
+</div>
+<div class="venue-head" data-venue-head="pilot"><div><h3>✈️ CG飞行员</h3><div class="venue-sub">独立场馆</div></div><span class="venue-bal" data-venue-balance="pilot">场馆余额 ¥0.00</span></div>
+<div class="launch-card pilot" id="launchPilot">
+<h3>✈️ CG飞行员</h3>
+<p>24小时全桌同局 · 投注8秒起飞 · 倍数指数增长随时跳伞提现 · 最高1000倍</p>
+<span class="play">开始游戏</span>
 </div>
 </div>
 </section>
@@ -1299,6 +1382,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div class="my-assets"><span class="k">账户总资产</span><span style="display:flex;align-items:center;gap:8px"><span class="v" id="mineBalance">¥ 0.00</span><button class="my-refresh" id="mineRefresh" title="刷新余额">↻</button></span></div>
 <div class="my-card">
+<div class="mine-wallet-split" id="mineWalletSplit"></div>
 <div class="my-dual">
 <button id="mineVipBtn"><span class="my-medal">V</span><span><b>VIP特权</b><small>VIP PRIVILEGE</small></span><span class="my-dot" id="vipDot" hidden>!</span></button>
 <button id="mineInviteBtn"><span class="my-medal">♥</span><span><b>邀请好友</b><small>INVITE FRIENDS</small></span></button>
@@ -1569,6 +1653,15 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="fs-body"><div class="dt-root" id="dtRoot"></div></div>
 </div>
 
+<div class="fullscreen-game" id="fsBaccarat" hidden>
+<div class="fs-top">
+<button class="fs-exit" id="fsBaccaratExit">← 退出</button>
+<div class="fs-title">🃏 百家乐 · 真人直播桌</div>
+<button class="fs-exit" id="fsBaccaratSfx">🔊</button>
+</div>
+<div class="fs-body"><div class="bac-root" id="bacRoot"></div></div>
+</div>
+
 <div class="fullscreen-game" id="fsPilot" hidden>
 <div class="fs-top">
 <button class="fs-exit" id="fsPilotExit">← 退出</button>
@@ -1594,6 +1687,21 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <button class="fs-exit" id="fsRoomSfx">🔊</button>
 </div>
 <div class="fs-body"><div class="rm-root" id="roomRoot"></div></div>
+</div>
+
+
+<button id="venueBall" hidden aria-label="场馆钱包"><span class="vb-name" id="venueBallName">场馆</span><span class="vb-bal" id="venueBallBal">¥0.00</span></button>
+<div id="venuePanel" hidden>
+<h4><span id="venuePanelTitle">场馆钱包</span><button class="vp-x" id="venuePanelClose">✕</button></h4>
+<div class="vp-rows">
+<div>场馆余额<b id="vpVenueBal">¥0.00</b></div>
+<div>主余额<b id="vpMainBal">¥0.00</b></div>
+<div>总资产<b id="vpTotalBal">¥0.00</b></div>
+</div>
+<div class="vp-row"><button class="vp-btn vp-sec" id="vpRefresh" style="flex:1">↻ 刷新</button><button class="vp-btn" id="vpTransferAll" style="flex:1">全部转入</button></div>
+<div class="vp-row"><input id="vpAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="自定义转入金额（元）"><button class="vp-btn" id="vpTransferCustom">转入</button></div>
+<button class="vp-btn vp-exit" id="vpExit">退出场馆（全额转回主账户）</button>
+<div class="vp-note">普通「← 退出」只离开游戏，余额保留在本场馆；只有这里「退出场馆」才全额转回主账户。有未结算投注时服务器可能阻止退出。</div>
 </div>
 
 <script>
@@ -2191,7 +2299,232 @@ window.AnimFX=AnimFX;
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0,vip:null};
+var ServerState={loaded:false,authenticated:false,user:null,wallets:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0,vip:null};
+
+/* ================= 场馆制钱包 =================
+   主余额 user.balanceCents；各场馆余额 wallets.venues[key].balanceCents；
+   游戏响应顶层 balanceCents = 当前场馆余额。进游戏前 POST /api/venue enter
+   把主余额全额转入该场馆；普通退出保留场馆余额，悬浮球退出才全额转回。 */
+var VENUE_DEFS={
+ cjb:{name:"CJB电子",short:"CJB"},
+ live:{name:"真人视讯",short:"真人"},
+ qipai:{name:"棋牌游戏",short:"棋牌"},
+ lottery:{name:"彩票游戏",short:"彩票"},
+ pilot:{name:"CG飞行员",short:"飞行员"}
+};
+var VENUE_KEYS=["cjb","live","qipai","lottery","pilot"];
+var VenueState={current:null,busy:false,panelOpen:false,pendingReq:{}};
+var VENUE_FS_IDS=["fsGame","fs28","fsCard","fsDT","fsBaccarat","fsPilot","fsSX","fsRoom"];
+function venueAnyFsOpen(){
+ return VENUE_FS_IDS.some(function(id){var el=$(id);return el&&!el.hidden;});
+}
+function normalizeWallets(w){
+ if(!w||typeof w!=="object")return null;
+ var venues={};
+ VENUE_KEYS.forEach(function(k){
+  var v=(w.venues&&w.venues[k])||{};
+  venues[k]={name:v.name||VENUE_DEFS[k].name,balanceCents:Number(v.balanceCents||0)};
+ });
+ var main=w.mainCents!==undefined?Number(w.mainCents||0)
+  :(ServerState.user?Number(ServerState.user.balanceCents||0):0);
+ var sum=main;VENUE_KEYS.forEach(function(k){sum+=venues[k].balanceCents;});
+ return {mainCents:main,totalCents:w.totalCents!==undefined?Number(w.totalCents||0):sum,venues:venues};
+}
+function mainBalanceCents(){
+ if(ServerState.wallets)return Number(ServerState.wallets.mainCents||0);
+ return ServerState.user?Number(ServerState.user.balanceCents||0):0;
+}
+function venueBalanceCents(key){
+ if(ServerState.wallets&&ServerState.wallets.venues[key])
+  return Number(ServerState.wallets.venues[key].balanceCents||0);
+ /* 旧状态无 wallets 时回退主余额，避免游戏内显示 0 */
+ return ServerState.user?Number(ServerState.user.balanceCents||0):0;
+}
+function totalBalanceCents(){
+ if(ServerState.wallets)return Number(ServerState.wallets.totalCents||0);
+ return ServerState.user?Number(ServerState.user.balanceCents||0):0;
+}
+function fmtCents(c){return fmtY(Number(c||0)/100);}
+function fmtCentsCompact(c){
+ var y=Number(c||0)/100;
+ if(Math.abs(y)>=100000)return "¥"+(Math.round(y/1000)/10)+"万";
+ if(Math.abs(y)>=10000)return "¥"+(Math.round(y/100)/100)+"万";
+ return "¥"+y.toFixed(2);
+}
+function applyWalletsFromData(data){
+ if(!data||typeof data!=="object")return;
+ var changed=false;
+ if(data.wallets){
+  var nw=normalizeWallets(data.wallets);
+  if(nw){ServerState.wallets=nw;changed=true;}
+ }
+ var vkey=data.venue&&VENUE_DEFS[data.venue]?data.venue:null;
+ if(!vkey&&data.balanceCents!==undefined&&VenueState.current&&venueAnyFsOpen())
+  vkey=VenueState.current; /* 游戏响应 balanceCents=场馆余额 */
+ if(vkey&&data.balanceCents!==undefined&&ServerState.wallets){
+  ServerState.wallets.venues[vkey].balanceCents=Number(data.balanceCents||0);
+  var sum=Number(ServerState.wallets.mainCents||0);
+  VENUE_KEYS.forEach(function(k){sum+=Number(ServerState.wallets.venues[k].balanceCents||0);});
+  ServerState.wallets.totalCents=sum;
+  changed=true;
+ }
+ if(changed)renderWalletBreakdown();
+}
+function renderWalletBreakdown(){
+ var main=mainBalanceCents(),total=totalBalanceCents();
+ var parts=VENUE_KEYS.map(function(k){
+  return VENUE_DEFS[k].name+" "+fmtCents(ServerState.wallets?venueBalanceCents(k):0);
+ });
+ var home=$("homeWalletSplit");
+ if(home)home.textContent="总资产 "+fmtCents(total)+" · "+parts.join(" · ");
+ var mine=$("mineWalletSplit");
+ if(mine)mine.innerHTML="<b>主余额 "+esc(fmtCents(main))+"</b> · 总资产 <b>"+esc(fmtCents(total))+"</b><br>"+esc(parts.join(" · "));
+ document.querySelectorAll("[data-venue-balance]").forEach(function(el){
+  var k=el.getAttribute("data-venue-balance");
+  el.textContent="场馆余额 "+fmtCents(ServerState.wallets?venueBalanceCents(k):0);
+ });
+ updateVenueBall();
+}
+function updateVenueBall(){
+ var ball=$("venueBall"),panel=$("venuePanel");
+ if(!ball)return;
+ var show=!!(VenueState.current&&venueAnyFsOpen()&&isLoggedIn());
+ ball.hidden=!show;
+ if(!show){if(panel)panel.hidden=true;VenueState.panelOpen=false;return;}
+ var key=VenueState.current;
+ $("venueBallName").textContent=VENUE_DEFS[key].short;
+ $("venueBallBal").textContent=fmtCentsCompact(venueBalanceCents(key));
+ $("venuePanelTitle").textContent=VENUE_DEFS[key].name+" · 场馆钱包";
+ $("vpVenueBal").textContent=fmtCents(venueBalanceCents(key));
+ $("vpMainBal").textContent=fmtCents(mainBalanceCents());
+ $("vpTotalBal").textContent=fmtCents(totalBalanceCents());
+ if(panel)panel.hidden=!VenueState.panelOpen;
+}
+function venueRefreshGamePaint(){
+ try{if(window.Game&&Game.syncServerState)Game.syncServerState(ServerState.user);}catch(e){}
+ try{if(typeof DT!=="undefined"&&DT.open&&typeof dtPaint==="function")dtPaint();}catch(e){}
+ try{if(typeof BAC!=="undefined"&&BAC.open&&typeof bacPaint==="function")bacPaint();}catch(e){}
+ try{if(typeof PL!=="undefined"&&PL.open&&typeof plPaint==="function")plPaint();}catch(e){}
+ try{if(typeof SX!=="undefined"&&SX.open&&typeof sxPaint==="function")sxPaint();}catch(e){}
+ try{if(window.G28&&G28.booted)g28RenderBets();}catch(e){}
+ try{if(window.CardGames&&CardGames.booted)CardGames.render();}catch(e){}
+ try{if(!$("fsRoom").hidden&&typeof RoomUI!=="undefined"&&!RoomUI.roomId&&typeof renderRoomLobby==="function"&&RoomUI.lobby)renderRoomLobby();}catch(e){}
+}
+function venueRequestId(action,venue,amountCents){
+ var key=action+"|"+venue+"|"+(amountCents===undefined?"":amountCents);
+ if(!VenueState.pendingReq[key])VenueState.pendingReq[key]=newRequestId();
+ return {key:key,id:VenueState.pendingReq[key]};
+}
+async function venueApi(action,venue,amountCents){
+ var rq=venueRequestId(action,venue,amountCents);
+ var payload={action:action,venue:venue,requestId:rq.id};
+ if(amountCents!==undefined)payload.amountCents=amountCents;
+ try{
+  var data=await apiRequest("/api/venue",{method:"POST",
+   headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  delete VenueState.pendingReq[rq.key];
+  if(data.user){ServerState.authenticated=true;ServerState.user=data.user;}
+  applyWalletsFromData(data);
+  if(data.venue&&VENUE_DEFS[data.venue]&&action!=="exit")VenueState.current=data.venue;
+  syncOuter();venueRefreshGamePaint();updateVenueBall();
+  return data;
+ }catch(e){
+  /* 明确业务错误清幂等号；网络/超时保留，同号重试不重复转账 */
+  if(e.code&&e.code!=="NETWORK"&&e.code!=="TIMEOUT"&&e.code!=="SERVER_ERROR")
+   delete VenueState.pendingReq[rq.key];
+  throw e;
+ }
+}
+/* 进入任一游戏前：enter 全额转入；同场馆且游戏页已打开则不重复 enter。
+   未登录走原 requireLogin 提示，不调接口；余额 0 也可进；失败不打开。 */
+async function enterVenueGame(venue,openFn){
+ if(!requireLogin())return false;
+ if(VenueState.busy)return false;
+ if(VenueState.current===venue&&venueAnyFsOpen()){
+  openFn();updateVenueBall();return true;
+ }
+ VenueState.busy=true;
+ try{
+  await venueApi("enter",venue);
+  VenueState.current=venue;
+  openFn();
+  syncOuter();updateVenueBall();
+  return true;
+ }catch(e){
+  if(e.code==="UNAUTHORIZED"){
+   ServerState.authenticated=false;ServerState.user=null;ServerState.wallets=null;syncOuter();openRegister();
+  }else toast("进入"+VENUE_DEFS[venue].name+"失败",e.message||"请稍后再试",3000);
+  return false;
+ }finally{VenueState.busy=false;}
+}
+function closeCurrentVenueGame(){
+ if(!$("fsGame").hidden)exitGame();
+ else if(!$("fs28").hidden)exit28Game();
+ else if(!$("fsCard").hidden)exitCardGame();
+ else if(!$("fsDT").hidden)exitDragonTigerLive();
+ else if($("fsBaccarat")&&!$("fsBaccarat").hidden)exitBaccaratLive();
+ else if(!$("fsPilot").hidden)exitPilot();
+ else if(!$("fsSX").hidden)exitShannxi28();
+ else if(!$("fsRoom").hidden)exitRoom();
+}
+async function venueBallAction(kind){
+ if(VenueState.busy||!VenueState.current)return;
+ var venue=VenueState.current;
+ if(kind==="transferCustom"||kind==="transferAll"){
+  var amountCents;
+  if(kind==="transferAll"){
+   amountCents=mainBalanceCents();
+   if(amountCents<=0){toast("主余额为 ¥0","没有可转入的金额");return;}
+  }else{
+   var yuan=Number(($("vpAmount")||{}).value);
+   if(!isFinite(yuan)||yuan<=0){toast("请输入转入金额","整元或带小数均可");return;}
+   amountCents=Math.round(yuan*100);
+   if(amountCents>mainBalanceCents()){toast("超过主余额","主余额 "+fmtCents(mainBalanceCents()));return;}
+  }
+  VenueState.busy=true;venuePanelBusy(true);
+  try{
+   await venueApi("transferIn",venue,amountCents);
+   toast("已转入"+VENUE_DEFS[venue].name,fmtCents(amountCents)+" · 场馆余额 "+fmtCents(venueBalanceCents(venue)));
+   var inp=$("vpAmount");if(inp)inp.value="";
+  }catch(e){toast("转入失败",e.message||"请稍后再试",3000);}
+  finally{VenueState.busy=false;venuePanelBusy(false);updateVenueBall();}
+  return;
+ }
+ VenueState.busy=true;venuePanelBusy(true);
+ try{
+  if(kind==="refresh"){
+   await venueApi("refresh",venue);
+   toast("已刷新",VENUE_DEFS[venue].name+"余额 "+fmtCents(venueBalanceCents(venue)));
+  }else if(kind==="exit"){
+   await venueApi("exit",venue);
+   VenueState.current=null;VenueState.panelOpen=false;
+   closeCurrentVenueGame();
+   showTab("home");
+   syncOuter();updateVenueBall();
+   toast("已退出场馆","余额已全额转回主账户 · 主余额 "+fmtCents(mainBalanceCents()),2600);
+  }
+ }catch(e){
+  /* 被阻止（未结算投注等）：显示服务器原因，留在游戏内 */
+  toast(kind==="exit"?"暂时不能退出场馆":"刷新失败",e.message||"请稍后再试",3200);
+ }finally{VenueState.busy=false;venuePanelBusy(false);updateVenueBall();}
+}
+function venuePanelBusy(busy){
+ ["vpRefresh","vpTransferAll","vpTransferCustom","vpExit"].forEach(function(id){
+  var el=$(id);if(el)el.disabled=!!busy;
+ });
+}
+function venueBallInit(){
+ var ball=$("venueBall");if(!ball||ball._venueBound)return;ball._venueBound=true;
+ ball.onclick=function(){
+  VenueState.panelOpen=!VenueState.panelOpen;updateVenueBall();
+ };
+ $("venuePanelClose").onclick=function(){VenueState.panelOpen=false;updateVenueBall();};
+ $("vpRefresh").onclick=function(){venueBallAction("refresh");};
+ $("vpTransferAll").onclick=function(){venueBallAction("transferAll");};
+ $("vpTransferCustom").onclick=function(){venueBallAction("transferCustom");};
+ $("vpExit").onclick=function(){venueBallAction("exit");};
+}
+
 var rtLastFullApplyAt=0; /* 最近一次完整状态/结算应用时刻，防旧 lite 快照覆盖新余额 */
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
@@ -2231,6 +2564,7 @@ async function apiRequest(path,opts){
     用往返中点估 offset 并 EMA 平滑，倒计时本地 rAF/100ms 刷新，
     不再被轮询到达时刻顶着跳。只影响本地显示，结算口径不变。 */
  if(data&&data.serverNow&&typeof srvClockSync==="function")srvClockSync(data.serverNow,sentAt,Date.now());
+ if(data&&data.ok===true&&typeof applyWalletsFromData==="function")applyWalletsFromData(data);
  if(!res.ok||!data||data.ok!==true){
  var err=new Error((data&&data.message)||"服务器暂时不可用，请稍后再试");
  err.code=(data&&data.code)||("HTTP_"+res.status);
@@ -2261,6 +2595,8 @@ function applyServerState(data){
  if(Object.prototype.hasOwnProperty.call(data,"referral"))ServerState.referral=data.referral||null;
  if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
  if(data.vip!==undefined)ServerState.vip=data.vip||null;
+ if(data.wallets)ServerState.wallets=normalizeWallets(data.wallets);
+ if(data.authenticated===false&&!data.user){ServerState.wallets=null;VenueState.current=null;}
  ServerState.loaded=true;
  syncOuter();
 }
@@ -2319,7 +2655,8 @@ function openBindCg(){
  };
 }
 function getBalanceValue(){
- return ServerState.user?Number(ServerState.user.balanceCents||0)/100:0;
+ if(VenueState.current&&venueAnyFsOpen())return venueBalanceCents(VenueState.current)/100;
+ return mainBalanceCents()/100;
 }
 function setBalanceValue(){
  // 兼容旧调用：余额只能由服务器修改，这里只刷新显示。
@@ -2379,8 +2716,9 @@ function syncOuter(){
  if($("mineJoined")){var days=user&&user.createdAt?Math.max(0,Math.floor((Date.now()-new Date(user.createdAt).getTime())/86400000)):0;$("mineJoined").textContent="已加入 SSS娱乐 "+days+" 天";}
  if($("mineUidCg"))$("mineUidCg").textContent="UID："+(user&&user.uid?user.uid:"—")+" · CG："+(user&&user.cgAddress?user.cgAddress+(user.cgInvalid?"（非 19 位，请重新绑定）":""):"未绑定");
  if($("openRegisterText"))$("openRegisterText").textContent=user?"切换账号 / 重新登录":"注册 / 登录";
- var bal=getBalanceValue();
- $("homeBalance").textContent=fmtY(bal);$("mineBalance").textContent=fmtY(bal);
+ $("homeBalance").textContent=fmtCents(mainBalanceCents());
+ $("mineBalance").textContent=fmtCents(totalBalanceCents());
+ renderWalletBreakdown();
  if(window.Game&&Game.syncServerState)Game.syncServerState(user);
  else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
  if(window.G28&&G28.booted)g28RenderBets();
@@ -2831,6 +3169,7 @@ function rtApplyLite(data){
   var before=ServerState.user?Number(ServerState.user.balanceCents||0):null;
   ServerState.authenticated=true;
   ServerState.user=data.user;
+  if(data.wallets)ServerState.wallets=normalizeWallets(data.wallets);
   if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
  if(data.vip!==undefined)ServerState.vip=data.vip||null;
   syncOuter();
@@ -3023,6 +3362,17 @@ var REELS=6;
 var GILD_RATE=0.12,FREE_GILD_RATE=0.38;
 var BET_LEVELS=[100,200,500,1000,2000,5000,10000];
 var S={mode:"nr",cfg:CONFIG.nr,bet:100,busy:false,turbo:false,auto:0,autoTimer:null,freeLeft:0,balance:0,freeWinAcc:0,barrel:2,booted:false,lastMode:null};
+/* 加速口径：turbo 只加快转轴旋转/停轴（spin）；消除 pop/clear、掉落 drop、
+   连锁 step、倍数 reveal、赢分计数一律普通速度，cascade 不引用 turbo。 */
+var SLOT_SPEED={
+ spin:{
+  normal:{perCol:150,base:480,tickMs:55,stopDoneWait:90},
+  turbo:{perCol:85,base:260,tickMs:35,stopDoneWait:40}
+ },
+ cascade:{popDur:".48s",clearDur:".32s",dropWait:430,stepWinWait:260,stepWait:100,clearWait:320,
+  multiplierStagger:170,multiplierBaseWait:480,countUpDur:420,nextSpinWait:150}
+};
+function slotSpinSpeed(){return S.turbo?SLOT_SPEED.spin.turbo:SLOT_SPEED.spin.normal;}
 
 function freeStateOf(user){
  if(!user)return{left:0,bet:0,win:0};
@@ -3127,7 +3477,7 @@ function updateBarrels(){
  if(S.mode==="nr"&&S.cfg.barrel){[2,6,12,40].forEach(function(v){var d=document.createElement("div");d.className="g-barrel";if(S.freeLeft>0&&S.barrel===v)d.classList.add("hit");d.textContent="x"+v;host.appendChild(d);});}
 }
 function paint(){
- if(ServerState.user)S.balance=Number(ServerState.user.balanceCents||0);
+ if(ServerState.user&&!S.busy)S.balance=venueBalanceCents("cjb");
  $n("gBalance").textContent=(S.balance/100).toFixed(2);
  $n("gBet").textContent=(S.bet/100).toFixed(2);
  $n("gWin").textContent="0.00";
@@ -3149,12 +3499,13 @@ function updateFreeBar(){
 function gToast(main,sub,ms){var t=$n("gToast");t.innerHTML=esc(main)+(sub?'<span class="sub">'+esc(sub)+'</span>':"");t.hidden=false;clearTimeout(gToast._t);gToast._t=setTimeout(function(){t.hidden=true;},ms||1600);}
 function updateAnimSpeed(){
  var root=$n("gameRoot");
- if(S.turbo){root.style.setProperty("--pop-dur",".3s");root.style.setProperty("--clear-dur",".2s");}
- else{root.style.setProperty("--pop-dur",".48s");root.style.setProperty("--clear-dur",".32s");}
+ /* pop/clear 属 cascade：加速开关不改变，恒普通速度 */
+ root.style.setProperty("--pop-dur",SLOT_SPEED.cascade.popDur);
+ root.style.setProperty("--clear-dur",SLOT_SPEED.cascade.clearDur);
 }
 
 function spinReels(finalGrid,finalGold,done){
- var perCol=AnimFX.reduced?8:(S.turbo?85:150),base=AnimFX.reduced?30:(S.turbo?260:480),tickMs=S.turbo?35:55;
+ var _sp=slotSpinSpeed(),perCol=AnimFX.reduced?8:_sp.perCol,base=AnimFX.reduced?30:_sp.base,tickMs=_sp.tickMs;
  var weights=[];
  for(var c0=0;c0<REELS;c0++)weights.push(weightsForCol(c0,true));
  var scCum=[],scRun=0;
@@ -3179,7 +3530,7 @@ function spinReels(finalGrid,finalGold,done){
  if(scCum[c].soFar>=2&&c<REELS-1&&!S.turbo){
   for(var ac=c+1;ac<REELS;ac++)reelEls[ac].classList.add("anticipation");
  }
- if(c===REELS-1){setTimeout(done,AnimFX.reduced?0:(S.turbo?40:90));return;}
+ if(c===REELS-1){setTimeout(done,AnimFX.reduced?0:_sp.stopDoneWait);return;}
  }else{
  allDone=false;
  if(elapsed-lastTick[c]>=tickMs){
@@ -3209,7 +3560,7 @@ function playFrames(frames,done){
  if(hasPop&&window.SFX)SFX.drop(f.popped.length);
  if(hasPop){
  $n("gBanner").textContent="掉落中…";
- setTimeout(afterDrop,AnimFX.reduced?0:(S.turbo?260:430));
+ setTimeout(afterDrop,AnimFX.reduced?0:SLOT_SPEED.cascade.dropWait);
  } else afterDrop();
  function afterDrop(){
  highlight(f.wins,f.grid);
@@ -3219,13 +3570,13 @@ function playFrames(frames,done){
  :(f.wins.length?("中奖 ¥ "+(f.winCents/100).toFixed(2)+" · 倍率 x"+f.mult):("未中奖 · 倍率 x"+f.mult));
  updateMultBar(f.mult);
  if(S.mode==="nr")updateBarrels();
- var delay=AnimFX.reduced?0:((f.wins&&f.wins.length)?(S.turbo?140:260):(S.turbo?60:100));
+ var delay=AnimFX.reduced?0:((f.wins&&f.wins.length)?SLOT_SPEED.cascade.stepWinWait:SLOT_SPEED.cascade.stepWait);
  setTimeout(function(){
  if(i<frames.length-1){
  var burstDone=false;
  for(var c=0;c<REELS;c++)for(var r=0;r<rowsOf(c);r++){var el=CELLS[c][r].firstChild;if(el&&el.classList.contains("win")){CELLS[c][r].classList.add("clearing");if(!burstDone){AnimFX.burst(CELLS[c][r],16);burstDone=true;}}}
  if(window.SFX){var clearCells=0;f.wins.forEach(function(w){clearCells+=w.cells.length;});SFX.clear(i,clearCells);}
- setTimeout(function(){clearAnimClasses();i++;step();},AnimFX.reduced?0:(S.turbo?200:320));
+ setTimeout(function(){clearAnimClasses();i++;step();},AnimFX.reduced?0:SLOT_SPEED.cascade.clearWait);
  } else {i++;step();}
  },delay);
  }
@@ -3236,7 +3587,7 @@ function stopAuto(){S.auto=0;clearTimeout(S.autoTimer);$n("gAutoN").textContent=
 function cycleAuto(){var seq=[0,10,25,50,100];var i=seq.indexOf(S.auto);var n=seq[(i+1)%seq.length];if(n===0){stopAuto();return;}S.auto=n;$n("gAutoN").textContent=n;$n("gAuto").classList.add("on");if(!S.busy)doSpin();}
 function scheduleNext(delayMs){
  // delayMs：大奖庆祝期间传入，自动/免费旋转等庆祝播完再继续
- var wait=Math.max(S.turbo?60:150,delayMs||0); /* 自动衔接无空档；大奖庆祝 delayMs 仍优先 */
+ var wait=Math.max(SLOT_SPEED.cascade.nextSpinWait,delayMs||0); /* 自动衔接普通间隔；大奖庆祝 delayMs 仍优先 */
  if(S.cfg.freeEnabled&&S.freeLeft>0){S.autoTimer=setTimeout(doSpin,wait);return;}
  if(S.auto>0){S.auto--;$n("gAutoN").textContent=S.auto;S.autoTimer=setTimeout(doSpin,wait);}
 }
@@ -3303,7 +3654,7 @@ function showSummary(amount){
 function countUpWin(cents){
  var el=$n("gWin");
  if(cents<=0){el.textContent="0.00";return;}
- var start=performance.now(),dur=AnimFX.reduced?1:(S.turbo?220:420);
+ var start=performance.now(),dur=AnimFX.reduced?1:SLOT_SPEED.cascade.countUpDur;
  function tick(now){
  var k=Math.min(1,(now-start)/dur);
  var eased=1-Math.pow(1-k,3);
@@ -3358,7 +3709,7 @@ function startWaitingReels(){
  }
  }
  tick();
- return setInterval(tick,S.turbo?35:55);
+ return setInterval(tick,slotSpinSpeed().tickMs);
 }
 async function doSpin(){
  if(S.busy)return;
@@ -3481,10 +3832,10 @@ async function doSpin(){
  var cell=CELLS[m.col]&&CELLS[m.col][m.row];
  if(cell){var b=document.createElement("div");b.className="mf-mult-badge";b.textContent="x"+m.value;cell.appendChild(b);}
  if(window.SFX&&SFX.mafiaGun)SFX.mafiaGun(i);
- },i*170);
+ },i*SLOT_SPEED.cascade.multiplierStagger);
  });
  $n("gBanner").textContent="🎩 粘性百搭倍数 x"+res.multiplierTotal+" · 总赢翻倍结算";
- setTimeout(finishSpin,S.turbo?380:480+res.multipliers.length*170);
+ setTimeout(finishSpin,SLOT_SPEED.cascade.multiplierBaseWait+res.multipliers.length*SLOT_SPEED.cascade.multiplierStagger);
  }else finishSpin();
  });
  });
@@ -3722,7 +4073,7 @@ function boot(mode){
  $n("gMultbar").hidden=(mode!=="mj");
  $n("gBuy").hidden=!S.cfg.buyFree;
  if(ServerState.user){
- S.balance=Number(ServerState.user.balanceCents||0);
+ S.balance=venueBalanceCents("cjb");
  syncFreeFromUser(ServerState.user);
  }
  buildMultbar();
@@ -3746,7 +4097,7 @@ root.Game={
  syncBalance:function(cents){S.balance=cents;if(S.booted)paint();},
  syncServerState:function(user){
  if(user){
- S.balance=Number(user.balanceCents||0);
+ if(!S.busy)S.balance=venueBalanceCents("cjb");
  syncFreeFromUser(user);
  }else{
  S.balance=0;S.freeLeft=0;S.freeWinAcc=0;
@@ -4579,7 +4930,7 @@ function dtComputeView(d,pending,cancels){
    myTotals[z.key]=Number((d.myTotals||{})[z.key]||0);
    counts[z.key]=Number((d.counts||{})[z.key]||0)+Number((d.displayCounts||{})[z.key]||0);
   });
-  balanceCents=d.user?Number(d.user.balanceCents||0):0;
+  balanceCents=ServerState.wallets?venueBalanceCents("live"):(d.balanceCents!==undefined?Number(d.balanceCents||0):(d.user?Number(d.user.balanceCents||0):0));
  }
  var serverBets={};
  ((d&&d.myBets)||[]).forEach(function(b){serverBets[b.id]=b;});
@@ -5116,7 +5467,7 @@ function dtAnimate(){
   var cyc=Number(d.cycleStartedAt),nowMs=dtNow(),bKey="";
   if(nowMs>=cyc+30000)bKey=d.roundNo+":next";
   else if(off>=23400&&!d.cards)bKey=d.roundNo+":reveal";
-  else if(off>=15000&&d.phase==="betting")bKey=d.roundNo+":seal";
+  else if(off>=15000&&bacNormPhase(d.phase)==="betting")bKey=d.roundNo+":seal";
   if(bKey&&DT.boundaryPollKey!==bKey){
    DT.boundaryPollKey=bKey;
    clearTimeout(DT.pollTimer);
@@ -5154,6 +5505,628 @@ function exitDragonTigerLive(){
  syncOuter();
  refreshServerState(false);
 }
+
+
+/* ================= 百家乐真人直播桌（24小时全球同桌） =================
+   与龙虎斗同属真人视讯场馆：下注15s → 发牌10s → 结算5s，服务器时钟同步。
+   复用龙虎照片级手图/牌图：闲1→庄1→闲2→庄2 发牌翻牌，补牌第三张随后发/翻。
+   接口 POST /api/baccarat {action:'state'|'bet'|'cancel'|'cancelAll',
+   zone:'player|banker|tie|playerPair|bankerPair',amountCents,requestId}
+   返回 {ok,phase,roundNo,countdownMs,balanceCents(live场馆),wallets,myBets,
+   totals,roadmap,cards:{player[],banker[],points,outcome}}（cards 开牌阶段才有）。 */
+var BAC={open:false,chip:10,chipSource:"std",customChip:0,data:null,pollTimer:null,raf:0,
+ pending:{},stack:[],prevBets:null,cardKey:"",roadKey:"",btnSig:"",anchor:null,
+ soundRound:-1,soundFlags:{},boundaryKey:"",els:null};
+try{
+ BAC.customChip=parseInt(localStorage.getItem("SSS_BAC_CUSTOM_CHIP")||"0",10)||0;
+ var bacSavedChip=parseInt(localStorage.getItem("SSS_BAC_CHIP")||"10",10);
+ if(bacSavedChip>0)BAC.chip=bacSavedChip;
+ if(localStorage.getItem("SSS_BAC_CHIP_SOURCE")==="custom"&&BAC.customChip>0){BAC.chip=BAC.customChip;BAC.chipSource="custom";}
+}catch(e){}
+var BAC_ZONES=[
+ {key:"player",name:"闲",odds:"×2.00"},
+ {key:"banker",name:"庄",odds:"×1.95"},
+ {key:"tie",name:"和",odds:"×8.00"},
+ {key:"playerPair",name:"闲对",odds:"×11.00",pair:true},
+ {key:"bankerPair",name:"庄对",odds:"×11.00",pair:true}
+];
+/* 30s 周期内时刻：发牌/翻牌（闲1 庄1 闲2 庄2，闲补，庄补） */
+var BAC_DEAL_AT={player:[15200,17600,22000],banker:[16400,18800,23000]};
+var BAC_FLIP_AT={player:[19800,21000,22600],banker:[20400,21600,23600]};
+var BAC_BANNER_AT=24200;
+var BAC_HAND_L=[[0,-3,-41,-4,1],[14900,-3,-40,-4,1],[15600,11,-33,4,1.02],[16400,-2,-38,-2,1],
+ [17300,-3,-40,-4,1],[18000,13,-31,5,1.02],[18800,-2,-38,-2,1],[19700,5,-29,2,1.02],
+ [21600,6,-28,3,1.03],[22100,12,-32,5,1.02],[22800,-2,-38,-2,1],[24400,-3,-41,-4,1],[30000,-3,-41,-4,1]];
+var BAC_HAND_R=[[0,-3,-41,-4,1],[16100,-3,-40,-4,1],[16800,11,-33,4,1.02],[17600,-2,-38,-2,1],
+ [18500,-3,-40,-4,1],[19200,13,-31,5,1.02],[20000,-2,-38,-2,1],[20300,5,-29,2,1.02],
+ [22800,6,-28,3,1.03],[23200,12,-32,5,1.02],[23900,-2,-38,-2,1],[24800,-3,-41,-4,1],[30000,-3,-41,-4,1]];
+var BAC_POSE_TRACK=[[0,0],[19600,0],[20200,1],[24000,1],[24600,0],[30000,0]];
+function bacPose(off){
+ for(var i=1;i<BAC_POSE_TRACK.length;i++){
+  if(off<=BAC_POSE_TRACK[i][0]){
+   var a=BAC_POSE_TRACK[i-1],b=BAC_POSE_TRACK[i];
+   return a[1]+(b[1]-a[1])*dtEase((off-a[0])/Math.max(1,b[0]-a[0]));
+  }
+ }
+ return 0;
+}
+function bacOffset(){
+ var d=BAC.data;if(!d)return 0;
+ if(d.cycleStartedAt)return Math.max(0,Math.min(29999,srvNow()-Number(d.cycleStartedAt)));
+ var a=BAC.anchor;
+ if(!a){var np=bacNormPhase(d.phase);return np==="opening"?15000:np==="settling"?25000:0;}
+ var remain=Math.max(0,a.endsAt-Date.now());
+ var off=a.phase==="betting"?15000-remain:a.phase==="opening"?25000-remain:30000-remain;
+ return Math.max(0,Math.min(29999,off));
+}
+function bacPhaseOf(off){return off<15000?"betting":off<25000?"opening":"settling";}
+function bacNormPhase(p){
+ p=String(p||"").toLowerCase();
+ if(p==="betting"||p==="bet"||p==="wagering")return "betting";
+ if(p==="opening"||p==="dealing"||p==="deal"||p==="reveal"||p==="revealing")return "opening";
+ if(p==="settling"||p==="settle"||p==="settled"||p==="result")return "settling";
+ return p;
+}
+function bacNormOutcome(o){
+ o=String(o||"");
+ if(o==="player"||o==="playerWin"||o==="player_win")return "player";
+ if(o==="banker"||o==="bankerWin"||o==="banker_win")return "banker";
+ if(o==="tie"||o==="draw")return "tie";
+ return o||null;
+}
+function bacNormCard(card){
+ if(!card)return null;
+ if(typeof card==="string"){
+  var m=card.match(/^(10|[A2-9JQK])\s*([♠♥♦♣])?/i);
+  if(!m)return null;
+  card={label:m[1].toUpperCase(),suitLabel:m[2]||"♠"};
+ }
+ var label=String(card.label||card.rankLabel||card.value||"");
+ var rank=Number(card.rank||0);
+ if(!rank){
+  rank=label==="A"?1:label==="J"?11:label==="Q"?12:label==="K"?13:parseInt(label,10)||0;
+ }
+ if(!label)label=rank===1?"A":rank===11?"J":rank===12?"Q":rank===13?"K":String(rank);
+ var suit=card.suitLabel||card.suit||"♠";
+ var suitMap={spade:"♠",spades:"♠",heart:"♥",hearts:"♥",diamond:"♦",diamonds:"♦",club:"♣",clubs:"♣",s:"♠",h:"♥",d:"♦",c:"♣"};
+ if(suitMap[String(suit).toLowerCase()])suit=suitMap[String(suit).toLowerCase()];
+ var color=card.color||((suit==="♥"||suit==="♦")?"red":"black");
+ return {label:label,suitLabel:suit,color:color,rank:rank};
+}
+function bacCardsData(){
+ var d=BAC.data||{},c=d.cards||{};
+ var player=(c.player||c.playerCards||d.playerCards||[]).map(bacNormCard).filter(Boolean);
+ var banker=(c.banker||c.bankerCards||d.bankerCards||[]).map(bacNormCard).filter(Boolean);
+ function pts(side,cards){
+  var v=null;
+  if(c.points&&c.points[side]!==undefined)v=c.points[side];
+  else if(c[side+"Points"]!==undefined)v=c[side+"Points"];
+  else if(c[side+"Point"]!==undefined)v=c[side+"Point"];
+  else if(d[side+"Points"]!==undefined)v=d[side+"Points"];
+  else if(d[side+"Point"]!==undefined)v=d[side+"Point"];
+  if(v!==null&&v!==undefined)return Number(v);
+  if(!cards.length)return null;
+  return cards.reduce(function(sum,card){return sum+(card.rank>=10?0:card.rank);},0)%10;
+ }
+ return {player:player,banker:banker,
+  playerPoints:pts("player",player),bankerPoints:pts("banker",banker),
+  outcome:bacNormOutcome(c.outcome||d.outcome),
+  playerPair:!!(c.playerPair||d.playerPair),bankerPair:!!(c.bankerPair||d.bankerPair)};
+}
+function bacTotalsMap(v){
+ var out={};BAC_ZONES.forEach(function(z){out[z.key]=0;});
+ if(!v)return out;
+ if(Array.isArray(v)){
+  v.forEach(function(b){
+   if(b&&out[b.zone]!==undefined&&b.status!=="cancelled")out[b.zone]+=Number(b.amountCents||0);
+  });
+ }else if(typeof v==="object"){
+  BAC_ZONES.forEach(function(z){
+   var x=v[z.key];
+   out[z.key]=Number(x&&typeof x==="object"?(x.amountCents||0):(x||0));
+  });
+ }
+ return out;
+}
+function bacView(){
+ var d=BAC.data||{};
+ var totals=bacTotalsMap(d.totals);
+ var myTotals=bacTotalsMap(d.myBets);
+ var balance=ServerState.wallets?venueBalanceCents("live")
+  :(d.balanceCents!==undefined?Number(d.balanceCents||0)
+  :(d.user?Number(d.user.balanceCents||0):venueBalanceCents("live")));
+ Object.values(BAC.pending).forEach(function(pn){
+  if(pn.cancelAfter)return;
+  balance-=Number(pn.amountCents||0);
+  if(Number(pn.roundNo)===Number(d.roundNo)){
+   totals[pn.zone]+=Number(pn.amountCents||0);
+   myTotals[pn.zone]+=Number(pn.amountCents||0);
+  }
+ });
+ var myTotal=0,tableTotal=0;
+ BAC_ZONES.forEach(function(z){myTotal+=myTotals[z.key];tableTotal+=totals[z.key];});
+ return {totals:totals,myTotals:myTotals,balanceCents:balance,myTotalCents:myTotal,tableTotalCents:tableTotal};
+}
+function bacPaintChips(){
+ var root=$("bacRoot");if(!root)return;
+ root.querySelectorAll("[data-bac-chip]").forEach(function(b){
+  b.classList.toggle("on",BAC.chipSource==="std"&&Number(b.dataset.bacChip)===BAC.chip);
+ });
+ var custom=$("bacChipCustom");
+ if(custom){
+  custom.textContent=BAC.customChip>0?dtChipLabel(BAC.customChip):"自定义";
+  custom.classList.toggle("on",BAC.chipSource==="custom");
+ }
+}
+function bacSetChip(yuan,source){
+ BAC.chip=yuan;BAC.chipSource=source;
+ try{
+  localStorage.setItem("SSS_BAC_CHIP",String(yuan));
+  localStorage.setItem("SSS_BAC_CHIP_SOURCE",source);
+  if(source==="custom")localStorage.setItem("SSS_BAC_CUSTOM_CHIP",String(yuan));
+ }catch(e){}
+ bacPaintChips();
+}
+function bacRenderShell(){
+ var root=$("bacRoot");
+ var cardHtml=function(side,i){
+  return '<div class="bac-card" id="bacCard-'+side+"-"+i+'"><div class="dt-card-inner" id="bacInner-'+side+"-"+i+'"></div></div>';
+ };
+ root.innerHTML=
+ '<div class="dt-table"><div class="dt-head"><span class="dt-live"><i></i>LIVE</span>'+
+ '<span class="dt-round" id="bacRound">第 - 局</span><span class="dt-phase" id="bacPhase">连接牌桌…</span>'+
+ '<div class="dt-ring"><svg width="44" height="44"><circle cx="22" cy="22" r="19" fill="rgba(0,0,0,.35)" stroke="rgba(255,255,255,.25)" stroke-width="4"/>'+
+ '<circle id="bacRingArc" cx="22" cy="22" r="19" fill="none" stroke="#ffd75e" stroke-width="4" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="0"/></svg><b id="bacCount">-</b></div></div>'+
+ '<div class="bac-stage" id="bacStage"><div class="dt-shoe">牌靴</div>'+
+ '<div class="bac-slot player"><span class="bac-slot-tag">🔵 闲家</span><span class="bac-slot-word">闲</span></div>'+
+ '<div class="bac-slot banker"><span class="bac-slot-tag">🔴 庄家</span><span class="bac-slot-word">庄</span></div>'+
+ '<div class="dt-vs">VS</div>'+
+ cardHtml("player",0)+cardHtml("player",1)+cardHtml("player",2)+
+ cardHtml("banker",0)+cardHtml("banker",1)+cardHtml("banker",2)+
+ '<div class="bac-points player" id="bacPointsPlayer" hidden>闲 - 点</div>'+
+ '<div class="bac-points banker" id="bacPointsBanker" hidden>庄 - 点</div>'+
+ '<div class="dt-hand dragon" id="bacHandL"><img class="dt-hand-deal" src="dt-hand-deal-l.webp" alt="" draggable="false"><img class="dt-hand-pinch" src="dt-hand-pinch-l.webp" alt="" draggable="false"></div>'+
+ '<div class="dt-hand tiger" id="bacHandR"><img class="dt-hand-deal" src="dt-hand-deal-r.webp" alt="" draggable="false"><img class="dt-hand-pinch" src="dt-hand-pinch-r.webp" alt="" draggable="false"></div>'+
+ '<div class="dt-banner" id="bacBanner" hidden></div></div></div>'+
+ '<div class="bac-roadwrap"><h5>大路</h5><div class="bac-bigroad" id="bacBigRoad"><span class="bac-road-empty">加载中…</span></div>'+
+ '<h5 style="margin-top:8px">珠盘路</h5><div class="bac-bead" id="bacBead"><span class="bac-road-empty">加载中…</span></div></div>'+
+ '<div class="dt-participants" id="bacTableInfo">本局全桌总注 ¥0 · 人数无上限</div>'+
+ '<div class="bac-bets">'+BAC_ZONES.map(function(z){
+   return '<button class="bac-bet '+z.key+(z.pair?" pair":"")+'" data-bac-bet="'+z.key+'"><span class="mine" id="bacMine-'+z.key+'" hidden></span>'+
+   '<div class="nm">'+z.name+'</div><div class="od">赔率 '+z.odds+'</div><div class="tot" id="bacTot-'+z.key+'">总注 ¥0</div></button>';
+ }).join("")+'</div>'+
+ '<div class="dt-chips" id="bacChips">'+G28_CHIPS.map(function(ch){
+   return '<button class="g28-chip" data-bac-chip="'+ch.v+'" style="background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.45),transparent 55%),'+ch.c+'">'+ch.v+'</button>';
+ }).join("")+'<button class="g28-chip dt-chip-custom" id="bacChipCustom" title="自定义筹码" style="background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.5),transparent 55%),#5e1220">自定义</button></div>'+
+ '<div class="dt-console"><div class="box"><small>真人视讯余额</small><span id="bacBalance">¥0.00</span></div>'+
+ '<div class="box"><small>本局我的下注</small><span id="bacMyTotal">¥0</span></div>'+
+ '<div class="box"><small>上局派彩</small><span id="bacLastPay">¥0</span></div></div>'+
+ '<div class="dt-actions"><button id="bacRepeat">重复上局</button><button id="bacDouble">双倍 ×2</button>'+
+ '<button id="bacUndo">撤销一注</button><button id="bacClear">清空本局</button></div>'+
+ '<div class="dt-rules">24 小时全球同桌 · 每局 30 秒（下注 15 秒 / 发牌 10 秒 / 结算 5 秒）<br>'+
+ '标准补牌规则 · 庄 ×1.95 / 闲 ×2.00 / 和 ×8.00 / 闲对庄对 ×11.00（含本金），开和庄/闲注退本金<br>'+
+ '点「自定义」筹码可设任意整元金额；连点下注即时生效</div>';
+ BAC.els={count:$("bacCount"),arc:$("bacRingArc"),phase:$("bacPhase"),banner:$("bacBanner"),
+  handL:$("bacHandL"),handR:$("bacHandR"),
+  betBtns:Array.prototype.slice.call(root.querySelectorAll("[data-bac-bet]")),
+  undo:$("bacUndo"),clear:$("bacClear"),repeat:$("bacRepeat"),double:$("bacDouble")};
+ BAC.cardKey="";BAC.roadKey="";BAC.btnSig="";
+ pressAll(root,"[data-bac-bet]",function(btn){bacPlaceBet(btn.dataset.bacBet,BAC.chip);});
+ pressAll(root,"[data-bac-chip]",function(btn){
+  bacSetChip(Number(btn.dataset.bacChip),"std");
+  if(window.SFX)SFX.betChange(true);
+ });
+ $("bacChipCustom").onclick=bacOpenCustomChip;
+ bindPress($("bacUndo"),function(){bacUndo();});
+ bindPress($("bacClear"),function(){bacClear();});
+ bindPress($("bacRepeat"),function(){bacRepeat();});
+ bindPress($("bacDouble"),function(){bacDouble();});
+ bacPaintChips();
+}
+function bacOpenCustomChip(){
+ if(!requireLogin())return;
+ var view=bacView();
+ var maxYuan=Math.max(0,Math.floor(view.balanceCents/100));
+ openSheet("自定义筹码",
+  '<div class="dt-pad-display"><span>¥</span><input id="bacPadInput" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="输入金额" value="'+(BAC.customChip>0?BAC.customChip:"")+'"></div>'+
+  '<div class="dt-pad-quick">'+[100,500,1000,5000].map(function(v){return '<button data-bac-pad-quick="'+v+'">¥'+v+'</button>';}).join("")+
+  '<button data-bac-pad-quick="'+maxYuan+'">MAX</button></div>'+
+  '<p class="dt-pad-err" id="bacPadErr"></p>'+
+  '<button class="dt-pad-confirm" id="bacPadConfirm">确定 · 用这个筹码下注</button>');
+ var input=$("bacPadInput");
+ document.querySelectorAll("[data-bac-pad-quick]").forEach(function(btn){btn.onclick=function(){
+  input.value=btn.dataset.bacPadQuick;$("bacPadErr").textContent="";
+ };});
+ $("bacPadConfirm").onclick=function(){
+  var check=dtValidateCustomAmount(input.value,bacView().balanceCents,100000000);
+  if(!check.ok){$("bacPadErr").textContent=check.message;if(window.SFX)SFX.error();return;}
+  BAC.customChip=check.amountYuan;
+  bacSetChip(check.amountYuan,"custom");
+  $("mask").hidden=true;
+  toast("自定义筹码 ¥"+check.amountYuan.toLocaleString("zh-CN"),"点闲 / 庄 / 和即按下注");
+  if(window.SFX){SFX.unlock();SFX.betChange(true);}
+ };
+}
+function bacApplyData(data){
+ if(!data)return;
+ if(BAC.data&&data.serverNow&&BAC.data.serverNow&&Number(data.serverNow)<Number(BAC.data.serverNow))return;
+ if(BAC.data&&data.roundNo!==undefined&&Number(data.roundNo)!==Number(BAC.data.roundNo)){
+  var prev=bacView().myTotals;
+  var prevSum=0;BAC_ZONES.forEach(function(z){prevSum+=prev[z.key];});
+  if(prevSum>0)BAC.prevBets=prev;
+  BAC.stack=[];BAC.pending={};BAC.cardKey="";BAC.soundFlags={};
+ }
+ BAC.data=data;
+ if(data.phase&&data.countdownMs!==undefined)
+  BAC.anchor={phase:bacNormPhase(data.phase),roundNo:data.roundNo,endsAt:Date.now()+Number(data.countdownMs||0)};
+ if(data.user){ServerState.authenticated=true;ServerState.user=data.user;rtLastFullApplyAt=Date.now();syncOuter();}
+ /* 对账：服务器 myBets 确认 pending / 补入 stack（断线重连） */
+ if(Array.isArray(data.myBets)){
+  data.myBets.forEach(function(b){
+   if(!b||b.status==="cancelled")return;
+   var rid=b.requestId||b.id;
+   if(rid&&BAC.pending[rid])delete BAC.pending[rid];
+   var entry=BAC.stack.find(function(e){
+    return (b.id&&e.betId===b.id)||(rid&&e.id===rid)||
+     (!e.confirmed&&e.zone===b.zone&&Number(e.amountCents)===Number(b.amountCents));
+   });
+   if(entry){entry.confirmed=true;if(b.id)entry.betId=b.id;}
+   else if(b.status==="active"||!b.status)
+    BAC.stack.push({id:rid||("srv-"+Math.random()),betId:b.id||null,zone:b.zone,
+     amountCents:Number(b.amountCents||0),roundNo:data.roundNo,confirmed:true});
+  });
+ }
+ bacPaint();
+}
+async function bacApi(payload){
+ var data=await apiRequest("/api/baccarat",{method:"POST",
+  headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ bacApplyData(data);
+ return data;
+}
+async function bacPoll(){
+ if(!BAC.open)return;
+ try{await bacApi({action:"state",requestId:newRequestId()});}catch(e){
+  if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
+ }
+ if(BAC.open){
+  var off=bacOffset();
+  BAC.pollTimer=setTimeout(bacPoll,off>=14500&&off<26000?450:900);
+ }
+}
+function bacRoadHtml(road){
+ var items=(road||[]).map(function(r){
+  if(typeof r==="string")return {outcome:r};
+  return {outcome:bacNormOutcome(r.outcome||r.result||r.winner),roundNo:r.roundNo,
+   playerPair:!!r.playerPair,bankerPair:!!r.bankerPair};
+ }).filter(function(r){return r.outcome==="player"||r.outcome==="banker"||r.outcome==="tie";});
+ if(!items.length)return null;
+ var label={player:"闲",banker:"庄",tie:"和"};
+ var bead=items.slice(-72).map(function(r){
+  return '<span class="bac-cell '+r.outcome+'" title="'+label[r.outcome]+'">'+label[r.outcome]+'</span>';
+ }).join("");
+ /* 大路：同胜方向下续列，换胜方新列；和局记在上一格右上角 */
+ var cols=[],lastOutcome=null;
+ items.forEach(function(r){
+  if(r.outcome==="tie"){
+   if(cols.length&&cols[cols.length-1].length){
+    var cell=cols[cols.length-1][cols[cols.length-1].length-1];
+    cell.ties=(cell.ties||0)+1;
+   }else cols.push([{outcome:"tie",ties:0}]);
+   return;
+  }
+  if(r.outcome===lastOutcome&&cols.length)cols[cols.length-1].push({outcome:r.outcome,ties:0});
+  else cols.push([{outcome:r.outcome,ties:0}]);
+  lastOutcome=r.outcome;
+ });
+ var big=cols.slice(-24).map(function(col){
+  return '<div class="bac-bigcol">'+col.map(function(cell){
+   return '<span class="bac-cell '+cell.outcome+'">'+label[cell.outcome]+
+    (cell.ties?'<span class="tie-mark">和'+(cell.ties>1?cell.ties:"")+'</span>':"")+'</span>';
+  }).join("")+'</div>';
+ }).join("");
+ return {big:big,bead:bead,key:items.map(function(r){return r.outcome;}).join(",")};
+}
+function bacPaint(){
+ var d=BAC.data;if(!d||!$("bacRound"))return;
+ var view=bacView();
+ $("bacRound").textContent="第 "+d.roundNo+" 局";
+ var road=bacRoadHtml(d.roadmap||d.road||[]);
+ var roadKey=road?road.key:"";
+ if(BAC.roadKey!==roadKey){
+  BAC.roadKey=roadKey;
+  $("bacBigRoad").innerHTML=road?road.big:'<span class="bac-road-empty">暂无记录</span>';
+  $("bacBead").innerHTML=road?road.bead:'<span class="bac-road-empty">暂无记录</span>';
+  $("bacBigRoad").scrollLeft=$("bacBigRoad").scrollWidth;
+  $("bacBead").scrollLeft=$("bacBead").scrollWidth;
+ }
+ BAC_ZONES.forEach(function(z){
+  var tot=$("bacTot-"+z.key);
+  if(tot)tot.textContent="总注 ¥"+(view.totals[z.key]/100).toLocaleString("zh-CN");
+  var mine=view.myTotals[z.key]/100;
+  var badge=$("bacMine-"+z.key);
+  if(badge){badge.hidden=mine<=0;badge.textContent=mine>0?"我 ¥"+mine.toLocaleString("zh-CN"):"";}
+  var btn=document.querySelector('[data-bac-bet="'+z.key+'"]');
+  if(btn){
+   var cd=bacCardsData();
+   var win=bacOffset()>=BAC_BANNER_AT&&cd.outcome&&
+    (z.key===cd.outcome||(z.key==="playerPair"&&cd.playerPair)||(z.key==="bankerPair"&&cd.bankerPair));
+   btn.classList.toggle("win",!!win);
+  }
+ });
+ $("bacTableInfo").textContent="本局全桌总注 ¥"+(view.tableTotalCents/100).toLocaleString("zh-CN")+
+  " · 我的下注 ¥"+(view.myTotalCents/100).toLocaleString("zh-CN")+" · 人数无上限"+
+  (SrvClock.latencyMs===null?"":" · 延迟约 "+Math.round(SrvClock.latencyMs)+"ms");
+ $("bacMyTotal").textContent="¥"+(view.myTotalCents/100).toLocaleString("zh-CN");
+ $("bacBalance").textContent="¥"+(view.balanceCents/100).toFixed(2);
+ var lastPay=0;
+ if(d.lastSettled&&d.lastSettled.myPayoutCents!==undefined)lastPay=Number(d.lastSettled.myPayoutCents||0);
+ else if(Array.isArray(d.myBets))lastPay=d.myBets.reduce(function(sum,b){return sum+Number((b&&b.payoutCents)||0);},0);
+ $("bacLastPay").textContent="¥"+(lastPay/100).toLocaleString("zh-CN");
+ var cd2=bacCardsData();
+ var cardKey=[d.roundNo].concat(cd2.player.map(function(c){return c.label+c.suitLabel;}),
+  cd2.banker.map(function(c){return c.label+c.suitLabel;})).join("|");
+ if(BAC.cardKey!==cardKey){
+  BAC.cardKey=cardKey;
+  ["player","banker"].forEach(function(side){
+   for(var i=0;i<3;i++){
+    var inner=$("bacInner-"+side+"-"+i);
+    if(inner)inner.innerHTML=dtCardFaceHtml(cd2[side][i]||null);
+   }
+  });
+ }
+}
+async function bacPlaceBet(zone,amountYuan){
+ if(!BAC.data){toast("正在连接牌桌…");return false;}
+ if(bacPhaseOf(bacOffset())!=="betting")return false;
+ if(!requireLogin())return false;
+ var amountCents=Math.round(amountYuan)*100;
+ if(amountCents<=0)return false;
+ var view=bacView();
+ if(amountCents>view.balanceCents){toast("余额不足","请先从悬浮球转入或减小筹码");if(window.SFX)SFX.error();return false;}
+ var id=newRequestId();
+ var entry={id:id,betId:null,zone:zone,amountCents:amountCents,roundNo:BAC.data.roundNo,confirmed:false};
+ BAC.pending[id]={id:id,zone:zone,amountCents:amountCents,roundNo:BAC.data.roundNo,cancelAfter:false};
+ BAC.stack.push(entry);
+ bacPaint(); /* 乐观上屏 */
+ var chipEl=document.querySelector("#bacChips .g28-chip.on");
+ var betBtn=document.querySelector('[data-bac-bet="'+zone+'"]');
+ if(chipEl&&betBtn&&window.AnimFX)AnimFX.flyChip(chipEl,betBtn,"¥"+amountYuan);
+ if(window.SFX){SFX.unlock();AnimFX.sound("chips",0);}
+ if(navigator.vibrate){try{navigator.vibrate(12);}catch(e){}}
+ try{
+  await bacApi({action:"bet",zone:zone,amountCents:amountCents,requestId:id});
+  delete BAC.pending[id];
+  entry.confirmed=true;
+  bacPaint();
+  if(entry.cancelAfter){entry.cancelAfter=false;bacSendCancel(entry);}
+ }catch(e){
+  var wasCancelAfter=BAC.pending[id]&&BAC.pending[id].cancelAfter;
+  delete BAC.pending[id];
+  var i=BAC.stack.indexOf(entry);if(i>=0)BAC.stack.splice(i,1);
+  bacPaint();
+  if(!wasCancelAfter){
+   toast("下注失败",e.message||"请稍后再试",2600);
+   if(window.SFX)SFX.error();
+  }
+  if(e.code==="UNAUTHORIZED"){ServerState.authenticated=false;ServerState.user=null;syncOuter();}
+ }
+ return true;
+}
+function bacPlaceMany(totalsCents,label){
+ if(bacPhaseOf(bacOffset())!=="betting")return;
+ if(!requireLogin())return;
+ var zones=BAC_ZONES.filter(function(z){return Number(totalsCents[z.key]||0)>0;});
+ var total=zones.reduce(function(sum,z){return sum+Number(totalsCents[z.key]||0);},0);
+ if(!zones.length||total<=0){toast(label==="repeat"?"上局没有下注":"本局还没有下注");return;}
+ if(total>bacView().balanceCents){toast("余额不足","需要 ¥"+(total/100).toLocaleString("zh-CN"));if(window.SFX)SFX.error();return;}
+ zones.forEach(function(z){bacPlaceBet(z.key,Number(totalsCents[z.key])/100);});
+}
+function bacRepeat(){
+ var src=BAC.prevBets||(BAC.data&&BAC.data.lastSettled&&BAC.data.lastSettled.myTotalsByZone)||null;
+ if(!src){toast("上局没有下注");return;}
+ bacPlaceMany(src,"repeat");
+}
+function bacDouble(){bacPlaceMany(bacView().myTotals,"double");}
+async function bacSendCancel(entry){
+ var payload={action:"cancel",zone:entry.zone,amountCents:entry.amountCents,requestId:newRequestId()};
+ if(entry.betId)payload.betId=entry.betId;
+ try{
+  await bacApi(payload);
+  bacPaint();
+ }catch(e){
+  if(entry.suppressCancelToast){bacPaint();return;}
+  if(BAC.stack.indexOf(entry)<0)BAC.stack.push(entry);
+  bacPaint();
+  toast("撤销失败",e.message||"请稍后再试",2600);
+  if(window.SFX)SFX.error();
+ }
+}
+function bacUndo(){
+ if(bacPhaseOf(bacOffset())!=="betting")return;
+ for(var i=BAC.stack.length-1;i>=0;i--){
+  var entry=BAC.stack[i];
+  BAC.stack.splice(i,1);
+  if(BAC.pending[entry.id]){
+   BAC.pending[entry.id].cancelAfter=true;
+   entry.cancelAfter=true;
+   bacPaint();
+  }else{
+   bacPaint();
+   bacSendCancel(entry);
+  }
+  if(window.SFX)SFX.betChange(false);
+  return;
+ }
+ toast("本局还没有下注");
+}
+async function bacClear(){
+ if(bacPhaseOf(bacOffset())!=="betting")return;
+ if(!BAC.stack.length&&!Object.keys(BAC.pending).length){toast("本局还没有下注");return;}
+ var savedStack=BAC.stack.slice();
+ savedStack.forEach(function(en){if(BAC.pending[en.id]){en.cancelAfter=true;en.suppressCancelToast=true;}});
+ Object.values(BAC.pending).forEach(function(pn){pn.cancelAfter=true;});
+ BAC.stack=[];
+ bacPaint(); /* 乐观清空 */
+ try{
+  await bacApi({action:"cancelAll",requestId:newRequestId()});
+  BAC.pending={};
+  bacPaint();
+  if(window.SFX)SFX.betChange(false);
+ }catch(e){
+  BAC.stack=savedStack.filter(function(en){return en.confirmed;});
+  Object.values(BAC.pending).forEach(function(pn){pn.cancelAfter=false;});
+  bacPaint();
+  toast("清空失败",e.message||"请稍后再试",2600);
+  if(window.SFX)SFX.error();
+ }
+}
+function bacAnimate(){
+ if(!BAC.open)return;
+ var d=BAC.data,off=bacOffset(),phase=bacPhaseOf(off);
+ var phaseEnd=phase==="betting"?15000:phase==="opening"?25000:30000;
+ var phaseStart=phase==="betting"?0:phase==="opening"?15000:25000;
+ var remain=Math.ceil((phaseEnd-off)/1000);
+ var els=BAC.els||{};
+ if(els.count){
+  if(els.count.textContent!==String(remain))els.count.textContent=remain;
+  var frac=1-(off-phaseStart)/(phaseEnd-phaseStart);
+  els.arc.style.strokeDashoffset=String(119.4*(1-Math.max(0,Math.min(1,frac))));
+  els.arc.style.stroke=remain<=3?"#ff5a5a":"#ffd75e";
+  var phaseText=phase==="betting"?"下注阶段":off<18800?"荷官发牌…":off<22000?"翻牌中…":off<BAC_BANNER_AT?"补牌中…":"结算派彩";
+  if(els.phase.textContent!==phaseText)els.phase.textContent=phaseText;
+ }
+ /* 双手：左手发/翻闲牌，右手发/翻庄牌，翻牌期捏牌姿势 */
+ var hpL=dtTrack(BAC_HAND_L,off),hpR=dtTrack(BAC_HAND_R,off);
+ var breathe=Math.sin(srvNow()/620)*0.35,pinch=bacPose(off);
+ if(els.handL&&els.handR){
+  els.handL.style.transform="translate("+hpL[0]+"cqw,"+(hpL[1]+breathe)+"cqw) rotate("+hpL[2]+"deg) scale("+hpL[3]+")";
+  els.handR.style.transform="translate("+(-hpR[0])+"cqw,"+(hpR[1]-breathe)+"cqw) rotate("+(-hpR[2])+"deg) scale("+hpR[3]+")";
+  var shadow="drop-shadow(0 3cqw 2.6cqw rgba(0,0,0,.52))";
+  [els.handL,els.handR].forEach(function(h){
+   if(h._shadow!==shadow){h._shadow=shadow;h.style.filter=shadow;}
+   if(h.children[0])h.children[0].style.opacity=String(1-pinch);
+   if(h.children[1])h.children[1].style.opacity=String(pinch);
+  });
+ }
+ var cd=bacCardsData();
+ var lefts={player:[4,15.5,27],banker:[77,65.5,54]};
+ ["player","banker"].forEach(function(side){
+  var flippedPts=0,flippedCount=0;
+  for(var i=0;i<3;i++){
+   var card=$("bacCard-"+side+"-"+i),inner=$("bacInner-"+side+"-"+i);
+   if(!card||!inner)continue;
+   var has=!!cd[side][i];
+   var dealAt=BAC_DEAL_AT[side][i],flipAt=BAC_FLIP_AT[side][i];
+   var show=off>=dealAt&&(i<2||has||off<25000);
+   if(i===2&&!has&&d&&d.cards)show=false; /* 已知不补牌则不显示第三张 */
+   var dealK=dtEase((off-dealAt)/600);
+   var flipK=off<flipAt?0:dtEase((off-flipAt)/600);
+   var dir=side==="player"?1:-1;
+   var dx=dir*(1-dealK)*16,dy=(1-dealK)*-17+(i===2?4:0);
+   card.style.left=lefts[side][i]+"%";
+   card.style.opacity=show?"1":"0";
+   card.style.zIndex=String(4+i);
+   card.style.transform="translate("+dx+"cqw,"+dy+"cqw) rotate("+(dir*(1-dealK)*-12+(i===2?dir*7:0))+"deg)";
+   inner.style.transformOrigin="50% 18%";
+   inner.style.transform="rotateY("+(flipK*180)+"deg) scaleY("+(1-Math.sin(flipK*Math.PI)*0.03)+")";
+   var win=off>=BAC_BANNER_AT&&cd.outcome&&(cd.outcome===side||cd.outcome==="tie");
+   var lose=off>=BAC_BANNER_AT&&cd.outcome&&!win;
+   card.classList.toggle("win",!!win);
+   card.classList.toggle("lose",!!lose);
+   if(has&&flipK>=1){flippedPts+=(cd[side][i].rank>=10?0:cd[side][i].rank);flippedCount++;}
+  }
+  var ptsEl=$("bacPoints"+(side==="player"?"Player":"Banker"));
+  if(ptsEl){
+   var showPts=flippedCount>0;
+   ptsEl.hidden=!showPts;
+   if(showPts){
+    var finalPts=side==="player"?cd.playerPoints:cd.bankerPoints;
+    var allFlipped=flippedCount>=cd[side].length&&cd[side].length>=2;
+    var pair=allFlipped&&flippedCount>=2&&cd[side][0].rank===cd[side][1].rank;
+    ptsEl.textContent=(side==="player"?"闲 ":"庄 ")+
+     (allFlipped&&finalPts!==null?finalPts:(flippedPts%10))+" 点"+(pair?(side==="player"?" · 闲对":" · 庄对"):"");
+   }
+  }
+ });
+ var banner=els.banner;
+ if(banner&&d){
+  var text="";
+  if(off>=BAC_BANNER_AT&&cd.outcome){
+   var name=cd.outcome==="player"?"🔵 闲胜":cd.outcome==="banker"?"🔴 庄胜":"🤝 和局";
+   var myPay=Array.isArray(d.myBets)?d.myBets.reduce(function(sum,b){return sum+Number((b&&b.payoutCents)||0);},0):0;
+   text=name+" · 闲"+(cd.playerPoints===null?"-":cd.playerPoints)+"点 庄"+(cd.bankerPoints===null?"-":cd.bankerPoints)+"点"+
+    (phase==="settling"&&myPay>0?" · 派彩 ¥"+(myPay/100).toLocaleString("zh-CN"):"");
+  }else if(phase==="betting")text="请下注 · "+fmtCountdown(phaseEnd-off)+" 秒后封盘";
+  if(banner.hidden!==!text)banner.hidden=!text;
+  if(banner.textContent!==text)banner.textContent=text;
+ }
+ var betting=phase==="betting";
+ var view=bacView();
+ var hasPrev=!!(BAC.prevBets||(d&&d.lastSettled&&d.lastSettled.myTotalsByZone));
+ var btnSig=[betting,BAC.stack.length,view.myTotalCents>0,hasPrev].join("|");
+ if(BAC.btnSig!==btnSig){
+  BAC.btnSig=btnSig;
+  (els.betBtns||[]).forEach(function(b){b.disabled=!betting;});
+  if(els.undo)els.undo.disabled=!betting||!BAC.stack.length;
+  if(els.clear)els.clear.disabled=!betting||!BAC.stack.length;
+  if(els.double)els.double.disabled=!betting||view.myTotalCents<=0;
+  if(els.repeat)els.repeat.disabled=!betting||!hasPrev;
+ }
+ /* 发牌/翻牌音效每局一次 */
+ if(d){
+  if(BAC.soundRound!==d.roundNo){BAC.soundRound=d.roundNo;BAC.soundFlags={};}
+  ["player","banker"].forEach(function(side){
+   for(var i=0;i<3;i++){
+    var dk=side+"-deal-"+i,fk=side+"-flip-"+i;
+    if(off>=BAC_DEAL_AT[side][i]&&off<BAC_DEAL_AT[side][i]+1200&&!BAC.soundFlags[dk]){
+     BAC.soundFlags[dk]=1;AnimFX.sound("deal",0);
+    }
+    if(off>=BAC_FLIP_AT[side][i]&&off<BAC_FLIP_AT[side][i]+1200&&cd[side][i]&&!BAC.soundFlags[fk]){
+     BAC.soundFlags[fk]=1;AnimFX.sound("flip",0);
+    }
+   }
+  });
+  if(phase==="settling"&&!BAC.soundFlags.settle){
+   BAC.soundFlags.settle=1;
+   var pay=Array.isArray(d.myBets)?d.myBets.reduce(function(sum,b){return sum+Number((b&&b.payoutCents)||0);},0):0;
+   if(pay>0){AnimFX.sound("chips",120);if(window.SFX)SFX.winSmall(1);}
+  }
+  /* 阶段边界立即拉状态：封盘/开牌/新一局 */
+  var bKey="";
+  if(off>=29800)bKey=d.roundNo+":next";
+  else if(off>=15000&&d.phase==="betting")bKey=d.roundNo+":seal";
+  else if(off>=19800&&phase==="opening"&&!(d.cards&&(d.cards.player||d.cards.playerCards)))bKey=d.roundNo+":reveal";
+  if(bKey&&BAC.boundaryKey!==bKey){
+   BAC.boundaryKey=bKey;
+   clearTimeout(BAC.pollTimer);
+   BAC.pollTimer=setTimeout(bacPoll,30);
+  }
+ }
+ BAC.raf=requestAnimationFrame(bacAnimate);
+}
+function openBaccaratLive(){
+ if(!requireLogin())return;
+ ["dt-hand-deal-l.webp","dt-hand-deal-r.webp","dt-hand-pinch-l.webp","dt-hand-pinch-r.webp","dt-card-back.webp","dt-card-face.webp"].forEach(function(src){var im=new Image();im.src=src;});
+ BAC.open=true;BAC.data=null;BAC.stack=[];BAC.pending={};BAC.cardKey="";BAC.roadKey="";BAC.btnSig="";BAC.anchor=null;BAC.boundaryKey="";
+ $("fsBaccarat").hidden=false;
+ if(window.SFX){SFX.unlock();SFX.startMusic("nr");}
+ $("fsBaccaratSfx").textContent=SFX.isOn()?"🔊":"🔇";
+ bacRenderShell();
+ syncOuter();updateVenueBall();
+ bacPoll();
+ cancelAnimationFrame(BAC.raf);BAC.raf=requestAnimationFrame(bacAnimate);
+}
+function exitBaccaratLive(){
+ BAC.open=false;
+ clearTimeout(BAC.pollTimer);
+ cancelAnimationFrame(BAC.raf);
+ if(window.SFX)SFX.stopMusic();
+ $("fsBaccarat").hidden=true;
+ syncOuter();updateVenueBall();
+ refreshServerState(false);
+}
+
 
 /* ================= 多人房间（系统门槛档位） =================
    龙虎斗/百家乐/牛牛/炸金花/德州/麻将各自独立大厅与牌桌；
@@ -5197,7 +6170,7 @@ async function loadRoomLobby(){
 }
 function renderRoomLobby(){
  var data=RoomUI.lobby,root=$("roomRoot");
- var balance=ServerState.user?Number(ServerState.user.balanceCents||0):0;
+ var balance=venueBalanceCents(RoomUI.game==="baccarat"?"live":"qipai");
  var variantHtml="";
  if(RoomUI.game==="mahjong"){
   variantHtml='<div class="rm-variants">'+[["tuidaohu","推倒胡"],["hongzhong","红中麻将"],["xuezhan","血战到底"]].map(function(v){
@@ -5399,7 +6372,7 @@ function renderRoom(){
   }).join("")+'</div>':"";
  root.innerHTML=
   '<div class="rm-panel"><div class="rm-banner">'+esc(view.tierName||"")+(view.variantName?" · "+esc(view.variantName):"")+' · 第 '+view.handNo+' 局'+rmCountdown(view)+'</div>'+
-  '<div class="rm-sub">我的筹码 '+roomMoney(me.chips||0)+' · 余额 '+roomMoney(ServerState.user?ServerState.user.balanceCents:0)+' · 底注 '+roomMoney(view.baseBetCents)+'</div>'+roadHtml+'</div>'+
+  '<div class="rm-sub">我的筹码 '+roomMoney(me.chips||0)+' · 余额 '+roomMoney(venueBalanceCents(view.game==="baccarat"?"live":"qipai"))+' · 底注 '+roomMoney(view.baseBetCents)+'</div>'+roadHtml+'</div>'+
   '<div class="rm-seats">'+seatsHtml+'</div>'+
   centerHtml+actionsHtml+
   '<div class="rm-panel">'+chatHtml+'</div>'+
@@ -6478,7 +7451,7 @@ function plPaint(){
   else if(bet&&bet.status==="lost"){btn.disabled=true;btn.classList.add("wait");btn.innerHTML="已坠毁<small>"+slot+"注 ¥"+(bet.amountCents/100)+" 已输</small>";}
   else if(bet&&d.phase==="betting"){btn.classList.add("wait");btn.innerHTML="取消投注<small>"+slot+"注 ¥"+(bet.amountCents/100)+(bet.optimistic?" · 确认中":" · 等待起飞")+"</small>";}
   else if(bet&&d.phase==="flying"){btn.classList.add("cash");btn.innerHTML="🪂 跳伞提现<small id=\"plCashVal"+slot+"\">¥"+(bet.amountCents/100*plMult()).toFixed(2)+"</small>";}
-  else if(d.phase==="betting"){var balCents=(d.user?Number(d.user.balanceCents||0):0)-plPendingDeductCents();btn.innerHTML="投注 "+slot+"<small>余额 ¥"+(Math.max(0,balCents)/100).toFixed(2)+"</small>";}
+  else if(d.phase==="betting"){var balCents=(ServerState.wallets?venueBalanceCents("pilot"):(d.balanceCents!==undefined?Number(d.balanceCents||0):(d.user?Number(d.user.balanceCents||0):0)))-plPendingDeductCents();btn.innerHTML="投注 "+slot+"<small>余额 ¥"+(Math.max(0,balCents)/100).toFixed(2)+"</small>";}
   else{btn.disabled=true;btn.innerHTML=(d.phase==="flying"?"飞行中":"已坠毁")+"<small>等待下一局投注</small>";}
  });
 }
@@ -6668,6 +7641,7 @@ function exitPilot(){
  PL.open=false;
  clearTimeout(PL.pollTimer);cancelAnimationFrame(PL.raf);
  $("fsPilot").hidden=true;
+ updateVenueBall();
  refreshServerState(false);
 }
 
@@ -6775,7 +7749,7 @@ function sxPaint(){
  $("sxPhase").textContent=sxPhaseText(d,now);
  var sxPend=0;Object.values(SX.pending).forEach(function(pn){sxPend+=pn.amountCents;});
  var sxBalEl=$("sxBalance");
- if(sxBalEl)sxBalEl.textContent=d.user?"余额 ¥"+(Math.max(0,Number(d.user.balanceCents||0)-sxPend)/100).toFixed(2):"";
+ if(sxBalEl)sxBalEl.textContent=(d.user||ServerState.wallets)?"余额 ¥"+(Math.max(0,(ServerState.wallets?venueBalanceCents("lottery"):(d.balanceCents!==undefined?Number(d.balanceCents||0):Number(d.user.balanceCents||0)))-sxPend)/100).toFixed(2):"";
  var revealed=d.revealedDigits||[null,null,null];
  revealed.forEach(function(v,i){
   var ball=$("sxBall"+i);
@@ -7021,6 +7995,7 @@ function exitShannxi28(){
  SX.open=false;
  clearTimeout(SX.pollTimer);clearTimeout(SX.tickTimer);
  $("fsSX").hidden=true;
+ updateVenueBall();
  refreshServerState(false);
 }
 
@@ -7038,26 +8013,28 @@ function installApp(){
  $("gmRegister").onclick=openRegister;
  $("gmExchange").onclick=function(){showTab("mine");setTimeout(function(){$("exchangePanel").scrollIntoView({behavior:"smooth",block:"start"});},50);};
  $("installApp").onclick=installApp;
- $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。<br>16. 新增「大舞台」：玩家可晒截图发文字（累计流水满 ¥3,000 可发布），可点赞、评论、打赏（全额到作者、不抽成、不计流水）；「爆奖公告」展示近期单局派彩 ¥1,000 以上的获奖，玩家名打码。<br>17. 新增「合营模式」与独立「58扶持」页：合营可按全部/直属/团队查看下级概览、成员列表（充值/流水/余额）、返水财务与推广邀请；58扶持每名直属下级只能赠送一次。主页爆奖公告与后台用户列表可折叠。<br>18. 运营优化：后台新增庄家输赢查看与自动运营管理，按各游戏实际流水派彩动态优化运营参数，让游戏体验与平台运营更平衡。<br>19. 新增「✈️ CG飞行员」：24 小时全桌同局，投注 8 秒起飞、倍数指数增长、随时跳伞提现，坠毁前未提现输掉投注；每人每局最多 2 注，单注派彩封顶 ¥100,000，种子 hash 先承诺、坠毁后公布可验。<br>20. 新增「🎲 shannxi28」（陕西28）：每期 60 秒 24 小时不间断，大小单双、组合、极大极小、豹子对子顺子、龙虎和、中边、色波、和值特码；开奖可刮开，往期最近 20 期可查；中 1.70、边 2.15、顺子 19.00。龙虎直播桌新增敞口风控限额（按当日庄家输赢分级，不改牌不改赔率）。<br>21. 全游戏下注优化：点击即时上屏、连点合并发送、失败自动回滚；CG飞行员降低感知延迟并显示当前延迟，跳伞仍按服务器收到时刻倍数结算。</p>");};
- $("launchMj").onclick=function(){openGame("mj");};
- $("launchNr").onclick=function(){openGame("nr");};
-$("launchMf").onclick=function(){openGame("mf");};
- $("launch28").onclick=open28Game;
- $("launchDragonTiger").onclick=function(){openDragonTigerLive();};
- $("launchPilot").onclick=function(){openPilot();};
+ $("btnNotice").onclick=function(){openSheet("公告","<p style='font-size:13px;line-height:1.8;color:#5a4a7a'>1. 本应用为娱乐项目。<br>2. 新注册账号初始余额为 0。<br>3. 三款老虎机保留原赔付倍数，中奖形成概率已上调、小奖更常见，连锁延续相应平衡；投注低于 ¥100 时单局最高 3000 倍，投注达到 ¥100 时不封顶。<br>4. 麻将夺宝新增「胡」：同时出现 3 个胡触发 12 次免费旋转（每多 1 个胡 +2 次，免费中可追加），免费旋转倍率从 x16 开始翻倍；金色麻将符号只出现在第2、3、4转轴，中奖金色牌下一轮变百搭。NEON REELS 可购买免费旋转（投注×13），两款免费旋转分开计算。<br>5. 注册必须填写恰好 19 位唯一 CG 钱包地址，老账号需补绑或重新绑定后才能游戏、充值或兑换。<br>6. 兑换规则：107 分可换 100 CG 币，提交后扣除分数并把申请发送到余额后台；管理员拒绝时自动退款。<br>7. 龙虎斗、百家乐、牛牛、骰宝均由服务器发牌结算，赔率含本金（牛牛为本金+利润倍数）。<br>8. 账号、余额、老虎机发牌、28 开奖、卡密充值和兑换申请都由服务器处理；卡密每张只能使用一次。断网时不能下注，网络恢复后可用原请求确认结果，不会重复扣款。<br>9. 老虎机共享房间奖金：NEON REELS 与麻将夺宝所有玩家共用一个周期；玩家累计净输（有效投注－派彩）达到 ¥250,000 后，系统自动拿出 ¥100,000，按本周期有效投注比例瓜分到分并进入下一周期。普通旋转按投注额、购买免费旋转按购买价计入权重；免费旋转投注为 0，但派彩会降低玩家累计净输。离线玩家也会自动入账，可在“我的—明细”查看。<br>10. 老虎机输额补偿：玩家在共享房间周期内累计净输每满 ¥5,000 排队一次；下一次付费老虎机投注结算后自动发放 ¥500～¥1,500，其中 2% 概率发放 ¥5,500～¥7,500。免费旋转不触发发放；同一 ¥5,000 里程碑只补偿一次。<br>11. 每名用户有 6 位 UID 和邀请链接/邀请码；通过链接或邀请码注册自动绑定为下级且不可改。58 扶持只能由上级赠送直属下级，每次消耗 1 个名额、下级到账 58；名额由后台赠送，或下级累计充值满 600 且本人流水大于 3000 时自动奖励 288 余额 + 20 名额（只发一次）。收到扶持者累计流水满 500 后才可兑换 100 CG 币。<br>12. 返水每天按前一天流水自动结算：本人流水 0.9%，上级得下级流水 0.4%，直接进余额。<br>13. 新增老虎机「黑帮风云」：6 转轴 3-3-4-4-4-4 共 2304 ways；第3-6转轴金框图案中奖后变粘性百搭，局末百搭可变 x2-x100 倍数（相加乘总赢，免费旋转中必变）；3 个夺宝触发 15 次免费旋转（每多 1 个 +2 次），可购买免费旋转（投注×50）；与 NEON、麻将夺宝共用共享房间奖金与输额补偿，免费旋转分开计算。<br>14. 三款老虎机中奖与金边概率上调：小奖更常见，黑帮风云金框图案出现概率约翻倍，免费旋转触发更勤；NEON REELS 购买免费旋转价格下调为投注×13。<br>15. 龙虎斗改为 24 小时直播桌：全球玩家同一桌、每局 30 秒（下注 15 秒、荷官双手发牌开牌 10 秒、结算 5 秒），点开直接下注，不再有房间与门槛；赔率不变，平台坐庄。<br>16. 新增「大舞台」：玩家可晒截图发文字（累计流水满 ¥3,000 可发布），可点赞、评论、打赏（全额到作者、不抽成、不计流水）；「爆奖公告」展示近期单局派彩 ¥1,000 以上的获奖，玩家名打码。<br>17. 新增「合营模式」与独立「58扶持」页：合营可按全部/直属/团队查看下级概览、成员列表（充值/流水/余额）、返水财务与推广邀请；58扶持每名直属下级只能赠送一次。主页爆奖公告与后台用户列表可折叠。<br>18. 运营优化：后台新增庄家输赢查看与自动运营管理，按各游戏实际流水派彩动态优化运营参数，让游戏体验与平台运营更平衡。<br>19. 新增「✈️ CG飞行员」：24 小时全桌同局，投注 8 秒起飞、倍数指数增长、随时跳伞提现，坠毁前未提现输掉投注；每人每局最多 2 注，单注派彩封顶 ¥100,000，种子 hash 先承诺、坠毁后公布可验。<br>20. 新增「🎲 shannxi28」（陕西28）：每期 60 秒 24 小时不间断，大小单双、组合、极大极小、豹子对子顺子、龙虎和、中边、色波、和值特码；开奖可刮开，往期最近 20 期可查；中 1.70、边 2.15、顺子 19.00。龙虎直播桌新增敞口风控限额（按当日庄家输赢分级，不改牌不改赔率）。<br>21. 全游戏下注优化：点击即时上屏、连点合并发送、失败自动回滚；CG飞行员降低感知延迟并显示当前延迟，跳伞仍按服务器收到时刻倍数结算。<br>22. 场馆制钱包：游戏分 CJB电子 / 真人视讯 / 棋牌游戏 / 彩票游戏 / CG飞行员五大场馆，进入游戏时主余额全额转入该场馆，游戏内右下悬浮球可刷新、从主账户转入、退出场馆（全额转回主账户）；普通退出游戏余额保留在场馆。百家乐改为 24 小时真人直播桌（下注15秒/发牌10秒/结算5秒），与龙虎斗同属真人视讯场馆。老虎机加速只加快转轴，消除掉落连锁保持普通速度。</p>");};
+ $("launchMj").onclick=function(){enterVenueGame("cjb",function(){openGame("mj");});};
+ $("launchNr").onclick=function(){enterVenueGame("cjb",function(){openGame("nr");});};
+$("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");});};
+ $("launch28").onclick=function(){enterVenueGame("lottery",function(){open28Game();});};
+ $("launchDragonTiger").onclick=function(){enterVenueGame("live",function(){openDragonTigerLive();});};
+ $("launchPilot").onclick=function(){enterVenueGame("pilot",function(){openPilot();});};
  $("fsPilotExit").onclick=exitPilot;
  $("fsPilotSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
- $("launchShannxi28").onclick=function(){openShannxi28();};
+ $("launchShannxi28").onclick=function(){enterVenueGame("lottery",function(){openShannxi28();});};
  $("fsSXExit").onclick=exitShannxi28;
  $("fsSXSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
  $("fsDTExit").onclick=exitDragonTigerLive;
  $("fsDTSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
- $("launchBaccarat").onclick=function(){openRoomLobby("baccarat");};
- $("launchNiuniu").onclick=function(){openRoomLobby("niuniu");};
- $("launchSicbo").onclick=function(){openCardGame("sicbo");};
- $("launchZhajinhua").onclick=function(){openRoomLobby("zhajinhua");};
- $("launchHoldem").onclick=function(){openRoomLobby("holdem");};
- $("launchMahjongRoom").onclick=function(){openRoomLobby("mahjong","tuidaohu");};
+ $("launchBaccarat").onclick=function(){enterVenueGame("live",function(){openBaccaratLive();});};
+ $("fsBaccaratExit").onclick=exitBaccaratLive;
+ $("fsBaccaratSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
+ $("launchNiuniu").onclick=function(){enterVenueGame("qipai",function(){openRoomLobby("niuniu");});};
+ $("launchSicbo").onclick=function(){enterVenueGame("qipai",function(){openCardGame("sicbo");});};
+ $("launchZhajinhua").onclick=function(){enterVenueGame("qipai",function(){openRoomLobby("zhajinhua");});};
+ $("launchHoldem").onclick=function(){enterVenueGame("qipai",function(){openRoomLobby("holdem");});};
+ $("launchMahjongRoom").onclick=function(){enterVenueGame("qipai",function(){openRoomLobby("mahjong","tuidaohu");});};
  $("fsRoomExit").onclick=exitRoom;
  $("fsRoomSfx").onclick=function(){this.textContent=SFX.toggle()?"🔊":"🔇";};
  $("fsCardExit").onclick=exitCardGame;
@@ -7084,10 +8061,10 @@ $("launchMf").onclick=function(){openGame("mf");};
  stageInit();
  partnerSupportInit();
  csInit();
- syncOuter();showTab("home");refreshServerState(false);
+ venueBallInit();syncOuter();showTab("home");refreshServerState(false);
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-clear-balance";</script>
+<script>window.SSS_BUILD="20270102-venue";</script>
 </body>
 </html>

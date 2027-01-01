@@ -254,7 +254,7 @@ details>div{padding-bottom:12px}
 <option value="today">今天</option><option value="yesterday">昨天</option><option value="last7">近 7 天</option><option value="last30">近 30 天</option><option value="all" selected>全部</option>
 </select></div>
 <div><label for="userSort">排序</label><select id="userSort">
-<option value="turnover" selected>按总流水</option><option value="net">按玩家净输赢</option><option value="balance">按余额</option><option value="lastActive">按最后游戏</option><option value="created">按注册时间</option>
+<option value="turnover" selected>按总流水</option><option value="net">按玩家净输赢</option><option value="balance">按总资产（含场馆）</option><option value="lastActive">按最后游戏</option><option value="created">按注册时间</option>
 </select></div>
 </div>
 <div class="row" style="margin-top:12px">
@@ -484,6 +484,19 @@ function renderTodosBrief(data){
 
 /* ---------- 总览仪表盘 ---------- */
 function kv(label,valueHtml){return '<div class="kv"><span class="k">'+esc(label)+'</span><span class="v">'+valueHtml+'</span></div>'}
+var VENUE_DEFS=[["cjb","CJB电子"],["live","真人视讯"],["qipai","棋牌"],["lottery","彩票"],["pilot","CG飞行员"]];
+function venueBal(u,key){return u&&u.venueWallets&&u.venueWallets[key]?num(u.venueWallets[key].balanceCents):0}
+function totalAssets(u){return u&&u.totalAssetsCents!==undefined?num(u.totalAssetsCents):num(u&&u.balanceCents)}
+function venueBreakdownText(u){
+  return "主余额 "+money(u.mainBalanceCents!==undefined?u.mainBalanceCents:u.balanceCents)
+    +VENUE_DEFS.map(function(d){return " · "+d[1]+" "+money(venueBal(u,d[0]))}).join("")
+    +" · 总资产 "+money(totalAssets(u));
+}
+function venueKvHtml(u){
+  return kv("主余额",plainMoney(u.mainBalanceCents!==undefined?u.mainBalanceCents:u.balanceCents))
+    +VENUE_DEFS.map(function(d){return kv(d[1]+"场馆",plainMoney(venueBal(u,d[0])))}).join("")
+    +kv("总资产",plainMoney(totalAssets(u)));
+}
 function renderOverview(data){
   var ov=data.overview;
   if(!ov){
@@ -496,10 +509,12 @@ function renderOverview(data){
   var housePending=ov.housePendingCents!==undefined?ov.housePendingCents:(data.houseBanker?data.houseBanker.balanceCents:0);
   $("overviewStats").innerHTML='<div class="stat-grid">'
     +'<div class="stat"><div class="k">注册用户数</div><div class="v">'+esc(num(ov.totalUsers))+'</div></div>'
-    +'<div class="stat"><div class="k">用户总余额</div><div class="v">'+esc(money(ov.totalBalanceCents))+'</div></div>'
+    +'<div class="stat"><div class="k">用户总资产（含场馆）</div><div class="v">'+esc(money(ov.totalBalanceCents))+'</div></div>'
     +'<div class="stat"><div class="k">待处理兑换</div><div class="v">'+esc(num(pending))+' 笔</div></div>'
     +'<div class="stat"><div class="k">龙虎庄家待结算</div><div class="v">'+signedMoney(housePending)+'</div></div>'
     +'</div>'
+    +'<div class="muted" style="font-size:12px;margin-bottom:10px">主余额合计 '+esc(money(ov.mainBalanceCents))+' · 场馆钱包合计 '+esc(money(ov.venueBalanceCents))
+    +(ov.venueBalances?VENUE_DEFS.map(function(d){return ' · '+d[1]+' '+esc(money(ov.venueBalances[d[0]]))}).join(""):"")+'</div>'
     +(ov.generatedAt?'<div class="muted" style="font-size:12px;margin-bottom:10px">数据生成：'+esc(fmtTime(ov.generatedAt))+'（'+esc(ov.timezone||TZ)+'）</div>':"");
   $("overviewDefinition").textContent=ov.definition
     ||"流水口径：总流水为玩家实际投注金额合计；总派彩为返还 / 赢得金额合计；玩家净输赢 = 总派彩 − 总流水（正数=玩家赢，负数=玩家输）；平台毛利 = 总流水 − 总派彩，未扣除卡密充值、管理员下发、兑换等运营成本。";
@@ -533,7 +548,7 @@ function renderOverview(data){
 var usersState={page:1,pageSize:20,total:0,items:[]};
 function userStatsHtml(u){
   return '<div class="kv-grid">'
-    +kv("余额",plainMoney(u.balanceCents))
+    +venueKvHtml(u)
     +kv("总流水",plainMoney(u.turnoverCents))
     +kv("总派彩",plainMoney(u.payoutCents))
     +kv("玩家净输赢",signedMoney(u.playerNetCents))
@@ -561,7 +576,7 @@ function banBtnHtml(u,idx){
     :'<button class="danger smallbtn" data-ban-idx="'+idx+'">🚫 封禁清零</button>';
 }
 function userCardHtml(u,idx,withActions){
-  return '<div class="user"><span class="name">'+esc(u.username)+'</span> <span class="badge" style="background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff">VIP'+esc(u.vipLevel||0)+'</span>'+(u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>':"")+' · '+plainMoney(u.balanceCents)
+  return '<div class="user"><span class="name">'+esc(u.username)+'</span> <span class="badge" style="background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff">VIP'+esc(u.vipLevel||0)+'</span>'+(u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>':"")+' · 总资产 '+plainMoney(totalAssets(u))+'<br><span class="muted">'+esc(venueBreakdownText(u))+'</span>'
     +banBadgeHtml(u).replace(/<span class="badge"[^<]*<\/span>/,"")
     +'<br><span class="muted">UID：</span>'+esc(u.uid||"—")+' · <span class="muted">上级UID：</span>'+esc(u.parentUid||"无")+' · <span class="muted">下级：</span>'+esc(num(u.downlineCount))+' 人 · <span class="muted">扶持名额：</span>'+esc(num(u.supportQuota))
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
@@ -594,9 +609,9 @@ function bindUserCards(root,items){
 }
 var pendingClear=null;
 async function clearUserBalance(u,btn){
-  if(!num(u.balanceCents)){showMsg(u.username+" 余额已为 ¥0.00，无需清空");return}
-  var reason=prompt("清空余额："+u.username+"（UID "+(u.uid||"-")+"）\n当前余额 "+money(u.balanceCents)+" 将全部清零。\n只清余额：不清免费旋转、不封禁，待处理兑换不动。\n\n清空原因（可选）：","")||"";
-  if(!confirm("再次确认：清空 "+u.username+"（UID "+(u.uid||"-")+"）余额 "+money(u.balanceCents)+"？"))return;
+  if(!totalAssets(u)){showMsg(u.username+" 总资产已为 ¥0.00，无需清空");return}
+  var reason=prompt("清空余额："+u.username+"（UID "+(u.uid||"-")+"）\n当前总资产 "+money(totalAssets(u))+"（"+venueBreakdownText(u)+"）将全部清零（含各场馆钱包）。\n只清余额：不清免费旋转、不封禁，待处理兑换不动。\n\n清空原因（可选）：","")||"";
+  if(!confirm("再次确认：清空 "+u.username+"（UID "+(u.uid||"-")+"）总资产 "+money(totalAssets(u))+"（含各场馆）？"))return;
   if(!pendingClear||pendingClear.username!==u.username){
     pendingClear={username:u.username,requestId:requestId()};
   }
@@ -616,8 +631,8 @@ var pendingBan=null;
 async function setUserBan(u,ban,btn){
   var reason="";
   if(ban){
-    reason=prompt("封禁 "+u.username+"（UID "+(u.uid||"-")+"）\n当前余额 "+money(u.balanceCents)+" 将全部清零，免费旋转清零，待处理兑换自动拒绝不退款；封禁后不可游戏/充值/兑换 CG/发布大舞台。\n\n封禁原因（可选）：","")||"";
-    if(!confirm("再次确认：封禁 "+u.username+"（UID "+(u.uid||"-")+"），清零 "+money(u.balanceCents)+"？此操作不可恢复资金。"))return;
+    reason=prompt("封禁 "+u.username+"（UID "+(u.uid||"-")+"）\n当前总资产 "+money(totalAssets(u))+"（"+venueBreakdownText(u)+"）将全部清零（含各场馆钱包），免费旋转清零，待处理兑换自动拒绝不退款；封禁后不可游戏/充值/兑换 CG/发布大舞台。\n\n封禁原因（可选）：","")||"";
+    if(!confirm("再次确认：封禁 "+u.username+"（UID "+(u.uid||"-")+"），清零总资产 "+money(totalAssets(u))+"？此操作不可恢复资金。"))return;
   }else{
     if(!confirm("确认解封 "+u.username+"（UID "+(u.uid||"-")+"）？\n解封后可正常游戏，但已清零的资金不恢复。"))return;
   }
@@ -722,7 +737,8 @@ function renderDetail(){
   var exchanges=Array.isArray(d.exchanges)?d.exchanges:[];
   $("detailTitle").textContent="用户详情 · "+(u.username||detailState.username);
   $("userDetail").innerHTML=
-    '<div class="user"><span class="name">'+esc(u.username||detailState.username)+'</span> · '+plainMoney(u.balanceCents)
+    '<div class="user"><span class="name">'+esc(u.username||detailState.username)+'</span> · 总资产 '+plainMoney(totalAssets(u))
+    +'<br><span class="muted">'+esc(venueBreakdownText(u))+'</span>'
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
     +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
     +' · <span class="muted">最后游戏：</span>'+esc(fmtTime(u.lastGameAt))
@@ -733,6 +749,7 @@ function renderDetail(){
     +referralDetailHtml(d.referral)
     +'<h3>汇总（'+esc(RANGE_LABELS[$("detailRange").value]||$("detailRange").value)+'）</h3>'
     +'<div class="kv-grid">'
+    +venueKvHtml(u)
     +kv("总流水",plainMoney(s.turnoverCents))
     +kv("总派彩",plainMoney(s.payoutCents))
     +kv("玩家净输赢",signedMoney(s.playerNetCents))
@@ -1050,9 +1067,10 @@ function renderRecordsLedgerUsers(data){
     var recent=data.recentUsers;
     $("recentUsers").innerHTML=groupedHtml(recent,{
       dateOf:function(u){return u.createdAt},
-      sumHtml:function(list){return "余额合计 "+esc(money(sumField(list,"balanceCents")))},
+      sumHtml:function(list){return "总资产合计 "+esc(money(list.reduce(function(a,u){return a+totalAssets(u)},0)))},
       renderItem:function(u){
-        return '<div class="user"><span class="name">'+esc(u.username)+'</span> · '+plainMoney(u.balanceCents)
+        return '<div class="user"><span class="name">'+esc(u.username)+'</span> · 总资产 '+plainMoney(totalAssets(u))
+          +'<br><span class="muted">'+esc(venueBreakdownText(u))+'</span>'
           +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
           +'<br><span class="muted">注册：</span>'+esc(fmtTime(u.createdAt))
           +'<div class="card-actions"><button class="subbtn smallbtn" data-recent-detail="'+esc(u.username)+'">查看详情</button>'
