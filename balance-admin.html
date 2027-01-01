@@ -142,7 +142,7 @@ details>div{padding-bottom:12px}
 <details data-collapsible data-group-key="house-ops" open>
 <summary>🏦 庄家输赢 <span class="sum-meta">· 所有游戏庄家净输赢 + 自动运营调控</span></summary>
 <div>
-<div class="definition">口径：庄家净输赢 = 流水 − 派彩，正数=庄家赢、负数=庄家亏；实际返奖率 = 派彩 ÷ 流水。多人房间（炸金花/德州/麻将/房间牛牛）玩家互打、庄家不抽水，只显示流水不计庄家输赢。综合净利 = 全部庄家游戏净输赢 − 叠加成本（共享房间瓜分、输额补偿、返水、58扶持、288奖励）。时间按上海自然日。游戏内人机投注/获奖动态为展示数据，不入账、不进本页庄家统计（真人口径）。</div>
+<div class="definition">口径：庄家净输赢 = 流水 − 派彩，正数=庄家赢、负数=庄家亏；实际返奖率 = 派彩 ÷ 流水。多人房间（炸金花/德州/麻将/房间牛牛）玩家互打、庄家不抽水，只显示流水不计庄家输赢。综合净利 = 全部庄家游戏净输赢 − 叠加成本（共享房间瓜分、输额补偿、返水、58扶持、288奖励、VIP奖励）。时间按上海自然日。游戏内人机投注/获奖动态为展示数据，不入账、不进本页庄家统计（真人口径）。</div>
 <div class="filters" style="grid-template-columns:1fr 1fr;margin-top:10px">
 <div><label for="houseRange">时间范围</label><select id="houseRange">
 <option value="today" selected>今日</option><option value="last7">近 7 日</option><option value="last30">近 30 日</option><option value="all">全部</option>
@@ -558,7 +558,7 @@ function banBtnHtml(u,idx){
     :'<button class="danger smallbtn" data-ban-idx="'+idx+'">🚫 封禁清零</button>';
 }
 function userCardHtml(u,idx,withActions){
-  return '<div class="user"><span class="name">'+esc(u.username)+'</span>'+(u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>':"")+' · '+plainMoney(u.balanceCents)
+  return '<div class="user"><span class="name">'+esc(u.username)+'</span> <span class="badge" style="background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff">VIP'+esc(u.vipLevel||0)+'</span>'+(u.banned?' <span class="badge" style="background:#dc2626;color:#fff">🚫 已封禁</span>':"")+' · '+plainMoney(u.balanceCents)
     +banBadgeHtml(u).replace(/<span class="badge"[^<]*<\/span>/,"")
     +'<br><span class="muted">UID：</span>'+esc(u.uid||"—")+' · <span class="muted">上级UID：</span>'+esc(u.parentUid||"无")+' · <span class="muted">下级：</span>'+esc(num(u.downlineCount))+' 人 · <span class="muted">扶持名额：</span>'+esc(num(u.supportQuota))
     +'<br><span class="muted">CG：</span><span class="long">'+esc(u.cgAddress||"未绑定")+'</span>'
@@ -1103,6 +1103,7 @@ function renderHouseOps(data){
     +kv("返水（0.9%+0.4%）",plainMoney(c.rebateCents))
     +kv("58扶持",plainMoney(c.support58Cents))
     +kv("288自动奖励",plainMoney(c.autoRewardCents))
+    +kv("VIP奖励（晋级+月礼）",plainMoney(c.vipRewardCents))
     +kv("叠加成本合计",plainMoney(c.totalCents))
     +kv("综合返奖率（含成本）",esc(pctText(t.comprehensiveRtp)))
     +'</div>';

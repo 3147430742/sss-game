@@ -953,6 +953,50 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .sx-actions button{flex:1;border:1px solid rgba(255,255,255,.18);background:#1d2b4d;color:#fff;border-radius:10px;padding:10px 2px;font-weight:900;cursor:pointer;font-size:13px}
 .dt-risk{font-size:11.5px;line-height:1.6;color:#ffe9a8;background:rgba(255,209,92,.1);border:1px solid rgba(255,209,92,.3);border-radius:10px;padding:7px 10px;margin-top:8px;text-align:center}
 @media (max-width:380px){.pl-mult{font-size:42px}.sx-ball{width:46px;height:46px;font-size:22px}.sx-zone{font-size:12.5px}}
+
+/* 我的页（参考图版式，原创 SSS 品牌）+ VIP 特权 */
+.my-wrap{margin:-12px -12px 12px}
+.my-hero{position:relative;overflow:hidden;background:linear-gradient(160deg,#8f0f14,#c8161d 55%,#7a0a10);color:#fff;padding:14px 16px 64px}
+.my-hero .my-title{text-align:center;font-size:19px;font-weight:900;letter-spacing:2px}
+.my-brand{position:absolute;left:14px;top:12px;background:linear-gradient(135deg,#6a2be2,#b06bff);border-radius:9px;padding:5px 9px;font-weight:900;font-size:13px;line-height:1.25;text-align:center}
+.my-brand small{display:block;font-size:8.5px;letter-spacing:1px;opacity:.9}
+.my-tile{position:absolute;width:104px;height:138px;background:linear-gradient(150deg,#ffffff,#e9e4da);border-radius:16px;box-shadow:0 14px 28px rgba(0,0,0,.35),inset 0 -8px 0 #cfc8ba;display:grid;place-items:center;font-family:serif;font-size:64px;font-weight:900;pointer-events:none}
+.my-tile.t1{right:18px;top:64px;transform:rotate(14deg);color:#0a7a42}
+.my-tile.t2{right:104px;top:118px;transform:rotate(-9deg);width:84px;height:112px;font-size:52px;color:#c8161d}
+.my-user{position:relative;z-index:2;display:flex;align-items:center;gap:14px;margin-top:26px;min-width:0}
+.my-avatar{flex:none;width:74px;height:74px;border-radius:50%;border:3px solid #fff;background:linear-gradient(135deg,#8b4dff,#ff8ad4);display:grid;place-items:center;font-size:30px;font-weight:900;box-shadow:0 8px 20px rgba(0,0,0,.3)}
+.my-name{text-shadow:0 1px 6px rgba(0,0,0,.45);font-size:21px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;word-break:break-all}
+.my-vipbadge{background:linear-gradient(90deg,#5b21b6,#9333ea);border:1px solid #d8b4fe;border-radius:99px;padding:2px 10px;font-size:11.5px;font-weight:900;white-space:nowrap}
+.my-sub{text-shadow:0 1px 5px rgba(0,0,0,.5);font-size:12.5px;opacity:.92;margin-top:5px;line-height:1.6;word-break:break-all}
+.my-assets{position:relative;z-index:3;margin:-46px 12px 0;background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff;border-radius:18px 18px 0 0;padding:18px 18px 26px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 -6px 24px rgba(124,58,237,.35)}
+.my-assets .k{font-size:16px;font-weight:800}
+.my-assets .v{font-size:24px;font-weight:900;white-space:nowrap}
+.my-refresh{border:0;background:rgba(255,255,255,.22);color:#fff;width:34px;height:34px;border-radius:50%;font-size:17px;cursor:pointer;flex:none}
+.my-card{position:relative;z-index:3;margin:-14px 0 0;background:linear-gradient(180deg,#efe9ff,#fff 130px);border-radius:22px 22px 0 0;padding:20px 16px 8px}
+.my-dual{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.my-dual button{border:0;background:none;cursor:pointer;display:flex;align-items:center;gap:9px;padding:6px 2px;text-align:left;min-width:0;position:relative;font-family:inherit}
+.my-medal{flex:none;width:46px;height:46px;display:grid;place-items:center;font-size:24px;color:#7a4a00;background:radial-gradient(circle at 35% 30%,#fff3c4,#f5c542 55%,#c98a12);clip-path:polygon(50% 0,90% 18%,100% 55%,78% 92%,50% 100%,22% 92%,0 55%,10% 18%);font-weight:900}
+.my-dual b{display:block;font-size:19px;color:#4c1d95;white-space:nowrap}
+.my-dual small{display:block;font-size:9.5px;letter-spacing:1px;color:#7c6aa8;margin-top:2px;white-space:nowrap}
+.my-dot{position:absolute;top:2px;right:4px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#e0245e;color:#fff;font-size:11px;font-weight:900;line-height:18px;text-align:center}
+.my-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:20px 0 8px;text-align:center}
+.my-grid button{border:0;background:none;cursor:pointer;font-size:13px;font-weight:700;color:#2d2145;font-family:inherit;padding:2px 0}
+.my-grid .ic{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 7px;border-radius:17px;background:linear-gradient(145deg,#c084fc,#9333ea);color:#fff;font-size:25px;box-shadow:0 8px 16px rgba(147,51,234,.32),inset 0 2px 0 rgba(255,255,255,.5)}
+.my-list{margin-top:8px}
+.my-row{display:flex;align-items:center;gap:13px;width:100%;border:0;border-top:1px solid #eee7fa;background:none;padding:17px 2px;font-size:16px;color:#241b3a;cursor:pointer;text-align:left;font-family:inherit;position:relative}
+.my-row .ic{font-size:20px;width:26px;text-align:center;flex:none}
+.my-row .arr{margin-left:auto;color:#b8aed4;font-size:19px}
+.my-row .tag{background:linear-gradient(90deg,#a855f7,#d946ef);color:#fff;font-size:11.5px;font-weight:900;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.vip-hero{background:linear-gradient(135deg,#4c1d95,#9333ea 60%,#d946ef);color:#fff;border-radius:18px;padding:18px;margin-bottom:12px}
+.vip-hero .lv{font-size:30px;font-weight:900}
+.vip-bar{height:10px;background:rgba(255,255,255,.28);border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.vip-bar i{display:block;height:100%;background:linear-gradient(90deg,#f5c542,#ffe27a);border-radius:99px}
+.vip-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.vip-table th,.vip-table td{padding:9px 5px;border-bottom:1px solid #eee7fa;text-align:center;white-space:nowrap}
+.vip-table th{background:#f4f1fa;color:#4a3f6b}
+.vip-table tr.on td{background:#faf5ff;font-weight:900;color:#6d28d9}
+.vip-claim{border:0;background:linear-gradient(90deg,#f59e0b,#f97316);color:#fff;border-radius:99px;padding:6px 13px;font-weight:900;cursor:pointer;font-family:inherit}
+.vip-claim:disabled{background:#e5def2;color:#9a8fb5;cursor:default}
 </style>
 </head>
 <body>
@@ -1239,19 +1283,45 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </section>
 
 <section id="tab-mine" hidden>
-<div class="panel">
-<h3>账户</h3>
-<div class="row">
-<div style="flex:1">
-<strong style="font-size:24px" id="mineBalance">¥ 0.00</strong>
-<div style="font-size:12px;color:#8a839e;margin-top:4px" id="mineAccount">未登录</div>
-<div style="font-size:12px;color:#8a839e;margin-top:6px;word-break:break-all" id="mineCg">CG 钱包地址：未绑定</div>
+<div class="my-wrap">
+<div class="my-hero">
+<div class="my-brand">SSS<small>ENTERTAINMENT</small></div>
+<div class="my-title">我的</div>
+<div class="my-tile t1">發</div><div class="my-tile t2">中</div>
+<div class="my-user">
+<div class="my-avatar" id="mineAvatar">S</div>
+<div style="min-width:0">
+<div class="my-name"><span id="mineAccount">未登录</span><span class="my-vipbadge" id="mineVipBadge">♛ 荣耀VIP0</span></div>
+<div class="my-sub" id="mineJoined">已加入 SSS娱乐 0 天</div>
+<div class="my-sub" id="mineUidCg">UID：— · CG：未绑定</div>
 </div>
 </div>
-<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-<button class="btn" id="openRegister">注册 / 登录</button>
-<button class="btn sec" id="logoutBtn">退出登录</button>
-<button class="btn sec" id="installApp">安装到桌面</button>
+</div>
+<div class="my-assets"><span class="k">账户总资产</span><span style="display:flex;align-items:center;gap:8px"><span class="v" id="mineBalance">¥ 0.00</span><button class="my-refresh" id="mineRefresh" title="刷新余额">↻</button></span></div>
+<div class="my-card">
+<div class="my-dual">
+<button id="mineVipBtn"><span class="my-medal">V</span><span><b>VIP特权</b><small>VIP PRIVILEGE</small></span><span class="my-dot" id="vipDot" hidden>!</span></button>
+<button id="mineInviteBtn"><span class="my-medal">♥</span><span><b>邀请好友</b><small>INVITE FRIENDS</small></span></button>
+</div>
+<div class="my-grid">
+<button id="myWallet"><span class="ic">👛</span>我的钱包</button>
+<button id="myDetail"><span class="ic">🧾</span>账户明细</button>
+<button id="myBets"><span class="ic">🕘</span>投注记录</button>
+<button id="mySecurity"><span class="ic">🛡</span>安全设置</button>
+</div>
+<div class="my-list">
+<button class="my-row" id="mySupport"><span class="ic">🎁</span>扶持计划<span class="arr">›</span></button>
+<button class="my-row" id="myRebate"><span class="ic">💸</span>自身返点<span class="arr">›</span></button>
+<button class="my-row" id="myPartner"><span class="ic">🤝</span>合营计划<span class="arr">›</span></button>
+<button class="my-row" id="myStage"><span class="ic">🎭</span>大舞台<span class="tag">晒图打赏</span><span class="arr">›</span></button>
+<button class="my-row" id="myCs"><span class="ic">💬</span>客服<span class="cs-badge" id="csBadgeMine" hidden style="position:static">0</span><span class="arr">›</span></button>
+<button class="my-row" id="myRecharge"><span class="ic">💳</span>卡密充值<span class="arr">›</span></button>
+<button class="my-row" id="myExchange"><span class="ic">🪙</span>兑换 CG 币<span class="arr">›</span></button>
+<button class="my-row" id="myHelp"><span class="ic">❓</span>帮助中心<span class="arr">›</span></button>
+<button class="my-row" id="installApp"><span class="ic">📲</span>安装到桌面<span class="arr">›</span></button>
+<button class="my-row" id="openRegister"><span class="ic">👤</span><span id="openRegisterText">注册 / 登录</span><span class="arr">›</span></button>
+<button class="my-row" id="logoutBtn"><span class="ic">🚪</span>退出登录<span class="arr">›</span></button>
+</div>
 </div>
 </div>
 <div class="panel" id="referralPanel">
@@ -1259,7 +1329,6 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 <div class="row" style="gap:8px;margin:8px 0">
 <button class="btn" id="minePartnerBtn" style="flex:1">🤝 合营模式</button>
 <button class="btn ok" id="mineSupportBtn" style="flex:1">🎁 58扶持</button>
-<button class="btn sec" id="mineCsBtn" style="flex:1;position:relative">💬 客服<span class="cs-badge" id="csBadgeMine" hidden>0</span></button>
 </div>
 <div id="referralInfo" style="font-size:12.5px;color:#6b5d87;line-height:1.8">登录后查看 UID、邀请链接和下级</div>
 <div class="row" style="gap:8px;margin-top:8px">
@@ -1290,6 +1359,12 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 </div>
 <div id="historyList" style="font-size:12.5px;color:#6b5d87">登录后查看记录</div>
 <button class="btn sec" id="historyMore" style="margin-top:12px" hidden>加载更多</button>
+</div>
+</section>
+<section id="tab-vip" hidden>
+<div class="pp-page">
+<div class="pp-head"><button class="pp-back" id="vipBack">← 返回</button><div class="pp-title">VIP特权</div></div>
+<div id="vipBody"><div class="pp-empty">加载中…</div></div>
 </div>
 </section>
 </main>
@@ -2116,7 +2191,7 @@ window.AnimFX=AnimFX;
 /* ================= 服务器账号与余额 =================
    账号、余额、免费旋转状态和充值记录都以服务器返回为准；
    浏览器本地只保存版本号和未完成请求的幂等编号。 */
-var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0};
+var ServerState={loaded:false,authenticated:false,user:null,orders:[],g28History:[],cardGameHistory:{},exchangeRequests:[],slotRoom:null,referral:null,supportUnread:0,vip:null};
 var rtLastFullApplyAt=0; /* 最近一次完整状态/结算应用时刻，防旧 lite 快照覆盖新余额 */
 var App={
  data:{version:(function(){try{return localStorage.getItem("SSS_VERSION")||"initial";}catch(e){return "initial";}})()},
@@ -2185,6 +2260,7 @@ function applyServerState(data){
  if(data.slotRoom&&typeof data.slotRoom==="object")ServerState.slotRoom=data.slotRoom;
  if(Object.prototype.hasOwnProperty.call(data,"referral"))ServerState.referral=data.referral||null;
  if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
+ if(data.vip!==undefined)ServerState.vip=data.vip||null;
  ServerState.loaded=true;
  syncOuter();
 }
@@ -2297,7 +2373,12 @@ function syncOuter(){
  }else if(banBar){banBar.hidden=true;}
  var name=user?user.username:"未登录";
  $("homeAccount").textContent=name;$("mineAccount").textContent=name;
- if($("mineCg"))$("mineCg").textContent="CG 钱包地址："+(user&&user.cgAddress?user.cgAddress+(user.cgInvalid?"（非 19 位，请重新绑定）":""):"未绑定");
+ if($("mineAvatar"))$("mineAvatar").textContent=user?String(user.username||"S").slice(0,1).toUpperCase():"S";
+ if($("mineVipBadge"))$("mineVipBadge").textContent="♛ 荣耀VIP"+Number((ServerState.vip&&ServerState.vip.level)||0);
+ if($("vipDot"))$("vipDot").hidden=!(ServerState.vip&&Number(ServerState.vip.claimableCents||0)>0);
+ if($("mineJoined")){var days=user&&user.createdAt?Math.max(0,Math.floor((Date.now()-new Date(user.createdAt).getTime())/86400000)):0;$("mineJoined").textContent="已加入 SSS娱乐 "+days+" 天";}
+ if($("mineUidCg"))$("mineUidCg").textContent="UID："+(user&&user.uid?user.uid:"—")+" · CG："+(user&&user.cgAddress?user.cgAddress+(user.cgInvalid?"（非 19 位，请重新绑定）":""):"未绑定");
+ if($("openRegisterText"))$("openRegisterText").textContent=user?"切换账号 / 重新登录":"注册 / 登录";
  var bal=getBalanceValue();
  $("homeBalance").textContent=fmtY(bal);$("mineBalance").textContent=fmtY(bal);
  if(window.Game&&Game.syncServerState)Game.syncServerState(user);
@@ -2566,9 +2647,9 @@ function renderOrders(){
  }).join("");
 }
 function showTab(name){
- ["home","game","stage","recharge","mine","support","partner","cs"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
+ ["home","game","stage","recharge","mine","support","partner","cs","vip"].forEach(function(t){$("tab-"+t).hidden=(t!==name);});
  document.querySelectorAll(".tab").forEach(function(b){b.classList.toggle("on",b.dataset.tab===name);});
- var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式",cs:"客服"};
+ var map={home:"大厅",game:"游戏入口",stage:"大舞台",recharge:"充值",mine:"我的",support:"58扶持",partner:"合营模式",cs:"客服",vip:"VIP特权"};
  $("topTitle").textContent=map[name]||"大厅";$("main").scrollTop=0;
  if(name==="game"){renderSlotRoom();refreshServerState(false);}
  if(name==="stage"){loadStage(true);}
@@ -2576,6 +2657,7 @@ function showTab(name){
  if(name==="support"){loadSupport(true);}
  if(name==="partner"){loadPartner(true);}
  if(name==="cs"){csOpen();}else{csStopPoll();}
+ if(name==="vip"){loadVip();}
 }
 function savedInviteCode(){
  try{
@@ -2750,6 +2832,7 @@ function rtApplyLite(data){
   ServerState.authenticated=true;
   ServerState.user=data.user;
   if(data.supportUnread!==undefined)ServerState.supportUnread=Number(data.supportUnread||0);
+ if(data.vip!==undefined)ServerState.vip=data.vip||null;
   syncOuter();
   /* 龙虎桌内余额由 dtPoll + 乐观视图对账，这里只同步大厅/我的等外层显示 */
   if(before!==null&&before!==Number(data.user.balanceCents||0)&&typeof DT!=="undefined"&&DT.open&&$("dtBalance")){
@@ -5916,7 +5999,7 @@ async function csSend(){
 }
 function csInit(){
  $("gmCs").onclick=function(){showTab("cs");};
- var mine=$("mineCsBtn");if(mine)mine.onclick=function(){showTab("cs");};
+ var mine=$("myCs");if(mine)mine.onclick=function(){showTab("cs");};
  $("csSend").onclick=csSend;
  $("csInput").addEventListener("keydown",function(e){
   if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();csSend();}
@@ -5936,6 +6019,115 @@ function csInit(){
   CsState.imageData=null;$("csPreview").hidden=true;$("csFile").value="";
  };
 }
+
+
+/* ================= 我的页入口 + VIP特权 =================
+   VIP 等级表由 /api/vip 下发（后端 VIP_LEVELS 单一常量），前端不写死门槛。 */
+function scrollMineTo(id){var el=$(id);if(el)setTimeout(function(){el.scrollIntoView({behavior:"smooth",block:"start"});},60);}
+function vipMoney(cents){return fmtY(Number(cents||0)/100);}
+var VipState={data:null,claiming:false};
+async function loadVip(){
+ var box=$("vipBody");if(!box)return;
+ if(!isLoggedIn()){box.innerHTML='<div class="pp-empty">请先登录账号<br>登录后查看 VIP 等级与奖励。<br><button class="btn" id="vipLoginBtn" style="margin-top:12px">注册 / 登录</button></div>';
+  var b=$("vipLoginBtn");if(b)b.onclick=openRegister;return;}
+ try{
+  var data=await apiRequest("/api/vip",{method:"GET"});
+  VipState.data=data.vip;renderVip();
+ }catch(e){box.innerHTML='<div class="pp-empty">VIP 加载失败：'+esc(e.message||"请稍后再试")+'</div>';}
+}
+function renderVip(){
+ var v=VipState.data,box=$("vipBody");if(!v||!box)return;
+ var next=v.nextLevel;
+ var pct=100;
+ if(next){
+  var rp=next.rechargeCents>0?Math.min(1,v.rechargeCents/next.rechargeCents):1;
+  var tp=next.turnoverCents>0?Math.min(1,v.turnoverCents/next.turnoverCents):1;
+  pct=Math.round(Math.min(rp,tp)*100);
+ }
+ var html='<div class="vip-hero"><div style="font-size:13px;opacity:.9">当前等级</div>'
+  +'<div class="lv">♛ 荣耀 VIP'+v.level+'</div>'
+  +'<div style="font-size:13px;line-height:1.8">累计充值 <b>'+vipMoney(v.rechargeCents)+'</b> · 累计流水 <b>'+vipMoney(v.turnoverCents)+'</b></div>';
+ if(next){
+  html+='<div class="vip-bar"><i style="width:'+pct+'%"></i></div>'
+   +'<div style="font-size:12.5px;opacity:.95">距 VIP'+next.level+'：还差充值 '+vipMoney(next.rechargeRemainingCents)+'、流水 '+vipMoney(next.turnoverRemainingCents)+'（双达标晋级）</div>';
+ }else html+='<div style="font-size:12.5px">已达最高等级 🎉</div>';
+ html+='</div>';
+ if(v.banned)html+='<div class="pp-note" style="color:#b42318;font-weight:800">账号已被封禁，VIP 奖励不可领取，如有疑问请联系客服。</div>';
+ /* 晋级奖 */
+ html+='<div class="pp-h">晋级奖励</div>';
+ if(v.claimableUpgrades&&v.claimableUpgrades.length){
+  html+='<div class="pp-note">可领取：'+v.claimableUpgrades.map(function(c){return "VIP"+c.level+" "+vipMoney(c.rewardCents);}).join("、")+'</div>'
+   +'<button class="pp-more" id="vipClaimUpgrade" '+(VipState.claiming?"disabled":"")+'>一键领取 '+vipMoney(v.claimableUpgradeCents)+'</button>';
+ }else html+='<div class="pp-note">暂无可领取的晋级奖励，晋级后每级可领一次。</div>';
+ /* 月礼 */
+ var m=v.monthly||{};
+ html+='<div class="pp-h">每月礼包（仅 8日 / 18日当天）</div>'
+  +'<div class="pp-note">领取前 7 天流水（含今天）<b>'+vipMoney(m.last7TurnoverCents)+'</b> / 门槛 '+vipMoney(m.thresholdCents)
+  +'（须达到本级 VIP 晋级流水）<br>'+esc(m.nextHint||"")
+  +(m.nextClaimDateKey?'<br>下个领取日：'+esc(m.nextClaimDateKey)+' · 金额 '+vipMoney(m.rewardCents):"")
+  +'<br>仅每月 8 日、18 日当天可领，过期不补。</div>';
+ if(m.claimable)html+='<button class="pp-more" id="vipClaimMonthly" '+(VipState.claiming?"disabled":"")+'>领取本期月礼 '+vipMoney(m.rewardCents)+'</button>';
+ /* 等级表 */
+ html+='<div class="pp-h">等级表</div><div style="overflow-x:auto"><table class="vip-table"><tr><th>等级</th><th>累计充值</th><th>累计流水</th><th>晋级奖</th><th>月礼×2</th><th>状态</th></tr>'
+  +(v.levels||[]).map(function(d){
+   var st=d.upgradeClaimed?"已领取":d.upgradeClaimable?'<button class="vip-claim" data-vip-claim="'+d.level+'">领取</button>':d.reached?"已达成":"未达成";
+   return '<tr'+(d.level===v.level?' class="on"':"")+'><td>VIP'+d.level+'</td><td>'+vipMoney(d.rechargeCents)+'</td><td>'+vipMoney(d.turnoverCents)+'</td><td>'+vipMoney(d.rewardCents)+'</td><td>'+vipMoney(d.rewardCents)+'</td><td>'+st+'</td></tr>';
+  }).join("")+'</table></div>'
+  +'<div class="pp-note">等级按累计充值与累计流水双达标判定；月礼仅每月 8 日、18 日当天可领，且领取前 7 天（含当天）流水须达到本级 VIP 晋级流水门槛，金额按领取时等级。</div>';
+ /* 记录 */
+ html+='<div class="pp-h">领取记录</div>';
+ html+=(v.claims&&v.claims.length)?v.claims.map(function(c){
+  return '<div class="pp-row" style="grid-template-columns:1.4fr 1fr .8fr"><span class="acc">'+(c.kind==="upgrade"?"VIP"+c.level+" 晋级奖励":"VIP"+c.level+" 月礼 "+esc(c.periodKey))+'</span><span>'+esc(new Date(c.createdAt).toLocaleString("zh-CN",{hour12:false}))+'</span><span style="color:#7c3aed;font-weight:900">+'+vipMoney(c.amountCents)+'</span></div>';
+ }).join(""):'<div class="pp-empty">暂无领取记录</div>';
+ box.innerHTML=html;
+ var up=$("vipClaimUpgrade");if(up)up.onclick=function(){claimVip("upgrade",null);};
+ var mo=$("vipClaimMonthly");if(mo)mo.onclick=function(){claimVip("monthly",null);};
+ box.querySelectorAll("[data-vip-claim]").forEach(function(b){b.onclick=function(){claimVip("upgrade",Number(b.dataset.vipClaim));};});
+}
+async function claimVip(kind,level){
+ if(VipState.claiming)return;
+ VipState.claiming=true;renderVip();
+ try{
+  var data=await apiRequest("/api/vip",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({action:"claim",kind:kind,level:level,requestId:newRequestId()})});
+  VipState.data=data.vip;
+  toast("领取成功","+"+vipMoney(data.amountCents)+" 已到账",2800);
+  refreshServerState(false);
+ }catch(e){toast("领取失败",e.message||"请稍后再试",3000);}
+ finally{VipState.claiming=false;renderVip();}
+}
+function openSecurity(){
+ var user=ServerState.user;
+ openSheet("安全设置",
+  '<div style="font-size:13.5px;line-height:2;color:#3b3355">'
+  +'账号：<b>'+esc(user?user.username:"未登录")+'</b><br>'
+  +'UID：<b>'+esc(user&&user.uid?user.uid:"—")+'</b><br>'
+  +'CG 钱包地址：<b style="word-break:break-all">'+esc(user&&user.cgAddress?user.cgAddress:"未绑定")+'</b><br>'
+  +'<span style="color:#7b7098;font-size:12.5px">CG 地址绑定后不能自行修改；如需更换或账号异常，请联系客服处理。密码请勿告诉任何人，客服不会索要密码或卡密。</span></div>'
+  +'<div class="row" style="gap:8px;margin-top:12px">'
+  +(user&&user.needsCg?'<button class="btn" id="secBindCg" style="flex:1">绑定 CG 地址</button>':"")
+  +'<button class="btn sec" id="secCs" style="flex:1">联系客服</button></div>');
+ var b=$("secBindCg");if(b)b.onclick=function(){$("mask").hidden=true;openBindCg();};
+ var c=$("secCs");if(c)c.onclick=function(){$("mask").hidden=true;showTab("cs");};
+}
+(function bindMine(){
+ var on=function(id,fn){var el=$(id);if(el)el.onclick=fn;};
+ on("mineVipBtn",function(){showTab("vip");});
+ on("vipBack",function(){showTab("mine");});
+ on("mineInviteBtn",function(){scrollMineTo("referralPanel");});
+ on("mineRefresh",function(){refreshServerState(true);toast("已刷新");});
+ on("myWallet",function(){showTab("recharge");});
+ on("myDetail",function(){setHistoryType("ledger");scrollMineTo("historyPanel");});
+ on("myBets",function(){setHistoryType("game");scrollMineTo("historyPanel");});
+ on("mySecurity",openSecurity);
+ on("mySupport",function(){showTab("support");});
+ on("myRebate",function(){showTab("partner");});
+ on("myPartner",function(){showTab("partner");});
+ on("myStage",function(){showTab("stage");});
+ on("myRecharge",function(){showTab("recharge");});
+ on("myExchange",function(){scrollMineTo("exchangePanel");});
+ on("myHelp",function(){var b=$("btnNotice");if(b)b.click();});
+})();
 
 /* ================= 58扶持独立页 + 合营模式 =================
    参考图浅色紫白风；数据全部服务端聚合（/api/referral?view=support|partner）。
@@ -6896,6 +7088,6 @@ $("launchMf").onclick=function(){openGame("mf");};
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270101-support";</script>
+<script>window.SSS_BUILD="20270101-vip";</script>
 </body>
 </html>
