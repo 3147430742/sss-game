@@ -434,7 +434,28 @@ section[data-zone].zone-off{display:none!important}
 <button class="main" id="botSpeechPublishBtn" type="button">立即以人机身份发布</button>
 </div>
 <button class="subbtn" id="botStageToggleBtn" style="margin:10px 8px 10px 0">人机大舞台：加载中…</button><button class="subbtn" id="stageAdminRefreshBtn" style="margin:10px 0">刷新帖子列表</button>
+<div id="stageFilterBar" style="border:1px solid #e5ddf5;border-radius:14px;padding:12px;margin:10px 0">
+<div style="font-weight:900;font-size:15px">🔎 帖子分类 / 搜索</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0" role="tablist" aria-label="帖子分类">
+<button class="subbtn" type="button" data-stage-type="all">全部帖子</button>
+<button class="subbtn" type="button" data-stage-type="real">👤 真人帖</button>
+<button class="subbtn" type="button" data-stage-type="bot">🤖 人机帖</button>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<input id="stageSearchInput" type="search" placeholder="搜帖子内容 / 作者昵称 / 账号 / UID / 人机ID" style="flex:1;min-width:220px;padding:10px;border:1px solid #ddd;border-radius:10px">
+<button class="subbtn" type="button" id="stageSearchClearBtn">清空搜索</button>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:10px 0">
+<label><input type="checkbox" id="stagePinnedOnly"> 只看置顶</label>
+<label><input type="checkbox" id="stageImageOnly"> 只看有图</label>
+<label>评论显示 <select id="stageCommentType">
+<option value="all">全部评论</option><option value="real">👤 真人评论</option><option value="bot">🤖 人机评论</option>
+</select></label>
+</div>
+<div class="muted" id="stageFilterMeta" style="font-size:12.5px;line-height:1.7">点刷新帖子列表加载分类数量</div>
+</div>
 <div id="stageAdminList"><div class="empty">展开后点刷新加载</div></div>
+<button class="subbtn" type="button" id="stageLoadMoreBtn" style="display:none;margin:10px 0">加载更多帖子</button>
 </div>
 </details>
 </section>
@@ -1455,33 +1476,77 @@ function boostPanelHtml(post){
     +'<button class="main" data-boost-run="'+esc(post.id)+'" data-boost-authorbot="'+(post.isBot?"1":"0")+'">一键执行人机运营</button>'
     +'</details>';
 }
-function renderStageAdmin(data){
+var stageFilter={authorType:"all",commentType:"all",q:"",pinnedOnly:false,hasImageOnly:false,offset:0,limit:20,hasMore:false,filteredTotal:0,counts:null};
+var stageLoadedPosts=[];
+function stageAuthorBadge(isBot){
+  return isBot
+    ?' <span class="badge" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd">🤖 人机</span>'
+    :' <span class="badge" style="background:#dcfce7;color:#166534;border:1px solid #86efac">👤 真人</span>';
+}
+function stagePaintFilterBar(){
+  document.querySelectorAll("[data-stage-type]").forEach(function(btn){
+    var t=btn.dataset.stageType,c=stageFilter.counts;
+    var n=c?(t==="real"?c.real:t==="bot"?c.bot:c.total):null;
+    btn.textContent=(t==="real"?"👤 真人帖":t==="bot"?"🤖 人机帖":"全部帖子")+(n===null?"":"（"+num(n)+"）");
+    var on=stageFilter.authorType===t;
+    btn.style.background=on?"#6d28d9":"";btn.style.color=on?"#fff":"";btn.style.fontWeight=on?"900":"";
+    btn.setAttribute("aria-selected",on?"true":"false");
+  });
+  var meta=$("stageFilterMeta");
+  if(meta){
+    var parts=["当前显示 "+stageLoadedPosts.length+" / "+num(stageFilter.filteredTotal)+" 帖"];
+    if(stageFilter.q)parts.push("搜索「"+stageFilter.q+"」");
+    if(stageFilter.pinnedOnly)parts.push("只看置顶");
+    if(stageFilter.hasImageOnly)parts.push("只看有图");
+    meta.textContent=parts.join(" · ");
+  }
+  var more=$("stageLoadMoreBtn");
+  if(more){more.style.display=stageFilter.hasMore?"":"none";
+    more.textContent="加载更多帖子（已显示 "+stageLoadedPosts.length+" / "+num(stageFilter.filteredTotal)+"）";}
+}
+function renderStageAdmin(data,append){
   if(data&&Array.isArray(data.gifts)&&data.gifts.length)stageGifts=data.gifts;
   var posts=(data&&data.posts)||[];
-  if(!posts.length){$("stageAdminList").innerHTML='<div class="empty">暂无大舞台帖子</div>';return;}
-  $("stageAdminList").innerHTML=posts.map(function(post){
+  if(data&&data.counts)stageFilter.counts=data.counts;
+  if(data&&typeof data.filteredTotal==="number")stageFilter.filteredTotal=data.filteredTotal;
+  if(data&&typeof data.hasMore==="boolean")stageFilter.hasMore=data.hasMore;
+  stageLoadedPosts=append?stageLoadedPosts.concat(posts):posts.slice();
+  stagePaintFilterBar();
+  if(!stageLoadedPosts.length){
+    $("stageAdminList").innerHTML='<div class="empty">'
+      +((stageFilter.q||stageFilter.authorType!=="all"||stageFilter.pinnedOnly||stageFilter.hasImageOnly)
+        ?"没有符合当前分类/搜索的帖子，换个关键词或清空筛选试试":"暂无大舞台帖子")
+      +'</div>';return;
+  }
+  $("stageAdminList").innerHTML=stageLoadedPosts.map(function(post){
     var comments=(post.comments||[]).map(function(c){
       return '<div class="record" style="margin-left:14px"><b>'+esc(c.username)+'</b>'
-        +(c.isBoost?' <span class="badge">🤖 运营</span>':c.isBot?' <span class="badge">🤖 人机</span>':'')+'：'+esc(c.text)
+        +stageAuthorBadge(c.isBot)
+        +(c.isBoost?' <span class="badge">🤖 运营</span>':'')
+        +(c.isBot?' <span class="muted">'+esc(c.authorId||"")+'</span>'
+          :' <span class="muted">UID '+esc(c.uid||"—")+'</span>')+'：'+esc(c.text)
         +'<br><span class="muted">'+esc(fmtTime(c.createdAt))+'</span> '
         +'<button class="subbtn" data-stage-del-comment="'+esc(c.id)+'">删评论</button></div>';
     }).join("");
     var plans=(post.boostPlans||[]).map(boostPlanHtml).join("");
-    return '<div class="record"><b>'+esc(post.username)+'</b>'+(post.isBot?' <span class="badge">🤖 人机</span>':'（UID '+esc(post.uid||"—")+'）')
+    return '<div class="record"><b>'+esc(post.username)+'</b>'+stageAuthorBadge(post.isBot)
+      +(post.isBot?' <span class="muted">'+esc(post.authorId||"")+'</span>'
+        :' <span class="muted">账号 '+esc(post.account||"—")+' · UID '+esc(post.uid||"—")+'</span>')
       +(post.pinned?' <span class="badge">📌 置顶</span>':"")
       +(post.status==="deleted"?' <span class="badge">已删除</span>':"")
       +(post.hasImage?' · 🖼️ 有截图':"")
       +'<br>'+esc(post.text||"（无文字）")
       +'<br><span class="muted">'+esc(fmtTime(post.createdAt))+' · ❤️ '+esc(num(post.likeCount))
       +(num(post.boostLikeCount)?'（运营 '+esc(num(post.boostLikeCount))+'）':"")
-      +' · 💬 '+esc(num(post.commentCount))+' · 🧧 打赏 '+esc(money(post.tipTotalCents))+'</span> '
+      +' · 💬 '+esc(num(post.commentCount))+'（真人 '+esc(num(post.realCommentCount))+' / 人机 '+esc(num(post.botCommentCount))+'）'
+      +' · 🧧 打赏 '+esc(money(post.tipTotalCents))+'</span> '
       +(post.status!=="deleted"
         ?'<button class="subbtn" data-stage-pin="'+esc(post.id)+'" data-pinned="'+(post.pinned?"1":"0")+'">'
           +(post.pinned?"取消置顶":"📌 置顶")+'</button> '
           +'<button class="danger" data-stage-del-post="'+esc(post.id)+'">删帖</button>':"")
       +boostPanelHtml(post)+plans+comments+'</div>';
   }).join("");
-  function refreshFrom(data){renderStageAdmin(data);showMsg(data.message||"已处理");}
+  function refreshFrom(data){showMsg(data.message||"已处理");loadStageAdmin(null);}
   $("stageAdminList").querySelectorAll("[data-stage-del-post]").forEach(function(btn){
     btn.onclick=async function(){
       if(!confirm("删除这篇大舞台帖子？"))return;
@@ -1773,7 +1838,7 @@ $("botSpeechPublishBtn").onclick=async function(){
       botId:$("botSpeechBotId").value.trim()||undefined,
       postId:postId||undefined,requestId:requestId()});
     showMsg(data.message);$("botSpeechPublishText").value="";
-    if(data.posts)renderStageAdmin(data);
+    loadStageAdmin(null);
   }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);}
 };
 
@@ -1791,19 +1856,50 @@ $("botStageToggleBtn").onclick=async function(){
     botStageEnabled=data.botStageEnabled;paintBotStageToggle();showMsg(data.message||"已保存");
   }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);paintBotStageToggle();}
 };
-async function loadStageAdmin(btn){
-  setLoading(btn,true,"加载中…");
+async function loadStageAdmin(btn,append){
+  if(btn)setLoading(btn,true,"加载中…");
+  if(!append)stageFilter.offset=0;
   try{
-    var data=await api({action:"stageList",limit:30});
+    var data=await api({action:"stageList",limit:stageFilter.limit,offset:stageFilter.offset,
+      authorType:stageFilter.authorType,commentType:stageFilter.commentType,
+      q:stageFilter.q||undefined,pinnedOnly:stageFilter.pinnedOnly,hasImageOnly:stageFilter.hasImageOnly});
     if(typeof data.botStageEnabled==="boolean"){botStageEnabled=data.botStageEnabled;paintBotStageToggle();}
     if(data.botControl)botCtrlApply(data.botControl);
     if(data.botSpeech)botSpeechRender(data.botSpeech);
-    renderStageAdmin(data);
+    renderStageAdmin(data,append);
+    stageFilter.offset=stageLoadedPosts.length;
   }catch(e){
     $("stageAdminList").innerHTML='<div class="empty warn">大舞台帖子加载失败：'+esc(e.message)+'</div>';
-  }finally{setLoading(btn,false);}
+  }finally{if(btn)setLoading(btn,false);}
 }
 $("stageAdminRefreshBtn").onclick=function(){loadStageAdmin(this);};
+document.querySelectorAll("[data-stage-type]").forEach(function(btn){
+  btn.onclick=function(){
+    if(stageFilter.authorType===btn.dataset.stageType)return;
+    stageFilter.authorType=btn.dataset.stageType;stagePaintFilterBar();loadStageAdmin(null);
+  };
+});
+var stageSearchTimer=null;
+$("stageSearchInput").addEventListener("input",function(){
+  var v=this.value.trim();
+  clearTimeout(stageSearchTimer);
+  stageSearchTimer=setTimeout(function(){
+    if(stageFilter.q===v)return;
+    stageFilter.q=v;loadStageAdmin(null);
+  },350);
+});
+$("stageSearchClearBtn").onclick=function(){
+  $("stageSearchInput").value="";clearTimeout(stageSearchTimer);
+  if(stageFilter.q){stageFilter.q="";loadStageAdmin(null);}
+};
+$("stagePinnedOnly").addEventListener("change",function(){
+  stageFilter.pinnedOnly=this.checked;loadStageAdmin(null);});
+$("stageImageOnly").addEventListener("change",function(){
+  stageFilter.hasImageOnly=this.checked;loadStageAdmin(null);});
+$("stageCommentType").addEventListener("change",function(){
+  stageFilter.commentType=this.value;loadStageAdmin(null);});
+$("stageLoadMoreBtn").onclick=function(){loadStageAdmin(this,true);};
+stagePaintFilterBar();
 
 /* ---------- 头像审核 ---------- */
 function renderAvatarReviews(data){
