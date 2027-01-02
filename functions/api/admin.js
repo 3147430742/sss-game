@@ -610,7 +610,8 @@ async function dashboardData(db) {
     "SELECT COUNT(*) AS n FROM avatar_reviews WHERE status = 'pending'",
   ).first().catch(() => null);
   const avatarPendingCount = Number(avatarPendingRow?.n || 0);
-  const supportUnreadCount = await supportAdminUnread(db).catch(() => 0);
+  const supportUnreadRaw = await supportAdminUnread(db).catch(() => null);
+  const supportUnreadCount = Math.max(0, Math.floor(Number(supportUnreadRaw?.unread) || 0));
   const promo = await promoAdminData(db).catch(() => null);
   const housePendingCents = Number(houseResult?.results?.[0]?.balance_cents || 0);
   const today = periods[0];
