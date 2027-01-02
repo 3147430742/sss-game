@@ -1839,7 +1839,7 @@ export async function onRequestPost({ request, env }) {
     if (payload?.action === "stageList") {
       try { await ensureBotBoostDue(env.DB, Date.now()); } catch { /* ignore */ }
       return json({
-        ok: true, ...(await stageAdminList(env.DB, payload?.limit)),
+        ok: true, ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         botStageEnabled: await getBotStageEnabled(env.DB),
         botControl: await getBotControl(env.DB),
         botControlPreview: botControlPreview(await getBotControl(env.DB)),
@@ -1902,7 +1902,7 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true, ...result,
-        ...(await stageAdminList(env.DB, payload?.limit)),
+        ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
         message: result.duplicate
           ? "该条已发布，未重复发布"
@@ -1919,7 +1919,7 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true, pinned: result.pinned, duplicate: Boolean(result.duplicate),
-        ...(await stageAdminList(env.DB, payload?.limit)),
+        ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
         message: result.pinned ? "帖子已置顶（官方公告仍在最上）" : "已取消置顶",
       });
@@ -1941,7 +1941,7 @@ export async function onRequestPost({ request, env }) {
       const plan = result.plan;
       return json({
         ok: true, duplicate: Boolean(result.duplicate), plan,
-        ...(await stageAdminList(env.DB, payload?.limit)),
+        ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
         message: result.duplicate
           ? "该运营计划已执行，未重复执行"
@@ -1957,7 +1957,7 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true, duplicate: Boolean(result.duplicate), plan: result.plan,
-        ...(await stageAdminList(env.DB, payload?.limit)),
+        ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         gifts: GIFTS, botBoostTipMaxCents: BOT_BOOST_TIP_MAX_CENTS,
         message: result.duplicate ? "该计划已结束，无未到达项可撤销" : "未到达的人机运营已撤销（已到达的保留）",
       });
@@ -2015,7 +2015,7 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true,
-        ...(await stageAdminList(env.DB, payload?.limit)),
+        ...(await stageAdminList(env.DB, { limit: payload?.limit, offset: payload?.offset, authorType: payload?.authorType, commentType: payload?.commentType, q: payload?.q, pinnedOnly: payload?.pinnedOnly, hasImageOnly: payload?.hasImageOnly })),
         message: kind === "post" ? "帖子已删除" : "评论已删除",
       });
     }
