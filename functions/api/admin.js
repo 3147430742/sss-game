@@ -36,7 +36,6 @@ import {
   setBotSpeechSettings,
   saveBotSpeechTemplates,
   deleteBotSpeechTemplate,
-  restoreBotSpeechDefaults,
   previewBotSpeech,
   publishBotSpeechNow,
   stageAdminDelete,
@@ -1767,7 +1766,7 @@ const DASHBOARD_MUTATING_ACTIONS = new Set([
   "adjust", "userBan", "userUnban", "userClearBalance", "cardsGenerate", "cardsVoid",
   "exchangeProcess", "houseSettle", "supportQuota", "slotTuningSet", "announcementSet",
   "houseOpsSet", "promoSet", "botSpeechSettings", "botSpeechTemplateSave",
-  "botSpeechTemplateDelete", "botSpeechRestoreDefault", "botSpeechPublish",
+  "botSpeechTemplateDelete", "botSpeechPublish",
   "stagePinPost", "botBoostCreate", "botBoostCancel", "botStageSet", "botControlSet",
   "avatarReview", "stageDeletePost", "stageDeleteComment",
 ]);
@@ -1860,8 +1859,8 @@ export async function onRequestPost({ request, env }) {
       return json({
         ok: true, botSpeech: result.speech, autoDisabled: result.autoDisabled,
         message: result.autoDisabled.length
-          ? `言论库设置已保存；${result.autoDisabled.length} 条模板命中禁词已自动停用`
-          : "言论库设置已保存，即时生效",
+          ? `种子言论设置已保存；${result.autoDisabled.length} 条种子命中禁词已自动停用`
+          : "种子言论设置已保存，即时生效",
       });
     }
     if (payload?.action === "botSpeechTemplateSave") {
@@ -1872,7 +1871,7 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true, botSpeech: result.speech, savedIds: result.savedIds, warnings: result.warnings,
-        message: `模板已保存（${result.savedIds.length} 条）`
+        message: `种子已保存（${result.savedIds.length} 条）`
           + (result.warnings.length ? `；${result.warnings.join("；")}` : ""),
       });
     }
@@ -1884,16 +1883,8 @@ export async function onRequestPost({ request, env }) {
       if (result.error) return result.error;
       return json({
         ok: true, botSpeech: result.speech,
-        message: result.disabledBuiltin ? "内置模板已停用（可恢复默认）" : "模板已删除",
+        message: "种子已删除",
       });
-    }
-    if (payload?.action === "botSpeechRestoreDefault") {
-      if (!validRequestId(payload?.requestId)) {
-        return apiError("BAD_REQUEST", "请求编号不正确，请刷新后重试", 400);
-      }
-      const result = await restoreBotSpeechDefaults(env.DB, payload?.templateId || null, payload.requestId);
-      if (result.error) return result.error;
-      return json({ ok: true, botSpeech: result.speech, message: "已恢复默认模板" });
     }
     if (payload?.action === "botSpeechPreview") {
       const result = await previewBotSpeech(env.DB, payload);
