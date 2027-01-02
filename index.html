@@ -53,6 +53,7 @@ main{flex:1;overflow-y:auto;padding:12px 12px 84px;-webkit-overflow-scrolling:to
 .gm{border:0;background:#fff;border-radius:14px;padding:12px 6px;box-shadow:0 4px 14px rgba(80,40,160,.08);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#3b3355;cursor:pointer}
 .gm i{font-style:normal;font-size:20px}
 .gm{position:relative}
+.cs-badge[hidden]{display:none!important}
 .cs-badge{position:absolute;top:6px;right:8px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#e0245e;color:#fff;font-size:11px;font-weight:900;line-height:18px;text-align:center;box-sizing:border-box}
 .cs-wrap{display:flex;flex-direction:column;height:calc(100dvh - 210px);min-height:420px;background:#fff;border-radius:16px;box-shadow:0 4px 14px rgba(80,40,160,.08);overflow:hidden}
 .cs-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -2869,7 +2870,7 @@ function syncOuter(){
  else if(window.Game&&Game.syncBalance)Game.syncBalance(bal*100);
  if(window.G28&&G28.booted)g28RenderBets();
  if(window.CardGames&&CardGames.booted)CardGames.render();
- var csUnread=isLoggedIn()?Number(ServerState.supportUnread||0):0;
+ var csUnread=isLoggedIn()?Math.max(0,Math.floor(Number(ServerState.supportUnread)||0)):0;
  ["csBadgeHome","csBadgeMine"].forEach(function(id){var el=$(id);if(el){el.hidden=csUnread<=0;el.textContent=csUnread>99?"99+":String(csUnread);}});
  var pd=$("promoDot");if(pd)pd.hidden=!(isLoggedIn()&&ServerState.signinCanClaim);
  renderSlotRoom();
@@ -8709,6 +8710,6 @@ $("launchMf").onclick=function(){enterVenueGame("cjb",function(){openGame("mf");
  rtStartRealtime();
 })();
 </script>
-<script>window.SSS_BUILD="20270102-edge-cache";</script>
+<script>window.SSS_BUILD="20270102-badge-fix";</script>
 </body>
 </html>

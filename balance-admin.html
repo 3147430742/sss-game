@@ -102,6 +102,7 @@ details>div{padding-bottom:12px}
 .zone-nav::-webkit-scrollbar{display:none}
 .zone-nav button{flex:0 0 auto;width:auto;padding:10px 15px;border-radius:99px;background:rgba(255,255,255,.09);color:#dbe4ff;border:1px solid rgba(255,255,255,.22);font-size:14px;position:relative}
 .zone-nav button.on{background:linear-gradient(180deg,#ffd873,#dfa32f);color:#3a2404;border-color:#ffd873}
+.zone-badge[hidden]{display:none!important}
 .zone-badge{display:inline-block;min-width:19px;padding:0 5px;margin-left:5px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:950;line-height:19px;vertical-align:2px}
 section[data-zone].zone-off{display:none!important}
 </style>
@@ -2272,7 +2273,10 @@ function showAdminZone(zone){
 }
 function setZoneBadge(id,n){
  var el=$(id);if(!el)return;
- el.hidden=!(Number(n)>0);el.textContent=Number(n||0);
+ var v=Number(n&&typeof n==="object"?(n.unread!==undefined?n.unread:n.count):n);
+ if(!isFinite(v)||v<0)v=0;
+ v=Math.floor(v);
+ el.hidden=!(v>0);el.textContent=String(v);
 }
 function updateZoneBadges(data){
  if(!data)return;
@@ -2339,7 +2343,7 @@ check();
    var data=await res.json();
    var badge=document.getElementById("supportUnreadBadge");
    if(badge&&data&&data.ok){
-    var n=Number(data.unread||0);
+    var n=Math.max(0,Math.floor(Number(data.unread)||0));
     badge.textContent=n>0?"（"+n+" 未读）":"";
     badge.style.color="#ff8fab";badge.style.fontWeight="900";
    }

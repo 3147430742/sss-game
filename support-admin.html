@@ -173,7 +173,9 @@ function beep(){
  }catch(e){}
  try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}
 }
+function safeCount(v){var n=Math.floor(Number(v));return isFinite(n)&&n>0?n:0;}
 function setTitle(unread){
+ unread=safeCount(unread);
  document.title=(unread>0?"("+unread+"条未读) ":"")+"SSS娱乐 · 客服工作台";
  if(S.lastUnread>=0&&unread>S.lastUnread)beep();
  S.lastUnread=unread;
@@ -199,9 +201,9 @@ async function loadList(quiet){
   var q=$("search").value.trim();
   var data=await api("/api/support",{action:"adminList",query:q,status:S.status});
   S.threads=data.threads||[];S.config=data.config||S.config;
-  setTitle(Number(data.unread||0));
+  setTitle(data.unread);
   $("listMsg").className="msg";
-  $("listMsg").textContent="未读 "+Number(data.unread||0)+" 条 · "+Number(data.unreadThreads||0)+" 个会话待回复 · 共显示 "+S.threads.length+" 个会话（未读优先）";
+  $("listMsg").textContent="未读 "+safeCount(data.unread)+" 条 · "+safeCount(data.unreadThreads)+" 个会话待回复 · 共显示 "+S.threads.length+" 个会话（未读优先）";
   renderList();renderSettings();
  }catch(e){
   if(e.status===401){showLogin("登录已过期，请重新登录");return;}
@@ -213,7 +215,7 @@ function renderList(){
  if(!S.threads.length){box.innerHTML='<div class="empty">暂无会话<br>玩家在游戏里点「💬 客服」发消息后会出现在这里</div>';return;}
  box.innerHTML=S.threads.map(function(t){
   var badges="";
-  if(t.adminUnread>0)badges+='<span class="badge">'+t.adminUnread+' 未读</span> ';
+  if(safeCount(t.adminUnread)>0)badges+='<span class="badge">'+safeCount(t.adminUnread)+' 未读</span> ';
   if(t.status==="resolved")badges+='<span class="badge resolved">已解决</span> ';
   else if(t.lastSender==="user")badges+='<span class="badge wait">'+esc(waitText(t.lastMessageAt))+'</span> ';
   if(t.banned)badges+='<span class="badge banned">🚫 已封禁</span>';
@@ -251,7 +253,7 @@ async function loadThread(scrollBottom){
   S.thread=data.thread;S.messages=data.messages||[];
   if(data.config)S.config=data.config;
   renderThread(scrollBottom);
-  api("/api/support",{action:"adminUnread"}).then(function(d){setTitle(Number(d.unread||0));}).catch(function(){});
+  api("/api/support",{action:"adminUnread"}).then(function(d){setTitle(d&&d.unread);}).catch(function(){});
  }catch(e){
   if(e.status===401){showLogin("登录已过期，请重新登录");return;}
   $("chatHead").textContent="加载失败："+e.message;
