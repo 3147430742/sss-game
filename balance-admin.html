@@ -358,7 +358,7 @@ section[data-zone].zone-off{display:none!important}
 <div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:10px">玩家晒图帖子（发布需累计流水满 ¥3,000）。违规帖子/评论可在此删除，删除为软删并写审计；已打赏金额不退回。</div>
 <div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">🤖 伪真人人机（数量不设上限）：约每 10-30 分钟发一帖（晚间更密）、点赞评论成串；人机帖/评论带「人机」标记；人机可被打赏礼物，金额进庄家待结算（单独标注人机打赏收入），不入任何真人账号。</div>
-<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">📌 每帖可置顶（多帖按置顶时间排序，官方公告仍在最上），并可展开「🤖 人机运营」控制人机给该帖点赞（0-500 不重复）、评论（0-50，模板或自定义逐行）、打赏（礼物总数量或自定义总金额，拆分到多个人机；单次总额上限 ¥5,000）。真人帖打赏由庄家出资入作者余额（标注人机运营打赏成本），人机帖打赏进庄家。可选立即或未来 N 小时内陆续到达，未到达计划可撤销。</div>
+<div class="muted" style="font-size:13px;line-height:1.7;margin-top:6px">📌 每帖可置顶（多帖按置顶时间排序，官方公告仍在最上），并可展开「🤖 人机运营」控制人机给该帖点赞（0-500 不重复）、评论（0-50，模板或自定义逐行）、打赏（固定礼物种类+总数量 / 🎲随机礼物填总金额+总数量系统自由配置 / 自定义总金额，拆分到多个人机；单次总额上限 ¥5,000）。真人帖打赏由庄家出资入作者余额（标注人机运营打赏成本），人机帖打赏进庄家。可选立即或未来 N 小时内陆续到达，未到达计划可撤销。</div>
 <div id="botControlPanel" style="border:1px solid #e5ddf5;border-radius:14px;padding:12px;margin:10px 0">
 <div style="font-weight:900;font-size:15px">🤖 人机控制（数量 / 活跃度）</div>
 <div class="muted" style="font-size:12.5px;line-height:1.7;margin:4px 0">人机数量不设上限。100%=热闹默认；保存即时生效（下一局/下次刷新），玩家端不显示控制值。</div>
@@ -1447,6 +1447,10 @@ function boostPlanHtml(plan){
   return '<div class="record" style="margin-left:14px">🤖 运营计划 · '+esc(st)
     +' · 点赞 '+esc(num(plan.likeCount))+' · 评论 '+esc(num(plan.commentCount))
     +' · 打赏 '+esc(num(plan.tipBotCount))+' 人 '+esc(money(plan.tipTotalCents))
+    +((plan.detail&&plan.detail.tipBreakdown&&plan.detail.tipBreakdown.length)
+      ?'<br><span class="muted">'+(plan.detail.tipMode==="random"?"🎲 随机礼物配置：":"礼物：")
+        +plan.detail.tipBreakdown.map(function(b){return esc((b.icon||"")+" "+b.giftName+" x"+num(b.qty));}).join(" · ")
+        +' · 共 '+esc(num(plan.detail.tipQty))+' 件</span>':"")
     +(plan.pendingCount?' · 待到达 '+esc(num(plan.pendingCount))+' 项':'')
     +'<br><span class="muted">'+esc(fmtTime(plan.createdAt))
     +(num(plan.delayHours)>0?' · '+esc(num(plan.delayHours))+' 小时内陆续到达':' · 立即')+'</span> '
@@ -1455,7 +1459,8 @@ function boostPlanHtml(plan){
 }
 function boostPanelHtml(post){
   if(post.status==="deleted")return "";
-  var giftOpts=stageGifts.map(function(g){
+  var giftOpts='<option value="random" selected>🎲 随机礼物（系统自由配置）</option>'
+    +stageGifts.map(function(g){
     return '<option value="'+esc(g.id)+'">'+esc(g.icon+" "+g.name+" ¥"+(g.priceCents/100))+'</option>';
   }).join("");
   return '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">🤖 人机运营（点赞 / 评论 / 打赏）</summary>'
@@ -1466,10 +1471,10 @@ function boostPanelHtml(post){
     +'<label>自定义评论（逐行一条，最多 50 条；留空用种子变体（无种子不发评论））<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
     +'<label>打赏方式<select data-boost-tipmode><option value="none">不打赏</option><option value="gift">礼物</option><option value="custom">自定义金额</option></select></label>'
-    +'<label>打赏人机数<input type="number" min="0" max="200" value="3" data-boost-tipbots></label>'
+    +'<label>参与人机数（0=系统自动）<input type="number" min="0" max="200" value="0" data-boost-tipbots></label>'
     +'<label>礼物种类<select data-boost-gift>'+giftOpts+'</select></label>'
-    +'<label>礼物总数量<input type="number" min="1" max="999" value="3" data-boost-qty></label>'
-    +'<label>自定义总金额（元，0.5 步进）<input type="number" min="0" step="0.5" value="0" data-boost-customamt></label>'
+    +'<label>礼物总数量（件）<input type="number" min="1" max="999" value="10" data-boost-qty></label>'
+    +'<label>打赏总金额（元，0.5 步进；随机/自定义必填，固定礼物留 0 自动算）<input type="number" min="0" max="5000" step="0.5" value="100" data-boost-customamt></label>'
     +'<label>到达方式<select data-boost-delay><option value="0">立即到达</option><option value="1">1 小时内陆续</option><option value="3">3 小时内陆续</option><option value="6">6 小时内陆续</option><option value="12">12 小时内陆续</option><option value="24">24 小时内陆续</option><option value="72">72 小时内陆续</option></select></label>'
     +'</div>'
     +'<div class="muted" data-boost-preview style="margin:8px 0;font-size:13px"></div>'
@@ -1582,46 +1587,123 @@ function renderStageAdmin(data,append){
   });
   $("stageAdminList").querySelectorAll("[data-boost-run]").forEach(function(btn){
     var panel=btn.closest("details");
+    var tipSeed=requestId();
+    var serverPreview=null,previewSeq=0,previewTimer=null;
+    function autoTipBots(qty){return qty<=3?qty:Math.min(100,Math.ceil(qty/2));}
     function readBoost(){
       var q=function(sel){return panel.querySelector(sel);};
       var mode=q("[data-boost-tipmode]").value;
-      var gift=stageGifts.find(function(g){return g.id===q("[data-boost-gift]").value;})||stageGifts[0];
+      var giftId=q("[data-boost-gift]").value;
+      var gift=stageGifts.find(function(g){return g.id===giftId;})||null;
       var qty=Math.max(0,Math.floor(num(q("[data-boost-qty]").value)));
-      var customYuan=num(q("[data-boost-customamt]").value);
-      var totalCents=mode==="gift"?gift.priceCents*qty:mode==="custom"?Math.round(customYuan*100):0;
+      var totalYuan=num(q("[data-boost-customamt]").value);
+      var enteredTotalCents=Math.round(totalYuan*100);
+      var isRandom=mode==="gift"&&giftId==="random";
+      var totalCents=mode==="custom"||isRandom?enteredTotalCents
+        :mode==="gift"&&gift?gift.priceCents*qty:0;
+      var units=mode==="custom"?Math.floor(totalCents/50):qty;
+      var enteredBots=Math.floor(num(q("[data-boost-tipbots]").value));
+      var tipBotCount=mode==="none"?0
+        :enteredBots>0?Math.min(enteredBots,Math.max(1,units)):autoTipBots(Math.max(1,units));
       return {
         likeCount:Math.floor(num(q("[data-boost-like]").value)),
         commentCount:Math.floor(num(q("[data-boost-comment]").value)),
         customComments:q("[data-boost-custom]").value,
-        tipMode:mode,giftId:gift.id,giftName:gift.name,tipQty:qty,
-        tipCustomAmountCents:Math.round(customYuan*100),
-        tipBotCount:Math.floor(num(q("[data-boost-tipbots]").value)),
+        tipMode:mode,giftId:giftId,giftName:isRandom?"随机礼物":(gift?gift.name:""),
+        isRandom:isRandom,tipQty:qty,
+        tipTotalAmountCents:enteredTotalCents,
+        tipCustomAmountCents:enteredTotalCents,
+        tipBotCount:tipBotCount,enteredTipBots:enteredBots,tipSeed:tipSeed,
         delayHours:num(q("[data-boost-delay]").value),
         totalCents:totalCents
       };
     }
+    function boostLocalError(b){
+      if(b.tipMode==="none")return "";
+      if(b.totalCents>500000)return "单次人机运营打赏总额不能超过 ¥5,000";
+      if(b.isRandom){
+        if(b.tipQty<1||b.tipQty>999)return "礼物总数量需为 1~999 件";
+        if(b.tipTotalAmountCents<=0||b.tipTotalAmountCents%50!==0)return "随机礼物总金额需为 ¥0.5 的整数倍";
+        var min=b.tipQty*50,max=Math.min(500000,b.tipQty*5000);
+        if(b.tipTotalAmountCents<b.tipQty*50||b.tipTotalAmountCents>b.tipQty*5000)
+          return "随机礼物均价需在 ¥0.5~50 之间：共 "+b.tipQty+" 件时总金额需在 "+money(min)+"~"+money(max)+" 之间";
+      }
+      if(b.tipMode==="gift"&&!b.isRandom&&b.tipTotalAmountCents>0&&b.tipTotalAmountCents!==b.totalCents)
+        return "固定礼物总金额对不上："+b.giftName+" x"+b.tipQty+" = "+money(b.totalCents)+"（总金额留 0 自动算）";
+      if(b.tipMode==="custom"&&(b.tipTotalAmountCents<50||b.tipTotalAmountCents%50!==0))
+        return "自定义打赏总额需为 ¥0.5 的整数倍";
+      return "";
+    }
+    function breakdownText(list){
+      if(!list||!list.length)return "";
+      return list.map(function(x){return (x.icon||"")+" "+x.giftName+" x"+num(x.qty);}).join(" · ");
+    }
     function paintPreview(){
       var b=readBoost();
+      var err=boostLocalError(b);
       var cost=b.totalCents<=0?"无打赏成本"
         :btn.dataset.boostAuthorbot==="1"?"打赏人机帖："+money(b.totalCents)+" 进庄家（左手倒右手）"
         :"庄家出资成本 "+money(b.totalCents)+"，入作者主余额";
+      var detail="";
+      if(b.isRandom){
+        detail=serverPreview&&serverPreview.key===previewKey(b)
+          ?"🎲 系统配置："+breakdownText(serverPreview.tipBreakdown)
+            +" · 共 "+num(serverPreview.tipQty)+" 件 · 总价核对 "+money(serverPreview.tipTotalCents)
+          :"🎲 系统配置中…";
+      }else if(b.tipMode==="gift"){
+        detail=b.giftName+" x"+b.tipQty;
+      }
       panel.querySelector("[data-boost-preview]").textContent=
         "预览：点赞 "+b.likeCount+" · 评论 "+b.commentCount
-        +(b.tipMode!=="none"?" · 打赏 "+b.tipBotCount+" 个人机共 "+money(b.totalCents)
-          +(b.tipMode==="gift"?"（"+b.giftName+" x"+b.tipQty+" 拆分）":"（自定义拆分）"):"")
+        +(b.tipMode!=="none"?" · 打赏 "+b.tipBotCount+" 个人机"
+          +(b.enteredTipBots>0?"":"（系统自动）")+"共 "+money(b.totalCents)
+          +(detail?"（"+detail+"）":""):"")
         +" · "+(b.delayHours>0?b.delayHours+" 小时内不规则陆续到达":"立即到达")+" · "+cost
-        +(b.totalCents>500000?" · ⚠️ 超过单次上限 ¥5,000":"");
+        +(err?" · ⚠️ "+err:"")
+        +(serverPreview&&serverPreview.key===previewKey(b)&&serverPreview.error?" · ⚠️ "+serverPreview.error:"");
+    }
+    function previewKey(b){
+      return [b.tipMode,b.giftId,b.tipQty,b.tipTotalAmountCents,b.enteredTipBots,b.tipSeed].join("|");
+    }
+    function scheduleServerPreview(){
+      var b=readBoost();
+      if(!b.isRandom||boostLocalError(b)){paintPreview();return;}
+      var seq=++previewSeq,key=previewKey(b);
+      clearTimeout(previewTimer);
+      previewTimer=setTimeout(async function(){
+        try{
+          var data=await api({action:"botBoostPreview",postId:btn.dataset.boostRun,
+            likeCount:b.likeCount,commentCount:b.commentCount,tipMode:b.tipMode,
+            giftId:b.giftId,tipQty:b.tipQty,tipTotalAmountCents:b.tipTotalAmountCents,
+            tipBotCount:b.enteredTipBots,tipSeed:b.tipSeed,delayHours:b.delayHours});
+          if(seq!==previewSeq)return;
+          serverPreview=Object.assign({key:key},data.preview||{});
+        }catch(e){
+          if(seq!==previewSeq)return;
+          serverPreview={key:key,error:e.message};
+        }
+        paintPreview();
+      },350);
+      paintPreview();
     }
     panel.querySelectorAll("input,select,textarea").forEach(function(el){
-      el.addEventListener("input",paintPreview);el.addEventListener("change",paintPreview);
+      el.addEventListener("input",scheduleServerPreview);el.addEventListener("change",scheduleServerPreview);
     });
-    paintPreview();
+    scheduleServerPreview();
     btn.onclick=async function(){
       var b=readBoost();
-      if(b.totalCents>500000){showMsg("单次人机运营打赏总额不能超过 ¥5,000",true);return;}
+      var err=boostLocalError(b);
+      if(err){showMsg(err,true);return;}
+      if(serverPreview&&serverPreview.key===previewKey(b)&&serverPreview.error){
+        showMsg(serverPreview.error,true);return;
+      }
+      var detail=b.isRandom&&serverPreview&&serverPreview.key===previewKey(b)
+        ?"\n🎲 系统配置："+breakdownText(serverPreview.tipBreakdown)
+          +" · 共 "+num(serverPreview.tipQty)+" 件 · 总价 "+money(serverPreview.tipTotalCents)
+        :b.tipMode==="gift"?"\n"+b.giftName+" x"+b.tipQty:"";
       var confirmText="确认执行人机运营？\n点赞 "+b.likeCount+" · 评论 "+b.commentCount
         +(b.tipMode!=="none"?"\n打赏 "+b.tipBotCount+" 个人机共 "+money(b.totalCents)
-          +(btn.dataset.boostAuthorbot==="1"?"（进庄家）":"（庄家出资，入作者余额）"):"")
+          +(btn.dataset.boostAuthorbot==="1"?"（进庄家）":"（庄家出资，入作者余额）")+detail:"")
         +"\n"+(b.delayHours>0?b.delayHours+" 小时内陆续到达，未到达可撤销":"立即到达");
       if(!confirm(confirmText))return;
       setLoading(btn,true,"执行中…");
@@ -1630,7 +1712,9 @@ function renderStageAdmin(data,append){
           action:"botBoostCreate",postId:btn.dataset.boostRun,requestId:requestId(),
           likeCount:b.likeCount,commentCount:b.commentCount,customComments:b.customComments,
           tipMode:b.tipMode,giftId:b.giftId,tipQty:b.tipQty,
-          tipCustomAmountCents:b.tipCustomAmountCents,tipBotCount:b.tipBotCount,
+          tipTotalAmountCents:b.tipTotalAmountCents,
+          tipCustomAmountCents:b.tipCustomAmountCents,
+          tipBotCount:b.enteredTipBots,tipSeed:b.tipSeed,
           delayHours:b.delayHours
         }));
       }catch(e){showMsg(e.message,true);setLoading(btn,false);}
