@@ -7246,7 +7246,7 @@ export async function sendGift(db, fromUser, opts = {}) {
 /* ================= 后台人机运营置顶帖（20270102-bot-boost） =================
    置顶：多帖可置顶、按置顶时间排序，官方公告仍在最上（前端独立区块）。
    运营：后台指定帖子的人机点赞(0-500 不重复，无限池)/评论(0-50 模板或自定义)/打赏
-   （礼物种类+总数量或自定义总金额，拆分到多个人机不规则），立即或未来
+   （固定礼物种类+总数量 / 🎲随机礼物总金额+总数量系统自由配置 / 自定义总金额，拆分到多个人机不规则），立即或未来
    N 小时内不规则陆续到达（懒生成到点生效，可撤销未到达计划）。
    资金：人机打赏真人帖=庄家出资入作者主余额，house_banker 待结算扣减、
    detail botBoostCost 单独标注「人机运营打赏成本」；打赏人机帖=进庄家
@@ -7257,6 +7257,110 @@ export const BOT_BOOST_MAX_LIKES = 500;
 export const BOT_BOOST_MAX_COMMENTS = 50;
 export const BOT_BOOST_MAX_TIP_BOTS = 200;
 export const BOT_BOOST_MAX_DELAY_HOURS = 72;
+export const BOT_BOOST_RANDOM_GIFT_ID = "random"; // 礼物种类选「🎲随机礼物」
+
+/** 参与人机数留 0 时系统自动：约每人 1~2 件，封顶 100 人。 */
+export function autoBoostTipBotCount(qty) {
+  const q = Math.max(1, Math.floor(Number(qty) || 1));
+  return q <= 3 ? q : Math.min(100, Math.ceil(q / 2));
+}
+
+const RANDOM_GIFT_UNIT = 50; // 礼物价均为 ¥0.5 的倍数，以 50 分为 1 单位
+/** Q 件礼物可凑出的总单位数集合（BigInt 位集，bit u = 可凑 u 单位）。 */
+function randomGiftAchievable(qty, maxUnits) {
+  const prices = GIFTS.map((g) => g.priceCents / RANDOM_GIFT_UNIT);
+  const mask = (1n << BigInt(maxUnits + 1)) - 1n;
+  const dp = [1n];
+  for (let k = 1; k <= qty; k += 1) {
+    let bits = 0n;
+    for (const price of prices) bits |= dp[k - 1] << BigInt(price);
+    dp.push(bits & mask);
+  }
+  return dp;
+}
+export function randomGiftFeasible(totalCents, qty) {
+  if (!Number.isInteger(totalCents) || totalCents % RANDOM_GIFT_UNIT !== 0) return false;
+  const units = totalCents / RANDOM_GIFT_UNIT;
+  if (units < qty || units > qty * 100) return false;
+  const dp = randomGiftAchievable(qty, units);
+  return ((dp[qty] >> BigInt(units)) & 1n) === 1n;
+}
+/** 同数量下离目标总价最近的可凑总价（分），供校验提示。 */
+export function nearestRandomGiftTotals(totalCents, qty) {
+  const maxUnits = qty * 100;
+  const dp = randomGiftAchievable(qty, maxUnits);
+  const target = Math.round(totalCents / RANDOM_GIFT_UNIT);
+  let below = null; let above = null;
+  for (let u = Math.min(target, maxUnits); u >= qty; u -= 1) {
+    if (((dp[qty] >> BigInt(u)) & 1n) === 1n) { below = u * RANDOM_GIFT_UNIT; break; }
+  }
+  for (let u = Math.max(target, qty); u <= maxUnits; u += 1) {
+    if (((dp[qty] >> BigInt(u)) & 1n) === 1n) { above = u * RANDOM_GIFT_UNIT; break; }
+  }
+  return { below, above };
+}
+/**
+ * 随机礼物自由配置：总件数=qty、总价精确=totalCents，种类/件数随机搭配
+ * （偏向接近均价的礼物并鼓励多样）。不可精确凑齐时返回 null。
+ * 返回 { gifts:[礼物对象...]（长度 qty）, breakdown:[{giftId,giftName,icon,unitCents,qty,amountCents}] }
+ */
+export function planRandomBoostGifts(rng, totalCents, qty) {
+  if (!randomGiftFeasible(totalCents, qty)) return null;
+  const units = totalCents / RANDOM_GIFT_UNIT;
+  const avgUnits = units / qty;
+  const dp = randomGiftAchievable(qty, units);
+  const counts = new Map();
+  const gifts = [];
+  let remainUnits = units;
+  for (let rem = qty; rem >= 1; rem -= 1) {
+    const candidates = GIFTS.filter((g) => {
+      const price = g.priceCents / RANDOM_GIFT_UNIT;
+      const rest = remainUnits - price;
+      return rest >= 0 && ((dp[rem - 1] >> BigInt(rest)) & 1n) === 1n;
+    });
+    if (!candidates.length) return null;
+    const weights = candidates.map((g) => {
+      const price = g.priceCents / RANDOM_GIFT_UNIT;
+      const closeness = Math.exp(-Math.abs(Math.log(price / avgUnits)) * 2.6);
+      const diversity = 1 / (1 + (counts.get(g.id) || 0) * 0.18);
+      // 选完后剩余均价别偏离目标均价太远，避免先抽大礼物后全是便宜货凑数。
+      const remAvg = rem > 1 ? (remainUnits - price) / (rem - 1) : avgUnits;
+      const balance = remAvg > 0
+        ? Math.exp(-Math.abs(Math.log(remAvg / avgUnits)) * Math.min(rem, 24) * 0.55) : 0;
+      return 0.0005 + closeness * diversity * balance;
+    });
+    let pick = candidates[candidates.length - 1];
+    let roll = rng() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < candidates.length; i += 1) {
+      roll -= weights[i];
+      if (roll <= 0) { pick = candidates[i]; break; }
+    }
+    gifts.push(pick);
+    counts.set(pick.id, (counts.get(pick.id) || 0) + 1);
+    remainUnits -= pick.priceCents / RANDOM_GIFT_UNIT;
+  }
+  if (remainUnits !== 0 || gifts.length !== qty) return null;
+  const breakdown = GIFTS.filter((g) => counts.has(g.id)).map((g) => ({
+    giftId: g.id, giftName: g.name, icon: g.icon, unitCents: g.priceCents,
+    qty: counts.get(g.id), amountCents: g.priceCents * counts.get(g.id),
+  })).sort((a, b) => b.amountCents - a.amountCents);
+  return { gifts, breakdown };
+}
+function boostTipBreakdown(spec, rng) {
+  if (spec.tip.mode === "random") {
+    return planRandomBoostGifts(rng, spec.tip.totalCents, spec.tip.qty)?.breakdown || [];
+  }
+  if (spec.tip.mode === "gift") {
+    const gift = GIFTS.find((g) => g.id === spec.tip.giftId);
+    return [{ giftId: gift.id, giftName: gift.name, icon: gift.icon,
+      unitCents: gift.priceCents, qty: spec.tip.qty, amountCents: spec.tip.totalCents }];
+  }
+  if (spec.tip.mode === "custom") {
+    return [{ giftId: "custom", giftName: "自定义打赏", icon: "🧧",
+      unitCents: spec.tip.totalCents, qty: 1, amountCents: spec.tip.totalCents }];
+  }
+  return [];
+}
 
 export async function setStagePostPinned(db, postId, pinned, requestId, now = Date.now()) {
   await ensureSchema(db);
@@ -7307,32 +7411,65 @@ export function normalizeBotBoostOpts(opts = {}) {
   if (customComments.some((x) => [...x].length > 200)) {
     return { error: apiError("BAD_BOOST", "每条自定义评论最多 200 字", 400) };
   }
-  // 打赏：none / gift（种类+总数量）/ custom（自定义总金额，步进 ¥0.5）。
+  // 打赏：none / gift（固定种类+总数量，可填总金额反推校验）/
+  // gift+giftId=random（随机礼物：总金额+总数量，系统自由配置）/
+  // custom（自定义总金额，步进 ¥0.5）。参与人机数填 0 = 系统按数量自动。
   const tipMode = String(opts.tipMode || (tipBots.value > 0 ? "gift" : "none"));
   let tip = { mode: "none", giftId: null, giftName: null, unitCents: 0, qty: 0, totalCents: 0, botCount: 0 };
-  if (tipMode === "gift" || tipMode === "custom") {
-    if (tipBots.value < 1) return { error: apiError("BAD_BOOST", "打赏人机数至少 1", 400) };
-    if (tipMode === "gift") {
-      const gift = GIFTS.find((g) => g.id === opts.giftId);
-      if (!gift) return { error: apiError("BAD_GIFT", "礼物不正确", 400) };
-      const qty = boostInt(opts.tipQty, 1, 999, "礼物总数量");
-      if (qty.error) return qty;
-      tip = {
-        mode: "gift", giftId: gift.id, giftName: gift.name,
-        unitCents: gift.priceCents, qty: qty.value,
-        totalCents: gift.priceCents * qty.value,
-        botCount: Math.min(tipBots.value, qty.value),
-      };
-    } else {
-      const total = Number(opts.tipCustomAmountCents);
+  const botCountFor = (qty) => (tipBots.value > 0
+    ? Math.min(tipBots.value, qty) : autoBoostTipBotCount(qty));
+  const enteredTotal = Number(opts.tipTotalAmountCents ?? opts.tipCustomAmountCents ?? 0);
+  if (tipMode === "gift" || tipMode === "custom" || tipMode === "random") {
+    if (tipMode === "custom") {
+      const total = enteredTotal;
       if (!Number.isInteger(total) || total < 50 || total % 50 !== 0) {
         return { error: apiError("BAD_AMOUNT", "自定义打赏总额需为 ¥0.5 的整数倍", 400) };
       }
       tip = {
         mode: "custom", giftId: "custom", giftName: "自定义打赏",
         unitCents: 50, qty: total / 50, totalCents: total,
-        botCount: Math.min(tipBots.value, total / 50),
+        botCount: botCountFor(total / 50),
       };
+    } else {
+      const qty = boostInt(opts.tipQty, 1, 999, "礼物总数量");
+      if (qty.error) return qty;
+      if (tipMode === "random" || opts.giftId === BOT_BOOST_RANDOM_GIFT_ID) {
+        const total = enteredTotal;
+        if (!Number.isInteger(total) || total <= 0 || total % 50 !== 0) {
+          return { error: apiError("BAD_AMOUNT", "随机礼物总金额需为 ¥0.5 的整数倍", 400) };
+        }
+        const minTotal = qty.value * 50;
+        const maxTotal = Math.min(BOT_BOOST_TIP_MAX_CENTS, qty.value * 5000);
+        if (total < minTotal || total > qty.value * 5000) {
+          return { error: apiError("BAD_AMOUNT",
+            `随机礼物均价需在 ¥0.5~50 之间：共 ${qty.value} 件时总金额需在 ¥${(minTotal / 100).toFixed(2)}~¥${(maxTotal / 100).toFixed(2)} 之间`, 400) };
+        }
+        if (!randomGiftFeasible(total, qty.value)) {
+          const near = nearestRandomGiftTotals(total, qty.value);
+          const hints = [near.below, near.above].filter((x) => x !== null && x !== total)
+            .map((x) => `¥${(x / 100).toFixed(2)}`).join(" 或 ");
+          return { error: apiError("BAD_AMOUNT",
+            `总金额 ¥${(total / 100).toFixed(2)}、共 ${qty.value} 件无法用现有礼物价（¥0.5/1/2/20/23/25/45/50）精确凑齐${hints ? `，可改总金额为 ${hints}` : "，请调整总金额或总数量"}`, 400) };
+        }
+        tip = {
+          mode: "random", giftId: BOT_BOOST_RANDOM_GIFT_ID, giftName: "随机礼物",
+          unitCents: 0, qty: qty.value, totalCents: total,
+          botCount: botCountFor(qty.value),
+        };
+      } else {
+        const gift = GIFTS.find((g) => g.id === opts.giftId);
+        if (!gift) return { error: apiError("BAD_GIFT", "礼物不正确", 400) };
+        const totalCents = gift.priceCents * qty.value;
+        if (enteredTotal > 0 && enteredTotal !== totalCents) {
+          return { error: apiError("BAD_AMOUNT",
+            `固定礼物总金额对不上：${gift.name} ¥${(gift.priceCents / 100).toFixed(2)} x ${qty.value} 件 = ¥${(totalCents / 100).toFixed(2)}，填的总金额需与此一致（或留 0 自动算）`, 400) };
+        }
+        tip = {
+          mode: "gift", giftId: gift.id, giftName: gift.name,
+          unitCents: gift.priceCents, qty: qty.value, totalCents,
+          botCount: botCountFor(qty.value),
+        };
+      }
     }
     if (tip.totalCents > BOT_BOOST_TIP_MAX_CENTS) {
       return { error: apiError("BAD_AMOUNT",
@@ -7390,13 +7527,18 @@ export async function previewBotBoost(db, opts = {}) {
   if (spec.error) return spec;
   await boostTakenLikers(db, post); // 无限池：可点赞人数不设上限
   const authorIsBot = isBotId(post.user_id) || Number(post.is_bot || 0) === 1;
+  // 随机配置用 tipSeed 播种：预览与执行传同一种子，配置明细完全一致。
+  const tipRng = botRng(`bot-boost-tip:${opts.tipSeed || opts.requestId || "preview"}:${post.id}:${spec.tip.totalCents}:${spec.tip.qty}`);
   return {
     postId: post.id, authorIsBot,
     likeCount: spec.likeCount,
     likeRequested: spec.likeCount, likeAvailable: null,
     commentCount: spec.commentCount,
+    tipMode: spec.tip.mode,
     tipBotCount: spec.tip.botCount, tipTotalCents: spec.tip.totalCents,
-    tipGiftName: spec.tip.giftName, tipQty: spec.tip.mode === "gift" ? spec.tip.qty : 0,
+    tipGiftName: spec.tip.giftName,
+    tipQty: spec.tip.mode === "gift" || spec.tip.mode === "random" ? spec.tip.qty : 0,
+    tipBreakdown: boostTipBreakdown(spec, tipRng),
     delayHours: spec.delayHours,
     costNote: spec.tip.totalCents === 0 ? "无打赏成本"
       : authorIsBot ? "打赏人机帖：金额进庄家（左手倒右手）"
@@ -7454,18 +7596,48 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
       text, scheduledAt: scheduledAt(),
     });
   });
-  // 打赏：拆分到多个人机不规则（礼物按件拆、自定义按 ¥0.5 单位拆）。
+  // 打赏：拆分到多个人机不规则（礼物按件拆、自定义按 ¥0.5 单位拆；
+  // 随机礼物先按总金额+总件数自由配置，再把每件分给人机，同人同礼物合并一笔）。
+  let tipBreakdown = [];
   if (spec.tip.mode !== "none") {
     const tipBots = shuffledBots(rng, post.user_id, Math.max(1, spec.tip.botCount));
     const parts = splitBoostUnits(rng, spec.tip.qty, tipBots.length);
-    tipBots.forEach((bot, i) => items.push({
-      id: `${requestId}:tip:${i}`, botId: bot.id, kind: "tip",
-      giftId: spec.tip.giftId, giftName: spec.tip.giftName,
-      // 礼物按件拆（qty=件数）；自定义按金额拆（每人一笔，qty=1）。
-      unitCents: spec.tip.mode === "custom" ? spec.tip.unitCents * parts[i] : spec.tip.unitCents,
-      qty: spec.tip.mode === "custom" ? 1 : parts[i],
-      amountCents: spec.tip.unitCents * parts[i], scheduledAt: scheduledAt(),
-    }));
+    if (spec.tip.mode === "random") {
+      const tipRng = botRng(`bot-boost-tip:${opts.tipSeed || requestId}:${post.id}:${spec.tip.totalCents}:${spec.tip.qty}`);
+      const planned = planRandomBoostGifts(tipRng, spec.tip.totalCents, spec.tip.qty);
+      tipBreakdown = planned.breakdown;
+      const shuffled = [...planned.gifts];
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(tipRng() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      let cursor = 0;
+      tipBots.forEach((bot, i) => {
+        const mine = shuffled.slice(cursor, cursor + parts[i]);
+        cursor += parts[i];
+        const at = scheduledAt();
+        const byGift = new Map();
+        for (const gift of mine) byGift.set(gift.id, (byGift.get(gift.id) || 0) + 1);
+        for (const [giftId, count] of byGift) {
+          const gift = GIFTS.find((g) => g.id === giftId);
+          items.push({
+            id: `${requestId}:tip:${i}:${giftId}`, botId: bot.id, kind: "tip",
+            giftId, giftName: gift.name, unitCents: gift.priceCents, qty: count,
+            amountCents: gift.priceCents * count, scheduledAt: at,
+          });
+        }
+      });
+    } else {
+      tipBreakdown = boostTipBreakdown(spec, rng);
+      tipBots.forEach((bot, i) => items.push({
+        id: `${requestId}:tip:${i}`, botId: bot.id, kind: "tip",
+        giftId: spec.tip.giftId, giftName: spec.tip.giftName,
+        // 礼物按件拆（qty=件数）；自定义按金额拆（每人一笔，qty=1）。
+        unitCents: spec.tip.mode === "custom" ? spec.tip.unitCents * parts[i] : spec.tip.unitCents,
+        qty: spec.tip.mode === "custom" ? 1 : parts[i],
+        amountCents: spec.tip.unitCents * parts[i], scheduledAt: scheduledAt(),
+      }));
+    }
   }
   const statements = [
     db.prepare(`INSERT INTO bot_boost_plans
@@ -7477,7 +7649,7 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
         JSON.stringify({
           likeRequested: spec.likeCount, authorIsBot,
           tipMode: spec.tip.mode, giftId: spec.tip.giftId, giftName: spec.tip.giftName,
-          tipQty: spec.tip.qty, customCommentCount: spec.customComments.length,
+          tipQty: spec.tip.qty, tipBreakdown, customCommentCount: spec.customComments.length,
         }), now, now),
     ...items.map((it) => db.prepare(`INSERT OR IGNORE INTO bot_boost_items
       (id, plan_id, post_id, bot_id, kind, text, gift_id, gift_name, unit_cents, qty,
@@ -7492,6 +7664,7 @@ export async function createBotBoostPlan(db, opts = {}, now = Date.now()) {
       .bind(`stage-admin:${requestId}`, post.id, JSON.stringify({
         planId: requestId, likeCount: likeBots.length, commentCount: commentBots.length,
         tipBotCount: spec.tip.botCount, tipTotalCents: spec.tip.totalCents,
+        tipMode: spec.tip.mode, tipQty: spec.tip.qty, tipBreakdown,
         delayHours: spec.delayHours, authorIsBot,
       }), now),
   ];
