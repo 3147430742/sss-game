@@ -387,49 +387,49 @@ section[data-zone].zone-off{display:none!important}
 </div>
 
 <div id="botSpeechPanel" style="border:1px solid #e5ddf5;border-radius:14px;padding:12px;margin:10px 0">
-<div style="font-weight:900;font-size:15px">🗣️ 人机言论库（发帖 / 评论 / 回复内容）</div>
-<div class="muted" style="font-size:12.5px;line-height:1.7;margin:4px 0">控制人机在大舞台说什么。占位符：{amount}金额 {stake}注额 {game}游戏 {multiple}倍数 {vip}等级 {name}昵称 {points}/{points2}点数 {sum}和值 {days}加入天数 {target}回复对象；金额按人机 VIP 自动对应。网址/联系方式模板会被拦截；命中禁词的模板自动停用。玩家端看不到模板库。</div>
+<div style="font-weight:900;font-size:15px">🗣️ 人机种子言论（你给信息，人机发近似变体）</div>
+<div class="muted" style="font-size:12.5px;line-height:1.7;margin:4px 0">没有内置模板：你逐行给原句/话题/关键词，人机换着说法发近似内容，并自然带最新网络用语。占位符：{amount}金额 {stake}注额 {game}游戏 {multiple}倍数 {vip}等级 {name}昵称 {points}/{points2}点数 {sum}和值 {days}加入天数 {target}回复对象；金额按人机 VIP 自动对应。网址/联系方式种子会被拦截；命中禁词自动停用。无种子时人机不发帖/评论（点赞打赏不受影响）。玩家端看不到种子库。</div>
+<div id="botSpeechEmptyHint" class="empty warn" style="display:none"></div>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0">
-<label>模式 <select id="botSpeechMode">
-<option value="mixed">混合（内置+自定义）</option>
-<option value="custom">仅自定义</option>
-<option value="builtin">仅内置</option>
-</select></label>
 <span class="muted" id="botSpeechCounts" style="font-size:12.5px"></span>
-<button class="subbtn" id="botSpeechRefreshBtn" type="button">刷新言论库</button>
-<button class="subbtn" id="botSpeechRestoreAllBtn" type="button">恢复全部内置默认</button>
+<button class="subbtn" id="botSpeechRefreshBtn" type="button">刷新种子</button>
 </div>
-<div style="font-weight:700;margin:8px 0 2px">发帖分类占比（自动归一）</div>
-<div id="botSpeechCatWeights" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px"></div>
-<label style="display:block;margin:8px 0">禁词库（逐行一个，命中模板自动停用）
+<div style="font-weight:700;margin:8px 0 2px">网络用语润色</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0">
+<label><input type="checkbox" id="botSlangEnabled" checked> 开启润色</label>
+<label>强度 <b id="botSlangIntensityVal">40%</b>
+<input type="range" id="botSlangIntensity" min="0" max="100" step="5" value="40" style="width:160px;vertical-align:middle"></label>
+</div>
+<div class="muted" id="botSlangLexicon" style="font-size:12.5px;line-height:1.8"></div>
+<label style="display:block;margin:8px 0">自定义网络用语（逐行一个，加入润色词库）
+<textarea id="botSlangCustom" rows="2" placeholder="一行一个词…"></textarea></label>
+<label style="display:block;margin:8px 0">停用的词（逐行一个，从词库移除）
+<textarea id="botSlangDisabled" rows="2" placeholder="不想出现的词，一行一个…"></textarea></label>
+<label style="display:block;margin:8px 0">禁词库（逐行一个，命中种子自动停用）
 <textarea id="botSpeechBanned" rows="3" placeholder="一行一个禁词…"></textarea></label>
-<button class="main" id="botSpeechSettingsSaveBtn" type="button">保存模式 / 占比 / 禁词</button>
-<div style="font-weight:700;margin:14px 0 2px">模板管理</div>
+<button class="main" id="botSpeechSettingsSaveBtn" type="button">保存润色 / 禁词</button>
+<div style="font-weight:700;margin:14px 0 2px">种子信息管理</div>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0">
 <label>类型 <select id="botSpeechKind">
-<option value="post">发帖</option><option value="comment">评论</option><option value="reply">回复串</option>
-</select></label>
-<label id="botSpeechCatWrap">分类 <select id="botSpeechCategory">
-<option value="showoff">晒单</option><option value="complain">吐槽</option><option value="help">求带</option>
-<option value="road">路子讨论</option><option value="promo">首充活动</option><option value="daily">日常</option>
+<option value="post">发帖</option><option value="comment">评论</option><option value="reply">回复</option><option value="all">通用</option>
 </select></label>
 </div>
-<div id="botSpeechTemplateList"><div class="empty">点刷新言论库加载</div></div>
-<label style="display:block;margin:8px 0">批量新增（逐行一条，可带占位符）
-<textarea id="botSpeechBulk" rows="4" placeholder="{game}这把{amount}到手，舒服&#10;今晚跟庄走，有一起的吗"></textarea></label>
+<div id="botSpeechTemplateList"><div class="empty">点刷新种子加载</div></div>
+<label style="display:block;margin:8px 0">批量添加种子（逐行一条原句/话题/关键词，可带占位符）
+<textarea id="botSpeechBulk" rows="4" placeholder="{game}这把{amount}到手，舒服&#10;今晚跟庄走&#10;龙虎长龙"></textarea></label>
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
 <label>权重 0-10 <input type="number" id="botSpeechBulkWeight" min="0" max="10" value="5" style="width:64px"></label>
 <label><input type="checkbox" id="botSpeechBulkShot"> 带游戏截图图（发帖）</label>
-<button class="main" id="botSpeechBulkAddBtn" type="button">批量新增模板</button>
+<button class="main" id="botSpeechBulkAddBtn" type="button">批量添加种子</button>
 </div>
-<div style="font-weight:700;margin:14px 0 2px">预览 / 立即发一条</div>
+<div style="font-weight:700;margin:14px 0 2px">预览变体 / 立即发一条</div>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0">
 <label>指定人机 ID（留空随机）<input id="botSpeechBotId" placeholder="bot:01 或 bot:v123" style="width:150px"></label>
 <label>评论到帖子 ID（留空发新帖）<input id="botSpeechPostId" placeholder="帖子 ID" style="width:170px"></label>
-<button class="subbtn" id="botSpeechPreviewBtn" type="button">随机预览 5 条</button>
+<button class="subbtn" id="botSpeechPreviewBtn" type="button">随机预览 5 条变体</button>
 </div>
 <div id="botSpeechPreviewList" class="muted" style="font-size:13px;line-height:1.8"></div>
-<label style="display:block;margin:8px 0">发布内容（点预览条目填入，可改）
+<label style="display:block;margin:8px 0">发布内容（点预览条目填入，可改；留空按种子生成）
 <textarea id="botSpeechPublishText" rows="2" placeholder="先预览选一条，或直接写（可用占位符）"></textarea></label>
 <button class="main" id="botSpeechPublishBtn" type="button">立即以人机身份发布</button>
 </div>
@@ -1442,7 +1442,7 @@ function boostPanelHtml(post){
     +'<label>人机点赞数（0-500）<input type="number" min="0" max="500" value="0" data-boost-like></label>'
     +'<label>人机评论数（0-50）<input type="number" min="0" max="50" value="0" data-boost-comment></label>'
     +'</div>'
-    +'<label>自定义评论（逐行一条，最多 50 条；留空用模板随机）<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
+    +'<label>自定义评论（逐行一条，最多 50 条；留空用种子变体（无种子不发评论））<textarea rows="3" data-boost-custom placeholder="一行一条评论…"></textarea></label>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
     +'<label>打赏方式<select data-boost-tipmode><option value="none">不打赏</option><option value="gift">礼物</option><option value="custom">自定义金额</option></select></label>'
     +'<label>打赏人机数<input type="number" min="0" max="200" value="3" data-boost-tipbots></label>'
@@ -1638,60 +1638,48 @@ $("botCtrlSaveBtn").onclick=async function(){
 };
 botCtrlPaint();
 
-/* ---------- 人机言论库面板 ---------- */
+/* ---------- 人机种子言论面板 ---------- */
 var botSpeech=null;
-var BOT_SPEECH_CATS=[["showoff","晒单"],["complain","吐槽"],["help","求带"],["road","路子讨论"],["promo","首充活动"],["daily","日常"]];
-function botSpeechCatPaint(){
-  var total=0,vals={};
-  BOT_SPEECH_CATS.forEach(function(c){
-    var el=document.querySelector('[data-speech-cat="'+c[0]+'"]');
-    vals[c[0]]=el?Number(el.value)||0:0;total+=vals[c[0]];
-  });
-  BOT_SPEECH_CATS.forEach(function(c){
-    var lab=document.querySelector('[data-speech-cat-pct="'+c[0]+'"]');
-    if(lab)lab.textContent=(total?Math.round(vals[c[0]]/total*100):0)+"%";
-  });
-}
+var BOT_SEED_KIND_NAMES={post:"发帖",comment:"评论",reply:"回复",all:"通用"};
 function botSpeechRender(data){
   if(!data)return;botSpeech=data;
-  $("botSpeechMode").value=data.mode||"mixed";
-  $("botSpeechCounts").textContent="内置 "+num(data.counts&&data.counts.builtin)+" · 自定义 "
-    +num(data.counts&&data.counts.custom)+" · 生效中 "+num(data.counts&&data.counts.enabled)
-    +(data.counts&&data.counts.banned?" · 禁词命中 "+num(data.counts.banned):"");
-  $("botSpeechCatWeights").innerHTML=BOT_SPEECH_CATS.map(function(c){
-    var v=(data.categoryWeights&&data.categoryWeights[c[0]])||0;
-    return '<label style="display:block">'+c[1]+' <b data-speech-cat-pct="'+c[0]+'"></b>'
-      +'<input type="range" min="0" max="100" step="5" value="'+v+'" data-speech-cat="'+c[0]+'" style="width:100%"></label>';
-  }).join("");
-  document.querySelectorAll("[data-speech-cat]").forEach(function(el){
-    el.addEventListener("input",botSpeechCatPaint);});
-  botSpeechCatPaint();
+  var c=data.counts||{},bk=c.byKind||{};
+  $("botSpeechCounts").textContent="种子 "+num(c.seeds)+" · 生效中 "+num(c.enabled)
+    +"（发帖 "+num(bk.post)+" / 评论 "+num(bk.comment)+" / 回复 "+num(bk.reply)+" / 通用 "+num(bk.all)+"）"
+    +(c.banned?" · 禁词命中 "+num(c.banned):"");
+  var hint=$("botSpeechEmptyHint");
+  if(data.emptyHint){hint.textContent="⚠️ "+data.emptyHint;hint.style.display="";}
+  else hint.style.display="none";
+  var slang=data.slang||{};
+  $("botSlangEnabled").checked=slang.enabled!==false;
+  $("botSlangIntensity").value=num(slang.intensity==null?40:slang.intensity);
+  $("botSlangIntensityVal").textContent=$("botSlangIntensity").value+"%";
+  $("botSlangLexicon").textContent="当前词库："+(data.slangLexicon||[]).join(" · ");
+  $("botSlangCustom").value=(slang.customWords||[]).join("\n");
+  $("botSlangDisabled").value=(slang.disabledWords||[]).join("\n");
   $("botSpeechBanned").value=(data.bannedWords||[]).join("\n");
   botSpeechRenderTemplates();
 }
 function botSpeechRenderTemplates(){
   if(!botSpeech)return;
-  var kind=$("botSpeechKind").value,cat=$("botSpeechCategory").value;
-  $("botSpeechCatWrap").style.display=kind==="post"?"":"none";
-  var list=(botSpeech.templates||[]).filter(function(t){
-    return t.kind===kind&&(kind!=="post"||t.category===cat);});
-  if(!list.length){$("botSpeechTemplateList").innerHTML='<div class="empty">该分类暂无模板，可在下方批量新增</div>';return;}
+  var kind=$("botSpeechKind").value;
+  var list=(botSpeech.seeds||[]).filter(function(t){return t.kind===kind;});
+  if(!list.length){$("botSpeechTemplateList").innerHTML='<div class="empty">该类型暂无种子，先在下方添加种子信息</div>';return;}
   $("botSpeechTemplateList").innerHTML=list.map(function(t){
     return '<div class="record" style="'+(t.enabled&&t.weight>0&&!t.bannedHit?"":"opacity:.55")+'">'
-      +'<span class="badge">'+(t.source==="builtin"?"内置":"自定义")+(t.edited?"·已改":"")+'</span> '
+      +'<span class="badge">'+esc(BOT_SEED_KIND_NAMES[t.kind]||t.kind)+'</span> '
       +(t.shot?'🖼️ ':'')+esc(t.text)
       +(t.bannedHit?' <span class="badge">禁词：'+esc(t.bannedHit)+'</span>':"")
       +'<br><label style="display:inline-block;margin:4px 10px 0 0"><input type="checkbox" data-speech-enable="'+esc(t.id)+'"'+(t.enabled?" checked":"")+'> 启用</label>'
       +'<label style="display:inline-block;margin:4px 10px 0 0">权重 <input type="number" min="0" max="10" value="'+num(t.weight)+'" data-speech-weight="'+esc(t.id)+'" style="width:56px"></label>'
       +'<button class="subbtn" data-speech-edit="'+esc(t.id)+'">编辑</button> '
-      +'<button class="subbtn" data-speech-del="'+esc(t.id)+'">'+(t.source==="builtin"?"停用":"删除")+'</button> '
-      +(t.source==="builtin"?'<button class="subbtn" data-speech-restore="'+esc(t.id)+'">恢复默认</button>':"")
+      +'<button class="subbtn" data-speech-del="'+esc(t.id)+'">删除</button>'
       +'</div>';
   }).join("");
-  function tplById(id){return (botSpeech.templates||[]).find(function(t){return t.id===id;});}
+  function tplById(id){return (botSpeech.seeds||[]).find(function(t){return t.id===id;});}
   async function saveTpl(t,extra){
     var data=await api(Object.assign({action:"botSpeechTemplateSave",id:t.id,kind:t.kind,
-      category:t.category,text:t.text,game:t.game,shot:t.shot,weight:t.weight,
+      text:t.text,game:t.game,shot:t.shot,weight:t.weight,
       enabled:t.enabled,requestId:requestId()},extra||{}));
     botSpeechRender(data.botSpeech);showMsg(data.message||"已保存");
   }
@@ -1707,7 +1695,7 @@ function botSpeechRenderTemplates(){
   $("botSpeechTemplateList").querySelectorAll("[data-speech-edit]").forEach(function(btn){
     btn.onclick=async function(){
       var t=tplById(btn.dataset.speechEdit);
-      var text=prompt("编辑模板（占位符 {amount} {game} {multiple} {vip} 等）",t.text);
+      var text=prompt("编辑种子（原句/话题/关键词，占位符 {amount} {game} {multiple} {vip} 等）",t.text);
       if(text===null||!text.trim())return;
       try{await saveTpl(t,{text:text.trim()});}catch(e){showMsg(e.message,true);}
     };
@@ -1715,50 +1703,39 @@ function botSpeechRenderTemplates(){
   $("botSpeechTemplateList").querySelectorAll("[data-speech-del]").forEach(function(btn){
     btn.onclick=async function(){
       var t=tplById(btn.dataset.speechDel);
-      if(!confirm(t.source==="builtin"?"停用这条内置模板？（可恢复默认）":"删除这条自定义模板？"))return;
+      if(!confirm("删除这条种子？"))return;
       try{var data=await api({action:"botSpeechTemplateDelete",templateId:t.id,requestId:requestId()});
-        botSpeechRender(data.botSpeech);showMsg(data.message);}catch(e){showMsg(e.message,true);}
-    };
-  });
-  $("botSpeechTemplateList").querySelectorAll("[data-speech-restore]").forEach(function(btn){
-    btn.onclick=async function(){
-      try{var data=await api({action:"botSpeechRestoreDefault",templateId:btn.dataset.speechRestore,requestId:requestId()});
         botSpeechRender(data.botSpeech);showMsg(data.message);}catch(e){showMsg(e.message,true);}
     };
   });
 }
 $("botSpeechKind").onchange=botSpeechRenderTemplates;
-$("botSpeechCategory").onchange=botSpeechRenderTemplates;
+$("botSlangIntensity").oninput=function(){$("botSlangIntensityVal").textContent=this.value+"%";};
 $("botSpeechRefreshBtn").onclick=async function(){
   setLoading(this,true,"加载中…");
-  try{var data=await api({action:"botSpeechGet"});botSpeechRender(data.botSpeech);showMsg("言论库已刷新");}
+  try{var data=await api({action:"botSpeechGet"});botSpeechRender(data.botSpeech);showMsg("种子已刷新");}
   catch(e){showMsg(e.message,true);}finally{setLoading(this,false);}
 };
-$("botSpeechRestoreAllBtn").onclick=async function(){
-  if(!confirm("恢复全部内置模板默认？（自定义模板、模式、占比、禁词保留）"))return;
-  try{var data=await api({action:"botSpeechRestoreDefault",requestId:requestId()});
-    botSpeechRender(data.botSpeech);showMsg(data.message);}catch(e){showMsg(e.message,true);}
-};
 $("botSpeechSettingsSaveBtn").onclick=async function(){
-  var weights={};
-  document.querySelectorAll("[data-speech-cat]").forEach(function(el){
-    weights[el.dataset.speechCat]=Number(el.value)||0;});
-  var banned=$("botSpeechBanned").value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean);
-  if(!confirm("保存言论库设置？模式/分类占比/禁词即时生效，命中禁词的模板将自动停用。"))return;
+  function lines(id){return $(id).value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean);}
+  if(!confirm("保存润色/禁词设置？即时生效，命中禁词的种子将自动停用。"))return;
   setLoading(this,true,"保存中…");
   try{
-    var data=await api({action:"botSpeechSettings",mode:$("botSpeechMode").value,
-      categoryWeights:weights,bannedWords:banned,requestId:requestId()});
+    var data=await api({action:"botSpeechSettings",bannedWords:lines("botSpeechBanned"),
+      slang:{enabled:$("botSlangEnabled").checked,
+        intensity:Number($("botSlangIntensity").value)||0,
+        customWords:lines("botSlangCustom"),disabledWords:lines("botSlangDisabled")},
+      requestId:requestId()});
     botSpeechRender(data.botSpeech);showMsg(data.message);
   }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);}
 };
 $("botSpeechBulkAddBtn").onclick=async function(){
   var bulk=$("botSpeechBulk").value.trim();
-  if(!bulk){showMsg("先填写模板（逐行一条）",true);return;}
+  if(!bulk){showMsg("先填写种子信息（逐行一条）",true);return;}
   setLoading(this,true,"保存中…");
   try{
     var data=await api({action:"botSpeechTemplateSave",kind:$("botSpeechKind").value,
-      category:$("botSpeechCategory").value,bulkTexts:bulk,
+      bulkTexts:bulk,
       weight:Math.max(0,Math.min(10,Number($("botSpeechBulkWeight").value)||0)),
       shot:$("botSpeechBulkShot").checked,requestId:requestId()});
     botSpeechRender(data.botSpeech);$("botSpeechBulk").value="";showMsg(data.message);
@@ -1767,8 +1744,9 @@ $("botSpeechBulkAddBtn").onclick=async function(){
 $("botSpeechPreviewBtn").onclick=async function(){
   setLoading(this,true,"生成中…");
   try{
-    var data=await api({action:"botSpeechPreview",kind:$("botSpeechPostId").value.trim()?"comment":$("botSpeechKind").value,
-      category:$("botSpeechCategory").value,seed:String(Date.now())});
+    var kind=$("botSpeechPostId").value.trim()?"comment":$("botSpeechKind").value;
+    var data=await api({action:"botSpeechPreview",kind:kind==="all"?"post":kind,
+      seed:String(Date.now())});
     $("botSpeechPreviewList").innerHTML=(data.examples||[]).map(function(ex,i){
       return '<div class="record" data-speech-example="'+i+'" style="cursor:pointer">'
         +esc(ex.avatar||"🤖")+' <b>'+esc(ex.botName)+'</b> VIP'+num(ex.vip)+'：'+esc(ex.text)
@@ -1791,14 +1769,13 @@ $("botSpeechPublishBtn").onclick=async function(){
   setLoading(this,true,"发布中…");
   try{
     var data=await api({action:"botSpeechPublish",text:text||undefined,
-      kind:postId?"comment":"post",category:$("botSpeechCategory").value,
+      kind:postId?"comment":"post",
       botId:$("botSpeechBotId").value.trim()||undefined,
       postId:postId||undefined,requestId:requestId()});
     showMsg(data.message);$("botSpeechPublishText").value="";
     if(data.posts)renderStageAdmin(data);
   }catch(e){showMsg(e.message,true);}finally{setLoading(this,false);}
 };
-
 
 var botStageEnabled=null;
 function paintBotStageToggle(){
