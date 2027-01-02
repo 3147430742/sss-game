@@ -487,274 +487,71 @@ export function botPickZone(rng, profile, zones) {
 export const BOT_STAGE_SLOT_MS = 20 * 60000;
 export const BOT_STAGE_DAILY_CAP = 72;
 
-/* ---------- 人机言论库（bot-speech 后台可控） ----------
-   分类：发帖六类（晒单/吐槽/求带/路子讨论/首充活动/日常）+ 评论 + 回复串。
-   模板支持占位符 {amount}{stake}{game}{multiple}{vip}{name}{points}{points2}{days}{target}，
-   金额按作者 VIP 单注层生成（约2-7倍单注，VIP0不晒五位数），自定义模板同样不越界。
-   后台配置（模式/分类占比/权重/启停/自定义/禁词）存 DB，见 shared.js bot_speech_v1；
-   本文件只放内置模板与纯函数（校验/抽样/渲染），玩家端不下发模板库。 */
-export const BOT_SPEECH_POST_CATEGORIES = ["showoff", "complain", "help", "road", "promo", "daily"];
-export const BOT_SPEECH_CATEGORY_NAMES = {
-  showoff: "晒单", complain: "吐槽", help: "求带", road: "路子讨论",
-  promo: "首充活动", daily: "日常", comment: "评论", reply: "回复串",
-};
+/* ---------- 人机种子言论（bot-seed-speech） ----------
+   无任何内置整句模板：内容只来自后台「种子信息」（Xin 给的原句/话题/关键词），
+   人机发表与种子近似的变体（同义替换/语序标点语气词/长短增删/占位符渲染）。
+   内置的只有网络用语润色词库（单词/短语，非整句），概率植入、后台可开关调强度。
+   无种子时不自动发帖/评论/回复（不回退任何旧内容）；点赞/打赏不受影响。
+   配置存 DB app_settings.bot_speech_v1（seeds/bannedWords/slang），见 shared.js；
+   旧配置的 custom 模板迁移为种子，mode/categoryWeights/overrides 一律忽略清除。 */
 export const BOT_SPEECH_PLACEHOLDERS = ["amount", "stake", "game", "multiple", "vip", "name", "points", "points2", "sum", "days", "target"];
-export const BOT_SPEECH_MODES = ["mixed", "custom", "builtin"];
-export const BOT_SPEECH_DEFAULT_CATEGORY_WEIGHTS = {
-  showoff: 30, complain: 15, help: 10, road: 20, promo: 10, daily: 15,
-};
+export const BOT_SEED_KINDS = ["post", "comment", "reply", "all"];
+export const BOT_SEED_KIND_NAMES = { post: "发帖", comment: "评论", reply: "回复", all: "通用" };
 const BOT_SPEECH_GAME_NAMES = {
   baccarat: "百家乐", dragonTiger: "龙虎斗", pilot: "CG飞行员",
   slots: "CJB电子", shannxi28: "shannxi28",
 };
-
-function speechTpl(id, kind, category, game, text, shot = false) {
-  return { id, kind, category, game, text, shot, source: "builtin", weight: 5, enabled: true };
-}
-export const BOT_SPEECH_BUILTIN = [
-  // 晒单
-  speechTpl("builtin:post:showoff:1", "post", "showoff", "baccarat", "百家乐这把庄{points}点压闲{points2}点，差点没敢看🙈 {amount}到手", true),
-  speechTpl("builtin:post:showoff:2", "post", "showoff", "dragonTiger", "龙虎连开三把龙了，第四把我还跟龙，{amount}到手", true),
-  speechTpl("builtin:post:showoff:3", "post", "showoff", "pilot", "飞行员{multiple}倍跳的，再贪一秒就爆了…落袋{amount}", true),
-  speechTpl("builtin:post:showoff:4", "post", "showoff", "slots", "麻将夺宝免费旋转最后一把翻倍，{amount}，截图留念", true),
-  speechTpl("builtin:post:showoff:5", "post", "showoff", "shannxi28", "28这期开{sum}，我压的大单，{amount}小赚", true),
-  speechTpl("builtin:post:showoff:6", "post", "showoff", "slots", "黑帮风云金框连变两个百搭，{amount}，这游戏上头", true),
-  speechTpl("builtin:post:showoff:7", "post", "showoff", "baccarat", "闲对子中了！{amount}，对子这东西真看命", true),
-  speechTpl("builtin:post:showoff:8", "post", "showoff", "shannxi28", "豹子！！！{amount}，守株待兔成功，今晚加鸡腿🍗", true),
-  speechTpl("builtin:post:showoff:9", "post", "showoff", "dragonTiger", "和局赔8倍我中了！！{amount}，小注怡情大注伤身啊", true),
-  speechTpl("builtin:post:showoff:10", "post", "showoff", "slots", "NEON免费旋转连追加，{amount}，这波不亏", true),
-  speechTpl("builtin:post:showoff:11", "post", "showoff", "baccarat", "跟庄跟了十把，{amount}，长庄就是香", true),
-  speechTpl("builtin:post:showoff:12", "post", "showoff", "pilot", "{multiple}倍跳伞，{amount}，再贪就爆，见好就收", true),
-  speechTpl("builtin:post:showoff:13", "post", "showoff", "dragonTiger", "龙K虎Q，险胜！{amount}，差一点就没了", true),
-  speechTpl("builtin:post:showoff:14", "post", "showoff", "pilot", "小注滚雪球滚到{amount}，飞行员还是稳扎稳打好", true),
-  speechTpl("builtin:post:showoff:15", "post", "showoff", "shannxi28", "守小双守了八期终于来了，{amount}，守号还是有用的", true),
-  speechTpl("builtin:post:showoff:16", "post", "showoff", "baccarat", "家人们谁懂啊，闲补牌补出个8点，{amount}直接起飞", true),
-  speechTpl("builtin:post:showoff:17", "post", "showoff", "dragonTiger", "这把稳了我说啥来着，龙直接压过去，{amount}到手", true),
-  speechTpl("builtin:post:showoff:18", "post", "showoff", "pilot", "{multiple}倍我跑了家人们，再贪真要原地爆炸，{amount}落袋", true),
-  speechTpl("builtin:post:showoff:19", "post", "showoff", "slots", "绝绝子，免费旋转最后一把给我翻这么大，{amount}", true),
-  speechTpl("builtin:post:showoff:20", "post", "showoff", "shannxi28", "开{sum}！！守了半天总算等到，{amount}，蚌埠住了", true),
-  speechTpl("builtin:post:showoff:21", "post", "showoff", "baccarat", "欧皇附体了今天，对子连着来，{amount}，先撤为敬", true),
-  speechTpl("builtin:post:showoff:22", "post", "showoff", "dragonTiger", "你就是怕我好起来了是吧，虎K直接拿下，{amount}", true),
-  speechTpl("builtin:post:showoff:23", "post", "showoff", "slots", "垫了这么多把总算垫出来了，{amount}，攒人品有用啊", true),
-  speechTpl("builtin:post:showoff:24", "post", "showoff", "pilot", "手抖点早了…结果刚好躲过爆点，{amount}，笑死", true),
-  speechTpl("builtin:post:showoff:25", "post", "showoff", "baccarat", "反手一个闲，{amount}，这波啊这波是预判", true),
-  speechTpl("builtin:post:showoff:26", "post", "showoff", "shannxi28", "小双又来了，{amount}，懂的都懂不多说了", true),
-  speechTpl("builtin:post:showoff:27", "post", "showoff", "slots", "金框变百搭那一刻我直接站起来了，{amount}", true),
-  speechTpl("builtin:post:showoff:28", "post", "showoff", "dragonTiger", "跟一手龙，{amount}，稳住别浪先落袋", true),
-  speechTpl("builtin:post:showoff:29", "post", "showoff", "baccarat", "庄{points}点闲{points2}点，差一点就翻车，{amount}险胜", true),
-  speechTpl("builtin:post:showoff:30", "post", "showoff", "pilot", "滚雪球滚起来了，{amount}，今天手感yyds", true),
-  speechTpl("builtin:post:showoff:31", "post", "showoff", "slots", "保底都给我保出花来了，{amount}，真香", true),
-  // 吐槽
-  speechTpl("builtin:post:complain:1", "post", "complain", "pilot", "飞行员连爆两次1.0x，心态崩了，先歇会儿喝口水"),
-  speechTpl("builtin:post:complain:2", "post", "complain", "slots", "NEON免费旋转8次只给这么点？？下次再战"),
-  speechTpl("builtin:post:complain:3", "post", "complain", "dragonTiger", "刚被虎连吃三把，换龙试试，玄学换边"),
-  speechTpl("builtin:post:complain:4", "post", "complain", "pilot", "连爆三把1.0x我先撤了，明天再战"),
-  speechTpl("builtin:post:complain:5", "post", "complain", "baccarat", "输了就想翻本，赢了就想再赢，说的是不是你😂"),
-  speechTpl("builtin:post:complain:6", "post", "complain", "baccarat", "天牌9点！庄闲都9点和局，注退回来了，虚惊一场"),
-  speechTpl("builtin:post:complain:7", "post", "complain", "slots", "麻将夺宝金牌连变百搭那一下太爽了，可惜没截图"),
-  speechTpl("builtin:post:complain:8", "post", "complain", "pilot", "救命，刚跳就起飞，刚贪就爆，针对我是吧"),
-  speechTpl("builtin:post:complain:9", "post", "complain", "baccarat", "破防了家人们，庄8点闲9点，我押的庄…"),
-  speechTpl("builtin:post:complain:10", "post", "complain", "dragonTiger", "麻了，连开五把虎我连跟五把龙，我真服了"),
-  speechTpl("builtin:post:complain:11", "post", "complain", "slots", "免费旋转转了个寂寞，贪了贪了，早该收"),
-  speechTpl("builtin:post:complain:12", "post", "complain", "shannxi28", "差一点就中了，就差一个数，心态崩了啊"),
-  speechTpl("builtin:post:complain:13", "post", "complain", "pilot", "flag刚立完说这把稳了，反手1.0x，打脸了"),
-  speechTpl("builtin:post:complain:14", "post", "complain", "baccarat", "非酋本酋实锤，对子守一晚上影子都没有"),
-  speechTpl("builtin:post:complain:15", "post", "complain", "dragonTiger", "你就是怕我好起来了，连吃我三把"),
-  speechTpl("builtin:post:complain:16", "post", "complain", "slots", "垫刀垫了一晚上，刀刀垫在自己身上，离谱"),
-  speechTpl("builtin:post:complain:17", "post", "complain", "pilot", "手抖了点错注…算了不说了先撤"),
-  speechTpl("builtin:post:complain:18", "post", "complain", "baccarat", "这牌发的，闲{points}点还能补成{points2}点？？我直接裂开"),
-  speechTpl("builtin:post:complain:19", "post", "complain", "shannxi28", "守极小守到怀疑人生，下次一定（不是）"),
-  speechTpl("builtin:post:complain:20", "post", "complain", "dragonTiger", "见好就收四个字我是一个没做到，麻了"),
-  speechTpl("builtin:post:complain:22", "post", "complain", "pilot", "不说了，天台的风我先不吹了，撤了撤了"),
-  speechTpl("builtin:post:complain:21", "post", "complain", "slots", "攒人品攒了三天，一把全还回去了，蚌埠住了"),
-  // 求带
-  speechTpl("builtin:post:help:1", "post", "help", "dragonTiger", "龙虎路子看不懂了，有没有大佬带带，跟着小注玩玩"),
-  speechTpl("builtin:post:help:2", "post", "help", "baccarat", "求带！百家乐新手，只会押庄闲，路单怎么看啊"),
-  speechTpl("builtin:post:help:3", "post", "help", "baccarat", "百家乐长闲之后一般接啥？在线等，急"),
-  speechTpl("builtin:post:help:4", "post", "help", "shannxi28", "28极小好久没出了，守了十期了，有一起守的吗"),
-  speechTpl("builtin:post:help:5", "post", "help", "pilot", "飞行员自动提现设几倍合适啊，我手抖设{multiple}倍"),
-  speechTpl("builtin:post:help:6", "post", "help", "baccarat", "家人们，百家乐连开闲之后你们一般咋打啊，在线等"),
-  speechTpl("builtin:post:help:7", "post", "help", "dragonTiger", "求带求带，龙虎我只会无脑跟龙，有没有稳一点的打法"),
-  speechTpl("builtin:post:help:8", "post", "help", "pilot", "飞行员你们都设几倍跑啊，我一贪就爆，救命"),
-  speechTpl("builtin:post:help:9", "post", "help", "slots", "麻将夺宝买免费划算还是等自然出啊，纠结半天了"),
-  speechTpl("builtin:post:help:10", "post", "help", "shannxi28", "28守号到底有没有用啊，守了十几期了家人们"),
-  speechTpl("builtin:post:help:11", "post", "help", "baccarat", "路单这个大眼仔咋看的，看不懂一点"),
-  speechTpl("builtin:post:help:12", "post", "help", "dragonTiger", "和局好久没出了，能不能小注蹲一手"),
-  speechTpl("builtin:post:help:13", "post", "help", "pilot", "自动提现设{multiple}倍会不会太贪啊，手抖星人求建议"),
-  speechTpl("builtin:post:help:14", "post", "help", "slots", "黑帮风云金框一般几把出一个啊，我转半天了"),
-  speechTpl("builtin:post:help:15", "post", "help", "baccarat", "新手只敢押{stake}，跟庄走稳不稳啊"),
-  // 路子讨论
-  speechTpl("builtin:post:road:1", "post", "road", "baccarat", "百家乐路单看着像要长庄，今晚跟庄走，有一起的吗"),
-  speechTpl("builtin:post:road:2", "post", "road", "dragonTiger", "龙虎和局刚开完，下一把大概率不和了吧，我压龙虎各一份"),
-  speechTpl("builtin:post:road:3", "post", "road", "shannxi28", "极大极小好久没出了，今晚蹲一波，有一起守的吗"),
-  speechTpl("builtin:post:road:4", "post", "road", "shannxi28", "色波红波连开，{amount}，波色这东西真有规律？", true),
-  speechTpl("builtin:post:road:5", "post", "road", "baccarat", "闲{points}点补牌补成{points2}点反杀庄，这牌看得我心脏疼", true),
-  speechTpl("builtin:post:road:6", "post", "road", "pilot", "谁跟我一样自动提现设2倍的，手抖星人福音"),
-  speechTpl("builtin:post:road:7", "post", "road", "shannxi28", "28开奖刮开那一下最刺激，刮一半就知道中没中"),
-  speechTpl("builtin:post:road:8", "post", "road", "baccarat", "庄闲都开对子这局我只押了对子，{amount}，今晚手气在对子上", true),
-  speechTpl("builtin:post:road:9", "post", "road", "baccarat", "这路子看着要长闲了，我先跟两把看看，别上头"),
-  speechTpl("builtin:post:road:10", "post", "road", "dragonTiger", "龙虎单跳了好几把了，下一把我反手压虎"),
-  speechTpl("builtin:post:road:11", "post", "road", "shannxi28", "大单连着出，这波是不是要转小了，懂的都懂"),
-  speechTpl("builtin:post:road:12", "post", "road", "pilot", "刚连爆三次1.0x，后面大概率要出高倍了吧（玄学）"),
-  speechTpl("builtin:post:road:13", "post", "road", "baccarat", "庄闲交替得这么整齐，这路我跟定了，小注"),
-  speechTpl("builtin:post:road:14", "post", "road", "dragonTiger", "和局刚出完，短期应该不会再和了，我压龙虎"),
-  speechTpl("builtin:post:road:15", "post", "road", "shannxi28", "{sum}这个数最近热得很，我继续守"),
-  speechTpl("builtin:post:road:16", "post", "road", "slots", "电子这东西没路子，纯看脸，别想太多家人们"),
-  speechTpl("builtin:post:road:17", "post", "road", "baccarat", "对子好久没出了，垫一手小注蹲蹲"),
-  speechTpl("builtin:post:road:18", "post", "road", "pilot", "2倍跑最稳，贪高倍的十个九个爆，不信你看"),
-  speechTpl("builtin:post:road:19", "post", "road", "dragonTiger", "虎连开三把了，第四把我还跟虎，顺势而为"),
-  speechTpl("builtin:post:road:20", "post", "road", "shannxi28", "色波绿波冷了好久，该回暖了吧"),
-  // 首充活动
-  speechTpl("builtin:post:promo:1", "post", "promo", "slots", "首充到账了，送的也到了，今晚电子走起🎰"),
-  speechTpl("builtin:post:promo:2", "post", "promo", "slots", "返水到账了，每天都有，积少成多"),
-  speechTpl("builtin:post:promo:3", "post", "promo", "baccarat", "注册没几天首充每100送18，薅到了，{amount}小赚", true),
-  speechTpl("builtin:post:promo:4", "post", "promo", "dragonTiger", "签到领的到账了，白嫖的快乐谁懂"),
-  speechTpl("builtin:post:promo:5", "post", "promo", "pilot", "邀请好友的奖励到了，合营返水真香"),
-  speechTpl("builtin:post:promo:6", "post", "promo", "slots", "首充送的18%到了，真香，今晚电子走起"),
-  speechTpl("builtin:post:promo:7", "post", "promo", "dragonTiger", "签到第7天那个18.8我拿到了，家人们别断签啊"),
-  speechTpl("builtin:post:promo:8", "post", "promo", "baccarat", "返水又到账了，每天薅一点，积少成多"),
-  speechTpl("builtin:post:promo:9", "post", "promo", "pilot", "邀请朋友一起玩还有返水，这波不亏"),
-  speechTpl("builtin:post:promo:10", "post", "promo", "shannxi28", "首充每100多送18，薅完就跑（不是）"),
-  speechTpl("builtin:post:promo:11", "post", "promo", "slots", "签到连着签奖励越来越大，第7天最香，冲"),
-  speechTpl("builtin:post:promo:12", "post", "promo", "baccarat", "活动送的都到账了，白嫖使我快乐"),
-  speechTpl("builtin:post:promo:13", "post", "promo", "dragonTiger", "58扶持领到了，回血一波，感谢大哥带"),
-  speechTpl("builtin:post:promo:14", "post", "promo", "pilot", "首充赠送打够流水就能兑，慢慢打不急"),
-  speechTpl("builtin:post:promo:15", "post", "promo", "slots", "开业活动这波力度可以，家人们懂的都懂"),
-  // 日常
-  speechTpl("builtin:post:daily:1", "post", "daily", "dragonTiger", "刚充的又回本了，见好就收，今天到此为止✌️"),
-  speechTpl("builtin:post:daily:2", "post", "daily", "dragonTiger", "晚间场人真多，总注都堆起来了，跟着大部队走"),
-  speechTpl("builtin:post:daily:3", "post", "daily", "slots", "黑帮风云倍数球叠到{amount}，截图纪念一下", true),
-  speechTpl("builtin:post:daily:4", "post", "daily", "pilot", "自动提现设{multiple}倍真香，不用手抖了"),
-  speechTpl("builtin:post:daily:5", "post", "daily", "baccarat", "玩了{days}天了，VIP{vip}，小注怡情最舒服"),
-  speechTpl("builtin:post:daily:6", "post", "daily", "shannxi28", "开{sum}大单，我押对了，{amount}到手，今晚收工", true),
-  speechTpl("builtin:post:daily:7", "post", "daily", "baccarat", "回血了回血了，今天见好就收，撤"),
-  speechTpl("builtin:post:daily:8", "post", "daily", "dragonTiger", "晚间场就是热闹，跟着大部队小注玩玩"),
-  speechTpl("builtin:post:daily:9", "post", "daily", "pilot", "今天手感不错，小赚就跑，不贪"),
-  speechTpl("builtin:post:daily:10", "post", "daily", "slots", "转电子转到手酸，先歇会儿喝口水"),
-  speechTpl("builtin:post:daily:11", "post", "daily", "shannxi28", "守号守到现在，总算回本了，麻了"),
-  speechTpl("builtin:post:daily:12", "post", "daily", "baccarat", "玩了{days}天VIP{vip}了，小注怡情最舒服"),
-  speechTpl("builtin:post:daily:13", "post", "daily", "dragonTiger", "刚回本路过，沾沾喜气，今天到此为止"),
-  speechTpl("builtin:post:daily:14", "post", "daily", "pilot", "自动提现真香，手抖星人狂喜"),
-  speechTpl("builtin:post:daily:15", "post", "daily", "slots", "今晚运气一般，明天再战，下次一定"),
-  speechTpl("builtin:post:daily:16", "post", "daily", "baccarat", "稳住别浪，赢一点就撤，这是我最后的倔强"),
-  speechTpl("builtin:post:daily:17", "post", "daily", "dragonTiger", "半夜场人还这么多，大家都不睡的吗笑死"),
-  speechTpl("builtin:post:daily:18", "post", "daily", "shannxi28", "开{sum}，没中，算了收工睡觉"),
-  // 评论
-  ...[
-    "羡慕了，我刚被收割😂", "这把我也跟了，小赚", "路单看着不错，下一把我也上",
-    "见好就收啊兄弟", "运气来了挡不住", "我守对子守一晚上了还没出",
-    "截图为证，确实牛", "这倍数我不敢贪，2倍我就跑", "今晚庄家手气一般，可以打",
-    "刚回本路过，沾沾喜气🍀", "别上头，赢了就撤", "这期我反着买，看看谁对",
-    "大佬带带我", "我上次也是这么赢的，然后全还回去了🤣", "稳住，别浪",
-    "这手牌绝了", "半夜场就是刺激", "小注怡情，跟着玩玩",
-    "{amount}到手可以啊，我跟一注{stake}试试", "VIP{vip}大佬就是稳",
-      "666这把",
-    "牛啊兄弟",
-    "家人们谁懂啊我刚反着买",
-    "绝绝子",
-    "破防了，我没跟",
-    "这把稳了",
-    "跟一手跟一手",
-    "稳住别浪啊",
-    "见好就收见好就收",
-    "贪了贪了快跑",
-    "笑死我刚也中了",
-    "救命这牌",
-    "离谱，这都能翻",
-    "欧皇附体了你",
-    "非酋路过沾沾喜气",
-    "反手一个赞",
-    "直接起飞了这波",
-    "麻了，我守了一晚上",
-    "蚌埠住了哈哈哈",
-    "手抖了没跟上，亏死",
-    "差一点我就跟了",
-    "懂的都懂",
-    "真香，我也去试试",
-    "yyds这手气",
-    "回血了兄弟恭喜",
-    "垫刀垫出效果了",
-    "攒人品有用啊",
-    "flag别乱立啊哈哈",
-    "下次一定带我",
-    "这波啊这波是高手",
-    "别梭哈啊兄弟稳住",
-    "梭哈是不可能梭哈的",
-].map((text, i) => speechTpl(`builtin:comment:${i + 1}`, "comment", "comment", null, text)),
-  // 回复串
-  ...[
-    "说得对，我也这么觉得", "哈哈同感", "+1，刚我也跟了", "别上头啊兄弟",
-    "这把我站你这边", "学到了，下把试试", "我上次跟你反着来输了，这次跟你",
-    "稳住，下一把见分晓",
-      "哈哈哈同感",
-    "你就是怕我好起来了是吧",
-    "稳了稳了",
-    "别浪别浪",
-    "跟了跟了",
-    "笑死",
-    "确实离谱",
-    "我也麻了",
-    "见好就收啊",
-    "贪了就没了",
-    "666",
-    "牛的",
-    "破防了别说了",
-    "下次一定",
-    "真香警告",
-    "打脸来得太快",
-    "欧皇本皇",
-    "非酋抱抱",
-    "懂的都懂不多说",
-    "救命哈哈哈",
-].map((text, i) => speechTpl(`builtin:reply:${i + 1}`, "reply", "reply", null, text)),
+/** 网络用语润色词库（2026 流行语 + 常用梗；仅单词/短语，作变体润色植入）。 */
+export const BOT_SLANG_WORDS = [
+  "夯爆了", "夯", "不烧心", "爱你老己", "老己", "大结果", "严肃品鉴", "纯过日子",
+  "不吃压力", "幸福者退让", "手搓", "中式DNA觉醒",
+  "你就是怕我好起来了", "家人们谁懂啊", "破防了", "稳住别浪", "见好就收",
+  "回血", "梭哈", "跟一手", "绝绝子", "yyds", "真香", "欧皇附体", "非酋本酋",
+  "心态崩了", "蚌埠住了", "这波啊这波是", "懂的都懂", "下次一定", "垫刀",
+  "攒人品", "笑死", "救命", "麻了", "离谱", "上头", "落袋为安", "先撤为敬",
+  "贪了贪了", "打脸了", "预判", "起飞", "翻车", "守株待兔", "小注怡情",
 ];
-
-/** 言论库默认配置（后台未保存时）。 */
 export function botSpeechDefaultConfig() {
+  return { seeds: [], bannedWords: [], slang: { enabled: true, intensity: 40, customWords: [], disabledWords: [] } };
+}
+function normalizeSeed(t) {
+  const kind = BOT_SEED_KINDS.includes(t?.kind) ? t.kind : "post";
   return {
-    mode: "mixed",
-    categoryWeights: { ...BOT_SPEECH_DEFAULT_CATEGORY_WEIGHTS },
-    bannedWords: [],
-    overrides: {},
-    custom: [],
+    id: String(t?.id || ""), kind,
+    game: BOT_SPEECH_GAME_NAMES[t?.game] ? t.game : null,
+    text: String(t?.text || "").trim().slice(0, 300),
+    shot: t?.shot === true,
+    weight: Math.max(0, Math.min(10, Math.round(Number(t?.weight ?? 5)) || 0)),
+    enabled: t?.enabled !== false,
   };
 }
 export function normalizeBotSpeechConfig(input = {}) {
-  const base = botSpeechDefaultConfig();
-  const mode = BOT_SPEECH_MODES.includes(input.mode) ? input.mode : base.mode;
-  const categoryWeights = {};
-  for (const c of BOT_SPEECH_POST_CATEGORIES) {
-    const n = Number(input.categoryWeights?.[c] ?? base.categoryWeights[c]);
-    categoryWeights[c] = Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : base.categoryWeights[c];
-  }
   const bannedWords = [...new Set((Array.isArray(input.bannedWords) ? input.bannedWords : [])
     .map((w) => String(w || "").trim()).filter(Boolean).slice(0, 200))];
-  const overrides = {};
-  if (input.overrides && typeof input.overrides === "object") {
-    for (const [id, ov] of Object.entries(input.overrides).slice(0, 300)) {
-      if (!ov || typeof ov !== "object") continue;
-      overrides[String(id)] = {
-        enabled: ov.enabled !== false,
-        weight: Math.max(0, Math.min(10, Math.round(Number(ov.weight ?? 5)) || 0)),
-        ...(typeof ov.text === "string" && ov.text.trim() ? { text: ov.text.trim().slice(0, 300) } : {}),
-      };
-    }
-  }
-  const custom = (Array.isArray(input.custom) ? input.custom : []).slice(0, 500).map((t) => ({
-    id: String(t.id || ""), kind: ["post", "comment", "reply"].includes(t.kind) ? t.kind : "post",
-    category: t.kind === "comment" ? "comment" : t.kind === "reply" ? "reply"
-      : (BOT_SPEECH_POST_CATEGORIES.includes(t.category) ? t.category : "daily"),
-    game: BOT_SPEECH_GAME_NAMES[t.game] ? t.game : null,
-    text: String(t.text || "").trim().slice(0, 300),
-    shot: t.shot === true,
-    source: "custom",
-    weight: Math.max(0, Math.min(10, Math.round(Number(t.weight ?? 5)) || 0)),
-    enabled: t.enabled !== false,
-  })).filter((t) => t.id && t.text);
-  return { mode, categoryWeights, bannedWords, overrides, custom };
+  // 种子来源：新 seeds 优先；旧 custom 模板迁移为种子保留。旧 mode/占比/overrides 忽略。
+  const rawSeeds = Array.isArray(input.seeds) ? input.seeds
+    : (Array.isArray(input.custom) ? input.custom : []);
+  const seeds = rawSeeds.slice(0, 500).map(normalizeSeed).filter((t) => t.id && t.text);
+  const slangIn = (input.slang && typeof input.slang === "object") ? input.slang : {};
+  const cleanWords = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
+    .map((w) => String(w || "").trim().slice(0, 30)).filter(Boolean).slice(0, 200))];
+  return {
+    seeds, bannedWords,
+    slang: {
+      enabled: slangIn.enabled !== false,
+      intensity: Math.max(0, Math.min(100, Math.round(Number(slangIn.intensity ?? 40)) || 0)),
+      customWords: cleanWords(slangIn.customWords),
+      disabledWords: cleanWords(slangIn.disabledWords),
+    },
+  };
 }
-
-const BOT_SPEECH_CONTACT_RE = /(https?:\/\/|www\.|[a-z0-9-]{2,}\.(com|cn|net|org|io|xyz|top|vip|cc|me|site|online)|微信|wechat|vx[:：\s]|v信|qq[:：\s号]|telegram|电报|手机号|电话[:：]|二维码|扫码|加我|私聊|联系方式|\d{7,})/i;
+/** 当前生效润色词库：内置词库 − 后台停用词 + 后台自定义词。 */
+export function botSlangLexicon(configInput = {}) {
+  const config = normalizeBotSpeechConfig(configInput);
+  const disabled = new Set(config.slang.disabledWords);
+  return [...BOT_SLANG_WORDS.filter((w) => !disabled.has(w)), ...config.slang.customWords];
+}
+const BOT_SPEECH_CONTACT_RE = /(https?:\/\/|www\.|[a-z0-9-]{2,}\.(com|cn|net|org|io|xyz|top|vip|cc|me|site|online)\b|微信|wechat|vx[:：\s]|v信|qq[:：\s号]|telegram|电报|手机号|电话[:：]|二维码|扫码|加我|私聊|联系方式|\d{7,})/i;
 export function botSpeechBannedHit(text, bannedWords = []) {
   const hay = String(text || "").toLowerCase().replace(/[\s\-_·.。,，!！?？]/g, "");
   for (const word of bannedWords || []) {
@@ -763,11 +560,11 @@ export function botSpeechBannedHit(text, bannedWords = []) {
   }
   return null;
 }
-/** 模板校验：未知占位符/网址联系方式拦截；禁词命中返回 bannedHit（保存时自动停用）。 */
+/** 种子校验：未知占位符/网址联系方式拦截；禁词命中返回 bannedHit（保存时自动停用）。 */
 export function validateBotSpeechTemplate(text, bannedWords = []) {
   const clean = String(text || "").trim();
-  if (!clean) return { ok: false, error: "模板不能为空" };
-  if ([...clean].length > 300) return { ok: false, error: "模板最多 300 字" };
+  if (!clean) return { ok: false, error: "种子信息不能为空" };
+  if ([...clean].length > 300) return { ok: false, error: "种子信息最多 300 字" };
   const unknown = [...clean.matchAll(/\{([^{}]+)\}/g)]
     .map((m) => m[1].trim()).filter((name) => !BOT_SPEECH_PLACEHOLDERS.includes(name));
   if (unknown.length) {
@@ -777,28 +574,19 @@ export function validateBotSpeechTemplate(text, bannedWords = []) {
     return { ok: false, error: "占位符大括号不完整，请写成 {amount} 形式" };
   }
   if (BOT_SPEECH_CONTACT_RE.test(clean)) {
-    return { ok: false, error: "模板不能包含网址/联系方式（防引流），请删掉后再保存", contact: true };
+    return { ok: false, error: "种子不能包含网址/联系方式（防引流），请删掉后再保存", contact: true };
   }
   return { ok: true, text: clean, bannedHit: botSpeechBannedHit(clean, bannedWords) };
 }
-
-/** 生效模板列表（内置+override+自定义，标注禁词命中）；后台展示与生成共用。 */
-export function botSpeechEffectiveTemplates(configInput = {}) {
+/** 生效种子列表（标注禁词命中）；后台展示用。 */
+export function botSpeechSeeds(configInput = {}) {
   const config = normalizeBotSpeechConfig(configInput);
-  const builtin = BOT_SPEECH_BUILTIN.map((t) => {
-    const ov = config.overrides[t.id];
-    const merged = ov ? { ...t, enabled: ov.enabled, weight: ov.weight, text: ov.text || t.text, edited: Boolean(ov.text) } : { ...t };
-    return { ...merged, bannedHit: botSpeechBannedHit(merged.text, config.bannedWords) };
-  });
-  const custom = config.custom.map((t) => ({ ...t, bannedHit: botSpeechBannedHit(t.text, config.bannedWords) }));
-  return [...builtin, ...custom];
+  return config.seeds.map((t) => ({ ...t, bannedHit: botSpeechBannedHit(t.text, config.bannedWords) }));
 }
-function botSpeechAvailable(config, kind, category = null) {
-  return botSpeechEffectiveTemplates(config).filter((t) =>
-    t.kind === kind
-    && (category ? t.category === category : true)
-    && t.enabled && t.weight > 0 && !t.bannedHit
-    && (config.mode === "mixed" || t.source === config.mode)
+function botSeedAvailable(config, kind) {
+  const kinds = kind === "reply" ? ["reply", "comment", "all"] : [kind, "all"];
+  return botSpeechSeeds(config).filter((t) =>
+    kinds.includes(t.kind) && t.enabled && t.weight > 0 && !t.bannedHit
     && validateBotSpeechTemplate(t.text, []).ok);
 }
 function weightedPick(rng, items, weightOf) {
@@ -808,27 +596,41 @@ function weightedPick(rng, items, weightOf) {
   for (const item of items) { roll -= Math.max(0, weightOf(item)); if (roll <= 0) return item; }
   return items[items.length - 1];
 }
-/** 按模式/分类占比/权重抽一条模板；指定 category 时只抽该类。无可用返回 null。 */
-export function pickBotSpeechTemplate(rng, configInput = {}, kind = "post", category = null) {
-  const config = normalizeBotSpeechConfig(configInput);
-  if (kind === "post" && !category) {
-    const cats = BOT_SPEECH_POST_CATEGORIES
-      .map((c) => ({ c, w: config.categoryWeights[c] || 0, n: botSpeechAvailable(config, "post", c).length }))
-      .filter((x) => x.w > 0 && x.n > 0);
-    const pickedCat = weightedPick(rng, cats, (x) => x.w);
-    if (!pickedCat) return null;
-    category = pickedCat.c;
-  }
-  return weightedPick(rng, botSpeechAvailable(config, kind, category), (t) => t.weight);
+/** 按权重抽一条种子；无可用种子返回 null（调用方不发帖/评论）。 */
+export function pickBotSeed(rng, configInput = {}, kind = "post") {
+  return weightedPick(rng, botSeedAvailable(normalizeBotSpeechConfig(configInput), kind), (t) => t.weight);
 }
-
-/** 渲染模板：金额/注额按作者 VIP 单注层（晒单约2-7倍单注），不越界。 */
-export function renderBotSpeech(template, profile, rng, opts = {}) {
+export function hasBotSeed(configInput = {}, kind = "post") {
+  return botSeedAvailable(normalizeBotSpeechConfig(configInput), kind).length > 0;
+}
+/* 同义/口语替换表（变体用，只换词不换意）。 */
+const BOT_SYNONYMS = [
+  ["今天", ["今晚", "今日", "这会儿"]], ["感觉", ["觉得", "总觉得", "说真的"]],
+  ["真的", ["真", "确实", "属实"]], ["特别", ["格外", "贼", "超级"]],
+  ["已经", ["都", "早就"]], ["还是", ["依然", "还是"]], ["可以", ["能", "可以"]],
+  ["应该", ["该", "应该"]], ["兄弟", ["哥们", "家人们", "兄弟们"]],
+  ["朋友", ["家人们", "朋友们"]], ["赚钱", ["赢钱", "搞钱", "回血"]],
+  ["赢了", ["拿下了", "到手了", "赢麻了"]], ["输了", ["亏了", "被吃了", "翻车了"]],
+  ["厉害", ["牛", "强", "夯"]], ["舒服", ["舒坦", "巴适", "得劲"]],
+  ["开心", ["高兴", "乐呵", "美滋滋"]], ["倒霉", ["非酋", "点背", "倒霉透了"]],
+  ["运气", ["手气", "运气"]], ["继续", ["接着", "继续"]], ["马上", ["立刻", "马上"]],
+  ["一点", ["一丢丢", "一点点"]], ["很多", ["好多", "一大把"]],
+  ["差一点", ["就差一点", "险些", "差点"]], ["没想到", ["谁能想到", "万万没想到"]],
+  ["一起", ["一块儿", "一起"]], ["看看", ["瞅瞅", "瞧瞧", "看看"]],
+  ["知道", ["懂", "知道"]], ["喜欢", ["爱", "稀罕", "喜欢"]],
+];
+const BOT_FILLERS = ["就是", "真的", "感觉", "说实话", "讲真", "有一说一"];
+const BOT_OPENERS = ["哎", "害", "好家伙", "说真的", "家人们", "讲真", "有一说一"];
+const BOT_PARTICLES = ["啊", "呀", "呢", "吧", "哦", "嘛"];
+const BOT_EMOJIS = ["😂", "🙈", "🔥", "🍗", "😭", "👀", "💪", "🎉"];
+function pickOf(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
+/** 占位符渲染：金额/注额按作者 VIP 单注层，不越界。 */
+export function renderBotSpeech(seed, profile, rng, opts = {}) {
   const [tierLo, tierHi] = botStakeTierYuan(profile);
   const amountYuan = opts.amountYuan ?? Math.round(
     Math.min(tierHi * 7, Math.max(tierLo * 2, tierHi * (1.2 + rng() * 4.5))) / 10) * 10;
   const stakeYuan = Math.round(botStakeCents(rng, profile) / 100);
-  const game = opts.game || template?.game || profile?.games?.[0] || "slots";
+  const game = opts.game || seed?.game || profile?.games?.[0] || "slots";
   const values = {
     amount: `¥${amountYuan}`, stake: `¥${stakeYuan}`,
     game: BOT_SPEECH_GAME_NAMES[game] || "游戏",
@@ -839,24 +641,77 @@ export function renderBotSpeech(template, profile, rng, opts = {}) {
     days: String(Math.max(1, botJoinedDays(profile, opts.nowMs ?? Date.now()))),
     target: opts.targetName || "",
   };
-  const text = String(template?.text || template || "")
+  const text = String(seed?.text || seed || "")
     .replace(/\{(\w+)\}/g, (m, name) => (name in values ? values[name] : m));
   return { text, amountYuan, stakeYuan, game };
 }
-/** 后台预览：随机生成 count 条示例（作者随机人机，金额 VIP 对应）。 */
-export function botSpeechPreview(configInput = {}, kind = "post", category = null, count = 5, seed = "preview") {
+/**
+ * 由种子生成近似变体：同义替换、语气词/标点变化、长短增删、网络用语概率润色。
+ * opts.avoid: 近期已发文本集合（去重，连发不雷同）；opts.slangIntensity 覆盖配置。
+ */
+export function botSpeechVariant(seed, profile, rng, configInput = {}, opts = {}) {
   const config = normalizeBotSpeechConfig(configInput);
-  const rng = botRng(`bot-speech-preview:${seed}:${kind}:${category || ""}`);
-  const out = [];
+  const rendered = renderBotSpeech(seed, profile, rng, opts);
+  let text = rendered.text.trim();
+  // 同义替换（每处概率换，最多换 3 处，避免面目全非）。
+  let swaps = 0;
+  for (const [from, tos] of BOT_SYNONYMS) {
+    if (swaps >= 3 || !text.includes(from)) continue;
+    if (rng() < 0.55) { text = text.replace(from, pickOf(rng, tos)); swaps += 1; }
+  }
+  // 删冗余填充词 / 偶尔加填充词（长短变化）。
+  if (rng() < 0.3) for (const f of BOT_FILLERS) if (text.includes(f) && rng() < 0.5) { text = text.replace(f, ""); break; }
+  const isKeyword = [...text].length <= 10 && !/[，。！？、,.!?]/.test(text);
+  // 开头语气词。
+  if (rng() < 0.35 && !BOT_OPENERS.some((o) => text.startsWith(o))) {
+    text = pickOf(rng, BOT_OPENERS) + (rng() < 0.6 ? "，" : "") + text;
+  }
+  // 网络用语润色：强度=植入概率%，不每条都塞；已含词库词则不再加。
+  const intensity = opts.slangIntensity ?? (config.slang.enabled ? config.slang.intensity : 0);
+  const lexicon = botSlangLexicon(config);
+  if (lexicon.length && rng() * 100 < intensity && !lexicon.some((w) => text.includes(w))) {
+    const word = pickOf(rng, lexicon);
+    const style = rng();
+    if (isKeyword || style < 0.55) text = `${text.replace(/[。！!？?]+$/, "")}，${word}`;
+    else if (style < 0.8) text = `${word}，${text}`;
+    else text = `${text.replace(/[。！!？?]+$/, "")}，${word}！`;
+  } else if (isKeyword && rng() < 0.5) {
+    text = `${text}，${pickOf(rng, BOT_FILLERS)}${pickOf(rng, ["得劲", "有说法", "舒服", "顺"])}`;
+  }
+  // 结尾语气词/标点/emoji 变化。
+  const tail = rng();
+  if (tail < 0.25 && !/[啊呀呢吧哦嘛！!？?。…]$/.test(text)) text += pickOf(rng, BOT_PARTICLES);
+  else if (tail < 0.4) text = text.replace(/[。]$/, pickOf(rng, ["！", "…", "。", ""]));
+  else if (tail < 0.5 && !/[！!]$/.test(text)) text += pickOf(rng, ["！", "！！", "…"]);
+  if (rng() < 0.18 && ![...text].some((c) => BOT_EMOJIS.includes(c))) text += pickOf(rng, BOT_EMOJIS);
+  text = text.replace(/，{2,}/g, "，").replace(/^，/, "").trim();
+  return { ...rendered, text };
+}
+/** 生成一条不与 avoid 雷同的变体（最多重试 6 次，仍雷同返回最后一条）。 */
+export function botSpeechVariantUnique(seed, profile, rng, configInput = {}, opts = {}) {
+  const avoid = opts.avoid instanceof Set ? opts.avoid : new Set(opts.avoid || []);
+  let out = null;
+  for (let i = 0; i < 6; i += 1) {
+    out = botSpeechVariant(seed, profile, rng, configInput, opts);
+    if (!avoid.has(out.text)) break;
+  }
+  return out;
+}
+/** 后台预览：随机生成 count 条种子变体示例；无种子返回空数组。 */
+export function botSpeechPreview(configInput = {}, kind = "post", count = 5, seed = "preview") {
+  const config = normalizeBotSpeechConfig(configInput);
+  const rng = botRng(`bot-seed-preview:${seed}:${kind}`);
+  const out = []; const seen = new Set();
   for (let i = 0; i < Math.max(1, Math.min(10, count)); i += 1) {
     const author = botPoolSample(rng, 1)[0];
-    const template = pickBotSpeechTemplate(rng, config, kind, category);
-    if (!template) break;
-    const rendered = renderBotSpeech(template, author, rng);
+    const picked = pickBotSeed(rng, config, kind);
+    if (!picked) break;
+    const rendered = botSpeechVariantUnique(picked, author, rng, config, { avoid: seen });
+    seen.add(rendered.text);
     out.push({
-      templateId: template.id, category: template.category, source: template.source,
+      seedId: picked.id, kind: picked.kind,
       botId: author.id, botName: author.name, avatar: author.avatar, vip: author.vip,
-      game: rendered.game, shot: Boolean(template.shot),
+      game: rendered.game, shot: Boolean(picked.shot),
       amountYuan: rendered.amountYuan, text: rendered.text,
     });
   }
@@ -897,7 +752,7 @@ export function botShotImage(game, amountYuan, rng) {
 }
 
 /** 某时间槽的人机帖规格（确定性）：作者/文案/截图/计划时刻。
- *  speechConfig=后台言论库配置（模式/分类占比/权重/禁词），不传用内置默认。 */
+ *  speechConfig=后台种子配置；无发帖种子返回 null（不自动发帖）。 */
 export function botStageSpec(slot, slotMs = BOT_STAGE_SLOT_MS, speechConfig = null) {
   const rng = botRng(`bot-stage:${slotMs}:${slot}`);
   const hour = shanghaiHour(slot * slotMs);
@@ -906,31 +761,30 @@ export function botStageSpec(slot, slotMs = BOT_STAGE_SLOT_MS, speechConfig = nu
     const cand = botPoolSample(rng, 1)[0];
     if (inActiveWindow(cand, hour) || k > 24) author = cand;
   }
-  const template = pickBotSpeechTemplate(rng, speechConfig || {}, "post")
-    || BOT_SPEECH_BUILTIN[0];
-  const rendered = renderBotSpeech(template, author, rng, { nowMs: slot * slotMs });
+  const seed = pickBotSeed(rng, speechConfig || {}, "post");
+  if (!seed) return null;
+  const rendered = botSpeechVariant(seed, author, rng, speechConfig || {}, { nowMs: slot * slotMs });
   const game = rendered.game;
   return {
     slot,
     postId: `botpost:${slotMs}:${slot}`,
     author,
     game,
-    category: template.category,
-    templateId: template.id,
+    seedId: seed.id,
     text: rendered.text,
-    image: template.shot ? botShotImage(game, rendered.amountYuan, rng) : null,
+    image: seed.shot ? botShotImage(game, rendered.amountYuan, rng) : null,
     amountYuan: rendered.amountYuan,
     // 槽内不规则时刻（避开整点）
     scheduledAt: slot * slotMs + Math.floor(slotMs * 0.08) + Math.floor(rng() * slotMs * 0.8),
   };
 }
 
-/** 评论模板抽一条（言论库配置可控；profile 用于金额 VIP 对应）。 */
-export function botCommentText(rng, speechConfig = null, profile = null) {
-  const template = pickBotSpeechTemplate(rng, speechConfig || {}, "comment");
-  if (!template) return "稳住，别浪";
+/** 评论变体抽一条（种子配置可控）；无评论种子返回 null。 */
+export function botCommentText(rng, speechConfig = null, profile = null, opts = {}) {
+  const seed = pickBotSeed(rng, speechConfig || {}, "comment");
+  if (!seed) return null;
   const author = profile || botPoolSample(rng, 1)[0];
-  return renderBotSpeech(template, author, rng).text;
+  return botSpeechVariantUnique(seed, author, rng, speechConfig || {}, opts).text;
 }
 
 /** 某帖的人机互动计划（确定性，无限池）：点赞5-60、评论2-15，
@@ -945,22 +799,26 @@ export function botEngagementPlan(postId, authorId, activityScale = 1, speechCon
   const likes = pool.slice(0, likeCount).map((p) => ({
     bot: p, delayMs: 2 * 60000 + Math.floor(Math.pow(rng(), 1.6) * 4 * 3600000),
   }));
-  const commenters = pool.slice(likeCount, likeCount + commentCount);
+  const commenters = hasBotSeed(speechConfig || {}, "comment")
+    ? pool.slice(likeCount, likeCount + commentCount) : [];
+  const seenTexts = new Set();
   const comments = commenters.map((p, idx) => {
     let delayMs = 5 * 60000 + Math.floor(Math.pow(rng(), 1.4) * 6 * 3600000);
-    let text = botCommentText(rng, speechConfig, p);
+    let text = botCommentText(rng, speechConfig, p, { avoid: seenTexts });
     // 互相回复成串：约45%回复前面某条评论（@对方），延迟排在其后。
     if (idx > 0 && rng() < 0.45) {
       const targetIdx = Math.floor(rng() * idx);
       const target = commenters[targetIdx];
-      const replyTpl = pickBotSpeechTemplate(rng, speechConfig || {}, "reply");
-      const replyText = replyTpl
-        ? renderBotSpeech(replyTpl, p, rng, { targetName: target.name }).text
-        : "说得对，我也这么觉得";
-      text = replyText.includes(`@${target.name}`) ? replyText : `@${target.name} ${replyText}`;
+      const replySeed = pickBotSeed(rng, speechConfig || {}, "reply");
+      if (replySeed) {
+        const replyText = botSpeechVariantUnique(replySeed, p, rng, speechConfig || {},
+          { targetName: target.name, avoid: seenTexts }).text;
+        text = replyText.includes(`@${target.name}`) ? replyText : `@${target.name} ${replyText}`;
+      }
       delayMs = Math.max(delayMs, 12 * 60000 + targetIdx * 7 * 60000 + Math.floor(rng() * 50 * 60000));
     }
+    seenTexts.add(text);
     return { bot: p, delayMs, text };
-  });
+  }).filter((c) => c.text);
   return { likes, comments };
 }
