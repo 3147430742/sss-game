@@ -5729,29 +5729,88 @@ export async function tipStagePost(db, fromUser, postId, amountCents, requestId)
   return { duplicate: tip.claim_id !== claimId, amountCents: amount, authorUsername: author.username };
 }
 
-export async function stageAdminList(db, limit = 30) {
-  const capped = Math.min(50, Math.max(1, Math.floor(Number(limit) || 30)));
+export function normalizeStageAdminFilter(input = {}) {
+  const o = (input && typeof input === "object") ? input : { limit: input };
+  const authorType = ["real", "bot"].includes(o.authorType) ? o.authorType : "all";
+  const commentType = ["real", "bot"].includes(o.commentType) ? o.commentType : "all";
+  return {
+    limit: Math.min(50, Math.max(1, Math.floor(Number(o.limit) || 30))),
+    offset: Math.min(10000, Math.max(0, Math.floor(Number(o.offset) || 0))),
+    authorType, commentType,
+    q: String(o.q || "").trim().slice(0, 60),
+    pinnedOnly: o.pinnedOnly === true || o.pinnedOnly === 1 || o.pinnedOnly === "1",
+    hasImageOnly: o.hasImageOnly === true || o.hasImageOnly === 1 || o.hasImageOnly === "1",
+  };
+}
+function likePattern(q) {
+  return "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+}
+export async function stageAdminList(db, input = 30) {
+  const f = normalizeStageAdminFilter(input);
+  // 搜索条件（不含 authorType，用于分类计数）；全部参数绑定 + LIKE 转义防注入/通配
+  const conds = [], binds = [];
+  if (f.pinnedOnly) conds.push("p.pinned_at IS NOT NULL");
+  if (f.hasImageOnly) conds.push("p.image_data IS NOT NULL");
+  if (f.q) {
+    const like = likePattern(f.q);
+    const parts = [
+      "p.text LIKE ? ESCAPE '\\'", "p.user_id LIKE ? ESCAPE '\\'", "p.id LIKE ? ESCAPE '\\'",
+      "u.username LIKE ? ESCAPE '\\'", "u.display_name LIKE ? ESCAPE '\\'",
+      "CAST(u.uid AS TEXT) LIKE ? ESCAPE '\\'",
+    ];
+    binds.push(like, like, like, like, like, like);
+    // 人机昵称不在 DB：固定档案按名匹配后以 user_id 精确加入（虚拟人机可搜 bot:v 形式 ID）
+    const ql = f.q.toLowerCase();
+    const botIds = BOT_PROFILES.filter((b) => String(b.name || "").toLowerCase().includes(ql)).map((b) => b.id);
+    if (botIds.length) {
+      parts.push(`p.user_id IN (${botIds.map(() => "?").join(",")})`);
+      binds.push(...botIds);
+    }
+    conds.push("(" + parts.join(" OR ") + ")");
+  }
+  const whereBase = conds.length ? " WHERE " + conds.join(" AND ") : "";
+  const isBotExpr = "(p.is_bot = 1 OR p.user_id LIKE 'bot:%')";
+  const countRow = await db.prepare(
+    `SELECT COUNT(*) AS total,
+       SUM(CASE WHEN ${isBotExpr} THEN 1 ELSE 0 END) AS bot_total,
+       SUM(CASE WHEN ${isBotExpr} THEN 0 ELSE 1 END) AS real_total
+     FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id${whereBase}`,
+  ).bind(...binds).first();
+  const counts = {
+    total: Number(countRow?.total || 0),
+    real: Number(countRow?.real_total || 0),
+    bot: Number(countRow?.bot_total || 0),
+  };
+  const typeCond = f.authorType === "bot" ? ` AND ${isBotExpr}`
+    : f.authorType === "real" ? ` AND NOT ${isBotExpr}` : "";
+  const filteredTotal = f.authorType === "bot" ? counts.bot
+    : f.authorType === "real" ? counts.real : counts.total;
   const rows = await db
     .prepare(
       `SELECT p.id, p.text, p.status, p.created_at, p.pinned_at, p.user_id, p.is_bot, (p.image_data IS NOT NULL) AS has_image,
-         u.username, u.uid,
+         u.username, u.display_name, u.uid,
          (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id) AS like_count,
          (SELECT COUNT(*) FROM stage_likes l WHERE l.post_id = p.id AND l.is_boost = 1) AS boost_like_count,
          (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active') AS comment_count,
+         (SELECT COUNT(*) FROM stage_comments c WHERE c.post_id = p.id AND c.status = 'active'
+            AND (c.is_bot = 1 OR c.user_id LIKE 'bot:%')) AS bot_comment_count,
          (SELECT COALESCE(SUM(amount_cents),0) FROM stage_tips t WHERE t.post_id = p.id)
            + (SELECT COALESCE(SUM(amount_cents),0) FROM gift_tips g WHERE g.post_id = p.id) AS tip_total_cents
-       FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id
-       ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC, p.created_at DESC LIMIT ?`,
+       FROM stage_posts p LEFT JOIN users u ON u.id = p.user_id${whereBase}${whereBase ? typeCond : (typeCond ? " WHERE" + typeCond.slice(4) : "")}
+       ORDER BY (p.pinned_at IS NOT NULL) DESC, p.pinned_at DESC, p.created_at DESC LIMIT ? OFFSET ?`,
     )
-    .bind(capped)
+    .bind(...binds, f.limit, f.offset)
     .all();
+  const commentTypeCond = f.commentType === "bot"
+    ? " AND (c.is_bot = 1 OR c.user_id LIKE 'bot:%')"
+    : f.commentType === "real" ? " AND NOT (c.is_bot = 1 OR c.user_id LIKE 'bot:%')" : "";
   const posts = [];
   for (const row of rows?.results || []) {
     const comments = await db
       .prepare(
-        `SELECT c.id, c.text, c.created_at, c.user_id, c.is_bot, c.is_boost, u.username
+        `SELECT c.id, c.text, c.created_at, c.user_id, c.is_bot, c.is_boost, u.username, u.display_name, u.uid
          FROM stage_comments c LEFT JOIN users u ON u.id = c.user_id
-         WHERE c.post_id = ? AND c.status = 'active'
+         WHERE c.post_id = ? AND c.status = 'active'${commentTypeCond}
          ORDER BY c.created_at DESC LIMIT 20`,
       )
       .bind(row.id)
@@ -5762,30 +5821,46 @@ export async function stageAdminList(db, limit = 30) {
     ).bind(row.id).all();
     const boostPlans = [];
     for (const pr of planRows?.results || []) boostPlans.push(await botBoostPlanSummary(db, pr.id));
+    const isBot = Boolean(rowBot) || Number(row.is_bot || 0) === 1 || isBotId(row.user_id);
     posts.push({
-      id: row.id, username: rowBot ? rowBot.name : row.username, uid: row.uid || null,
-      isBot: Boolean(rowBot) || Number(row.is_bot || 0) === 1,
+      id: row.id, username: rowBot ? rowBot.name : (row.display_name || row.username),
+      account: rowBot ? row.user_id : row.username,
+      authorId: row.user_id, uid: row.uid || null,
+      isBot, authorType: isBot ? "bot" : "real",
       pinned: Boolean(row.pinned_at),
-    hot: Number(row.like_count || 0) + Number(row.comment_count || 0) * 3 >= 30,
+      hot: Number(row.like_count || 0) + Number(row.comment_count || 0) * 3 >= 30,
       pinnedAt: row.pinned_at ? new Date(Number(row.pinned_at)).toISOString() : null,
       boostLikeCount: Number(row.boost_like_count || 0),
       boostPlans,
       text: String(row.text || "").slice(0, 200), hasImage: Boolean(Number(row.has_image || 0)),
       status: row.status, likeCount: Number(row.like_count || 0),
       commentCount: Number(row.comment_count || 0),
+      botCommentCount: Number(row.bot_comment_count || 0),
+      realCommentCount: Math.max(0, Number(row.comment_count || 0) - Number(row.bot_comment_count || 0)),
       tipTotalCents: Number(row.tip_total_cents || 0),
       createdAt: new Date(Number(row.created_at)).toISOString(),
-      comments: (comments?.results || []).map((c) => ({
-        id: c.id,
-        username: isBotId(c.user_id) ? (botById(c.user_id)?.name || c.user_id) : c.username,
-        isBot: isBotId(c.user_id) || Number(c.is_bot || 0) === 1,
-        isBoost: Number(c.is_boost || 0) === 1,
-        text: String(c.text || "").slice(0, 200),
-        createdAt: new Date(Number(c.created_at)).toISOString(),
-      })),
+      comments: (comments?.results || []).map((c) => {
+        const cBot = isBotId(c.user_id) || Number(c.is_bot || 0) === 1;
+        return {
+          id: c.id,
+          username: isBotId(c.user_id) ? (botById(c.user_id)?.name || c.user_id) : (c.display_name || c.username),
+          account: isBotId(c.user_id) ? c.user_id : c.username,
+          authorId: c.user_id, uid: c.uid || null,
+          isBot: cBot, authorType: cBot ? "bot" : "real",
+          isBoost: Number(c.is_boost || 0) === 1,
+          text: String(c.text || "").slice(0, 200),
+          createdAt: new Date(Number(c.created_at)).toISOString(),
+        };
+      }),
     });
   }
-  return { posts };
+  return {
+    posts, counts, filteredTotal,
+    filter: { authorType: f.authorType, commentType: f.commentType, q: f.q,
+      pinnedOnly: f.pinnedOnly, hasImageOnly: f.hasImageOnly },
+    limit: f.limit, offset: f.offset,
+    hasMore: f.offset + posts.length < filteredTotal,
+  };
 }
 
 export async function stageAdminDelete(db, kind, targetId, requestId) {
